@@ -1,0 +1,34 @@
+# Runtime state and local user data
+Journal.json
+Backups/
+Logs/
+
+# Local/generated profile state
+Profiles/favorites.json
+Profiles/impact_base.json
+Profiles/informe_impacto.json
+Profiles/mi_perfil.json
+Profiles/*_local.json
+
+# Windows/editor noise
+Thumbs.db
+Desktop.ini
+*.tmp
+*.bak
+
+# Local agent working memory
+.agent/
+docs/HANDOFF.md
+
+# Backup executables and lock files
+*.old
+*.lock
+
+# Build intermediates and local crash logs
+build.log
+build_error.log
+ISO_Error.txt
+IsometryProtocol.consolidated.ps1
+Program.cs
+app.manifest
+icon.ico

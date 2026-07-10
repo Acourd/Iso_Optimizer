@@ -1,0 +1,712 @@
+﻿<#
+  ISOMETRIA Tuner - Catalogo de Tweaks
+  ------------------------------------
+  Cada tweak:
+    Id        identificador unico (clave del journal de reversion)
+    Name      nombre visible
+    Name_EN   nombre visible en Ingles
+    Category  agrupacion en la GUI
+    Category_EN agrupacion en la GUI (Ingles)
+    Risk      Safe | Medium | High | Danger   (color y avisos)
+    Hardware  All | NVIDIA | AMDGpu | Intel | AMD | Laptop  (se filtra)
+    Why       explicacion honesta de QUE hace y POR QUE
+    Why_EN    explicacion honesta en Ingles
+    Apply     scriptblock param($id) que aplica el cambio (journaliza solo)
+#>
+
+$script:Catalog = @(
+
+    # ====================== ENERGIA ======================
+    [pscustomobject]@{
+        Id='power-highperf'; Name='Plan de energia: Alto rendimiento'; Name_EN='Power Plan: High Performance'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Evita que la CPU baje de frecuencia entre inputs (downclock = pico de latencia al responder). En laptop, usalo enchufado; en bateria sube consumo y temperatura.'
+        Why_EN='Prevents CPU from downclocking between inputs (downclock = latency spike on response). On laptops, use plugged in; on battery it increases power draw and heat.'
+        Apply={ param($id)
+            $cur=(powercfg /getactivescheme) -replace '.*: ([0-9a-f-]+).*','$1'
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /setactive SCHEME_MIN' -RevertCmd "powercfg /setactive $cur"
+        }
+    }
+    [pscustomobject]@{
+        Id='power-plan-ultimate'; Name='Activar Ultimate Performance Plan'; Name_EN='Enable Ultimate Performance Plan'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Plan oculto de Windows sin ahorro de energia. En LAPTOP cocina el equipo si lo dejas en bateria -> thermal throttling -> PEOR latencia. Solo enchufado.'
+        Why_EN='Hidden Windows power plan with zero power saving. On LAPTOPS it overheats the device if used on battery -> thermal throttling -> WORSE latency. Plugged in only.'
+        Apply={ param($id)
+            $cur=(powercfg /getactivescheme) -replace '.*: ([0-9a-f-]+).*','$1'
+            $guid='e9a42b02-d5df-448d-aa00-03f14749eb61'
+            $have=((powercfg /list | Out-String) -match $guid)
+            $cmd=if($have){"powercfg /setactive $guid"}else{"powercfg -duplicatescheme $guid | Out-Null; powercfg /setactive $guid"}
+            Invoke-TweakCmd -TweakId $id -ApplyCmd $cmd -RevertCmd "powercfg /setactive $cur"
+        }
+    }
+    [pscustomobject]@{
+        Id='power-usb-suspend-off'; Name='Desactivar suspension selectiva USB'; Name_EN='Disable USB Selective Suspend'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Impide que Windows apague puertos USB para ahorrar -> evita micro-cortes del raton/teclado.'
+        Why_EN='Prevents Windows from shutting down USB ports to save power -> avoids micro-stutters in mouse/keyboard inputs.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0; powercfg /setactive SCHEME_CURRENT' -RevertCmd 'powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1; powercfg /setactive SCHEME_CURRENT'
+        }
+    }
+    [pscustomobject]@{
+        Id='power-hibernate-off'; Name='Desactivar hibernacion (libera disco)'; Name_EN='Disable Hibernation (Frees space)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Borra hiberfil.sys (libera ~RAM en GB de disco) y quita Fast Startup, que a veces causa estados raros. Contra: pierdes hibernacion e inicio rapido.'
+        Why_EN='Deletes hiberfil.sys (frees GBs of space) and disables Fast Startup, which sometimes causes weird OS states. Con: you lose hibernation and fast startup.'
+        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /h off' -RevertCmd 'powercfg /h on' }
+    }
+
+    # ====================== CPU ======================
+    [pscustomobject]@{
+        Id='cpu-priorityseparation'; Name='Win32PrioritySeparation (favorece foreground)'; Name_EN='Win32PrioritySeparation (Foreground focus)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$true
+        Why='0x26 = quantum corto + variable + boost 2:1 a la ventana activa. Da mas tiempo de CPU al juego en foco. Valor popular para gaming (tu coleccion tenia 0x16/0x25/0x26 en conflicto; este es el estandar competitivo).'
+        Why_EN='0x26 = short quantum + variable + 2:1 boost to active window. Gives more CPU time to the focused game. Competitive standard value.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' -Name 'Win32PrioritySeparation' -Value 0x26 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='cpu-power-throttling-off'; Name='Desactivar Power Throttling'; Name_EN='Disable Power Throttling'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Windows ralentiza procesos que cree en segundo plano. Desactivarlo evita que tu juego pierda rendimiento si pierde foco un instante.'
+        Why_EN='Windows slows down processes it thinks are in background. Disabling it prevents performance drops if your game loses focus for a second.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' -Name 'PowerThrottlingOff' -Value 1 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='cpu-systemresponsiveness'; Name='SystemResponsiveness = 0 (mas CPU al juego)'; Name_EN='SystemResponsiveness = 0 (More CPU for game)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$true
+        Why='Windows reserva 20% de CPU para tareas multimedia/segundo plano. A 0 (algunos usan 10) el juego puede usar mas. Lo usan casi todas las guias competitivas.'
+        Why_EN='Windows reserves 20% of CPU for background tasks. At 0, the game can use 100%. Used in almost all competitive guides.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' -Name 'SystemResponsiveness' -Value 0 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='cpu-svchost-split'; Name='Dividir SvcHost (Mas de 8GB RAM)'; Name_EN='Split SvcHost (More than 8GB RAM)'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza a Windows a ejecutar cada servicio en su propio proceso SvcHost en vez de agruparlos. Mejora estabilidad y permite priorizar servicios individualmente.'
+        Why_EN='Forces Windows to run each service in its own SvcHost process instead of grouping them. Improves stability and allows individual prioritization.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control' -Name 'SvcHostSplitThresholdInKB' -Value 4194304 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='cpu-games-task'; Name='Prioridad de tarea Games (MMCSS)'; Name_EN='MMCSS Games Task Priority'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Sube GPU Priority/Priority y categoria de scheduling para apps que se registran como juego. Bajo riesgo, beneficio en titulos que usan MMCSS.'
+        Why_EN='Raises GPU Priority and scheduling category for apps registered as games. Low risk, good benefit in MMCSS-aware titles.'
+        Apply={ param($id)
+            $p='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games'
+            Set-RegValue -TweakId $id -Path $p -Name 'GPU Priority' -Value 8 -Type DWord
+            Set-RegValue -TweakId $id -Path $p -Name 'Priority' -Value 6 -Type DWord
+            Set-RegValue -TweakId $id -Path $p -Name 'Scheduling Category' -Value 'High' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'SFIO Priority' -Value 'High' -Type String
+        }
+    }
+    [pscustomobject]@{
+        Id='cpu-unpark'; Name='Desestacionar nucleos (CPU unpark)'; Name_EN='Unpark CPU Cores'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Mantiene todos los nucleos activos (sin park). En Ryzen moderno el beneficio es discutible y sube consumo/temperatura en laptop. Reversible.'
+        Why_EN='Keeps all cores active. On modern Ryzen the benefit is debatable and increases heat/power draw on laptops. Reversible.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\0cc5b647-c1df-4637-891a-dec35c318583' -Name 'ValueMax' -Value 0 -Type DWord
+        }
+    }
+
+    # ====================== GPU NVIDIA ======================
+    [pscustomobject]@{
+        Id='nv-telemetry-off'; Name='Desactivar telemetria NVIDIA'; Name_EN='Disable NVIDIA Telemetry'; Category='Gráficos'; Category_EN='Graphics'; Risk='Safe'; Hardware='NVIDIA'; Default=$true
+        Why='Apaga tareas programadas de telemetria del driver. No rompe el driver (esto NO toca GeForce Experience). Privacidad + menos procesos.'
+        Why_EN='Turns off scheduled telemetry tasks for the driver. Does not break GeForce Experience. Privacy + less background bloat.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'schtasks /Change /TN "NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Disable 2>$null; schtasks /Change /TN "NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Disable 2>$null' -RevertCmd 'schtasks /Change /TN "NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Enable 2>$null; schtasks /Change /TN "NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Enable 2>$null'
+        }
+    }
+    [pscustomobject]@{
+        Id='nv-hags'; Name='Hardware-Accelerated GPU Scheduling (HAGS)'; Name_EN='Hardware-Accelerated GPU Scheduling (HAGS)'; Category='Gráficos'; Category_EN='Graphics'; Risk='Medium'; Hardware='NVIDIA'; Default=$false
+        Why='HAGS puede reducir latencia y es REQUISITO para algunas funciones, pero en algunos sistemas causa stutter. Pruebalo y compara. (Requiere reinicio.)'
+        Why_EN='HAGS can reduce latency and is REQUIRED for frame gen, but causes stutter on some setups. Test and compare. (Requires reboot.)'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name 'HwSchMode' -Value 2 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='nv-msi-mode'; Name='[AVANZADO] Forzar MSI Mode en la GPU'; Name_EN='[ADVANCED] Force MSI Mode on GPU'; Category='Gráficos'; Category_EN='Graphics'; Risk='High'; Hardware='NVIDIA'; Default=$false
+        Why='Message Signaled Interrupts pueden bajar latencia de interrupcion de la GPU. Avanzado: si la GPU no lo soporta bien puede no arrancar el driver. Reversible via journal.'
+        Why_EN='Message Signaled Interrupts lower hardware interrupt latency. Advanced: if GPU does not support it well, driver might crash. Reversible via journal.'
+        Apply={ param($id)
+            $dev=(Get-PnpDevice -Class Display -Status OK | Where-Object {$_.FriendlyName -match 'NVIDIA'} | Select-Object -First 1)
+            if($dev){ $inst=$dev.InstanceId; $p="HKLM:\SYSTEM\CurrentControlSet\Enum\$inst\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
+                Set-RegValue -TweakId $id -Path $p -Name 'MSISupported' -Value 1 -Type DWord }
+        }
+    }
+    [pscustomobject]@{
+        Id='nv-pstate-laptop-skip'; Name='[NO USAR en laptop] Lock P-State 0'; Name_EN='[DO NOT USE] Lock P-State 0'; Category='Gráficos'; Category_EN='Graphics'; Risk='Danger'; Hardware='NVIDIA'; Default=$false
+        Why='Fijar la GPU a maximo reloj en LAPTOP sube temperatura constante -> thermal throttling de CPU+GPU -> PEOR latencia y FPS. Incluido solo como advertencia.'
+        Why_EN='Locking GPU core clocks on laptops will overheat the device -> thermal throttling -> WORSE latency and FPS. Included only as a warning.'
+        Apply={ param($id) Write-Log 'P-State lock omitido: contraproducente en laptop.' 'WARN' }
+    }
+
+    # ====================== GPU AMD (iGPU) ======================
+    [pscustomobject]@{
+        Id='amd-mpo-off'; Name='Desactivar Multi-Plane Overlay (MPO)'; Name_EN='Disable Multi-Plane Overlay (MPO)'; Category='Gráficos'; Category_EN='Graphics'; Risk='Medium'; Hardware='AMDGpu'; Default=$false
+        Why='MPO causa flickering/stutter/black screens en muchos sistemas. Desactivarlo lo soluciona a costa de un poco mas de consumo de la GPU al componer. Reversible.'
+        Why_EN='MPO causes flickering/stutter/black screens on many systems. Disabling it fixes this at the cost of slightly higher GPU load when compositing.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' -Name 'OverlayTestMode' -Value 5 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='amd-ulps-off'; Name='Desactivar ULPS (AMD)'; Name_EN='Disable ULPS (AMD)'; Category='Gráficos'; Category_EN='Graphics'; Risk='Medium'; Hardware='AMDGpu'; Default=$false
+        Why='Ultra Low Power State baja la iGPU en reposo. Desactivarlo evita micro-tirones al despertar la GPU, pero sube consumo (ojo en bateria).'
+        Why_EN='Ultra Low Power State lowers iGPU states at rest. Disabling prevents micro-stutters when waking the GPU, but increases battery drain.'
+        Apply={ param($id)
+            Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object {
+                if(Get-ItemProperty $_.PSPath -Name 'EnableUlps' -ErrorAction SilentlyContinue){
+                    Set-RegValue -TweakId $id -Path $_.PSPath -Name 'EnableUlps' -Value 0 -Type DWord }
+            }
+        }
+    }
+
+    # ====================== RED ======================
+    [pscustomobject]@{
+        Id='net-qos-cs2'; Name='QoS DSCP 46 para CS2'; Name_EN='QoS DSCP 46 for CS2'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Asigna prioridad maxima (Expedited Forwarding) a los paquetes de red de cs2.exe. Le dice a Windows y al router que este trafico no debe hacer cola. Reduce variabilidad de ping.'
+        Why_EN='Assigns maximum priority (Expedited Forwarding) to cs2.exe network packets. Tells Windows and the router this traffic must not be queued. Reduces ping variance.'
+        Apply={ param($id)
+            $p='HKLM:\SOFTWARE\Policies\Microsoft\Windows\QoS\CS2'
+            Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Application Name' -Value 'cs2.exe' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Protocol' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP Prefix Length' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP Prefix Length' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'DSCP Value' -Value '46' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Throttle Rate' -Value '-1' -Type String
+        }
+    }
+    [pscustomobject]@{
+        Id='net-qos-valorant'; Name='QoS DSCP 46 para Valorant'; Name_EN='QoS DSCP 46 for Valorant'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Asigna prioridad maxima (Expedited Forwarding) a los paquetes de VALORANT-Win64-Shipping.exe. Reduce micro-cortes y fluctuacion de latencia.'
+        Why_EN='Assigns maximum priority (Expedited Forwarding) to VALORANT-Win64-Shipping.exe packets. Reduces micro-stutters and latency variance.'
+        Apply={ param($id)
+            $p='HKLM:\SOFTWARE\Policies\Microsoft\Windows\QoS\Valorant'
+            Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Application Name' -Value 'VALORANT-Win64-Shipping.exe' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Protocol' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP Prefix Length' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP Prefix Length' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'DSCP Value' -Value '46' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Throttle Rate' -Value '-1' -Type String
+        }
+    }
+    [pscustomobject]@{
+        Id='cpu-interrupt-affinity'; Name='Afinidad de interrupciones (Red RSS)'; Name_EN='Network Interrupt Affinity (RSS)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='High'; Hardware='All'; Default=$false
+        Why='Fuerza a la tarjeta de red a procesar sus interrupciones de forma estatica (NUMAStatic), evitando micro-stuttering provocado por el balanceo dinamico (RSS) que salta entre cores del juego. Puede causar perdida de conexion si el driver no es compatible.'
+        Why_EN='Forces the network card to process interrupts statically (NUMAStatic), preventing micro-stuttering caused by dynamic balancing (RSS) jumping between game cores. May cause connection loss if driver is incompatible.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd "Set-NetAdapterRss -Name '*' -Profile NUMAStatic" -RevertCmd "Set-NetAdapterRss -Name '*' -Profile NUMA"
+        }
+    }
+    [pscustomobject]@{
+        Id='net-nagle-off'; Name='Desactivar algoritmo de Nagle'; Name_EN='Disable Nagle Algorithm'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$true
+        Why='Nagle agrupa paquetes pequenos -> anade latencia en juegos. Desactivarlo (TcpAckFrequency=1, TCPNoDelay=1) reduce ping efectivo. Estandar en gaming.'
+        Why_EN='Nagle groups small packets -> adds latency in games. Disabling it (TcpAckFrequency=1, TCPNoDelay=1) reduces effective ping. Gaming standard.'
+        Apply={ param($id)
+            $base='HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
+            Get-ChildItem $base | ForEach-Object {
+                $ip=(Get-ItemProperty $_.PSPath -Name 'DhcpIPAddress' -ErrorAction SilentlyContinue).DhcpIPAddress
+                if($ip){ Set-RegValue -TweakId $id -Path $_.PSPath -Name 'TcpAckFrequency' -Value 1 -Type DWord
+                         Set-RegValue -TweakId $id -Path $_.PSPath -Name 'TCPNoDelay' -Value 1 -Type DWord }
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='net-throttling-off'; Name='NetworkThrottlingIndex = OFF'; Name_EN='NetworkThrottlingIndex = OFF'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$true
+        Why='Windows limita paquetes de red por culpa de multimedia (default 10). A 0xffffffff se desactiva el limite. Ayuda en juegos online.'
+        Why_EN='Windows limits network packets because of multimedia tasks. 0xffffffff disables the limit. Helps in online games.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' -Name 'NetworkThrottlingIndex' -Value 0xffffffff -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='net-nic-powersave-off'; Name='NIC: no apagar para ahorrar energia'; Name_EN='NIC: Disable Power Saving'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Evita que Windows suspenda la tarjeta de red -> sin micro-cortes de conexion. Reversible.'
+        Why_EN='Prevents Windows from suspending the Network Interface Card -> prevents random disconnects. Reversible.'
+        Apply={ param($id)
+            Get-CimInstance -Namespace root\wmi -Class MSPower_DeviceEnable -ErrorAction SilentlyContinue | Out-Null
+            Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object {
+                $n=$_.Name
+                Invoke-TweakCmd -TweakId $id -ApplyCmd "Disable-NetAdapterPowerManagement -Name '$n' -ErrorAction SilentlyContinue" -RevertCmd "Enable-NetAdapterPowerManagement -Name '$n' -ErrorAction SilentlyContinue"
+            }
+        }
+    }
+
+    [pscustomobject]@{
+        Id='net-nonbesteffort'; Name='Desactivar Limite QoS (NonBestEffortLimit)'; Name_EN='Disable QoS Bandwidth Limit'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Windows reserva un 20% del ancho de banda para QoS. Esto lo pone en 0 para entregar el 100% a tus aplicaciones.'
+        Why_EN='Windows reserves 20% of bandwidth for QoS. Setting this to 0 delivers 100% bandwidth to your apps.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Psched' -Name 'NonBestEffortLimit' -Value 0 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='net-tcp-ports'; Name='Optimizar Puertos TCP (MaxUserPort & TcpTimedWaitDelay)'; Name_EN='Optimize TCP Ports'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Reduce el tiempo de espera de puertos cerrados a 30s y aumenta el límite de puertos. Estándar para reducir latencia TCP.'
+        Why_EN='Reduces closed port wait times to 30s and increases port limits. Standard for lowering TCP latency.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters' -Name 'TcpTimedWaitDelay' -Value 30 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters' -Name 'MaxUserPort' -Value 65534 -Type DWord
+        }
+    }
+
+
+
+    # ====================== JUEGOS ======================
+    [pscustomobject]@{
+        Id='game-valorant-iopriority'; Name='Valorant: prioridad de E/S alta (IoPriority)'; Name_EN='Valorant: High I/O Priority'; Category='Perfiles'; Category_EN='Profiles'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='IoPriority=3 (High) via IFEO para VALORANT-Win64-Shipping.exe. Da prioridad de disco al juego al cargar.'
+        Why_EN='Sets IoPriority=3 (High) via IFEO for VALORANT. Gives disk read priority to the game when loading.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='game-dvr-off'; Name='Desactivar Game DVR / Game Bar'; Name_EN='Disable Game DVR / Game Bar'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Game DVR graba en segundo plano y ANADE latencia/stutter notable. Desactivarlo es de los tweaks con mejor relacion beneficio/riesgo.'
+        Why_EN='Game DVR records in background and ADDS latency/stutter. Disabling it is one of the best tweaks.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_Enabled' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR' -Value 0 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='game-mode-on'; Name='Activar Game Mode de Windows'; Name_EN='Enable Windows Game Mode'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='En Win11 24H2 el Game Mode prioriza el juego y reduce interrupciones de actualizaciones. Recomendado.'
+        Why_EN='In Win11 24H2, Game Mode prioritizes games and reduces background update interruptions. Recommended.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKCU:\SOFTWARE\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='game-valorant-priority'; Name='Valorant: alta prioridad de proceso'; Name_EN='Valorant: High CPU Priority'; Category='Perfiles'; Category_EN='Profiles'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Fuerza CpuPriorityClass=High para VALORANT via IFEO. Da mas CPU al juego.'
+        Why_EN='Forces CpuPriorityClass=High for VALORANT via IFEO. Gives more CPU time to the game.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='game-fso-global'; Name='Desactivar Fullscreen Optimizations Global'; Name_EN='Disable Fullscreen Optimizations Global'; Category='Perfiles'; Category_EN='Profiles'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Impide que Windows superponga su DWM encima de juegos en pantalla completa. Reduce el input lag y stutters.'
+        Why_EN='Prevents Windows from overlaying DWM on top of fullscreen games. Reduces input lag and stutters.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_FSEBehaviorMode' -Value 2 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_HonorUserFSEBehaviorMode' -Value 1 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_FSEBehavior' -Value 2 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_DXGIHonorFSEWindowsCompatible' -Value 1 -Type DWord
+        }
+    }
+
+
+    # ====================== INPUT ======================
+    [pscustomobject]@{
+        Id='input-pointer-precision-off'; Name='Desactivar Mejorar precision del puntero'; Name_EN='Disable Enhance Pointer Precision'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Aceleracion del raton = movimiento no 1:1 = peor aim. Esencial para FPS competitivo (Valorant).'
+        Why_EN='Mouse acceleration = non-1:1 movement = bad aim. Essential for competitive FPS games.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKCU:\Control Panel\Mouse' -Name 'MouseSpeed' -Value '0' -Type String
+            Set-RegValue -TweakId $id -Path 'HKCU:\Control Panel\Mouse' -Name 'MouseThreshold1' -Value '0' -Type String
+            Set-RegValue -TweakId $id -Path 'HKCU:\Control Panel\Mouse' -Name 'MouseThreshold2' -Value '0' -Type String
+        }
+    }
+    [pscustomobject]@{
+        Id='input-usb-power-off'; Name='USB: desactivar ahorro de energia (todos)'; Name_EN='USB: Disable power saving'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Evita que los hubs USB se duerman y causen lag de raton/teclado.'
+        Why_EN='Prevents USB Hubs from going to sleep causing mouse/keyboard lag.'
+        Apply={ param($id)
+            Get-CimInstance Win32_USBHub | ForEach-Object {
+                $inst=$_.PNPDeviceID
+                $p="HKLM:\SYSTEM\CurrentControlSet\Enum\$inst\Device Parameters"
+                if(Test-Path $p){ Set-RegValue -TweakId $id -Path $p -Name 'EnhancedPowerManagementEnabled' -Value 0 -Type DWord }
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='input-data-queue-16'; Name='[DISCUTIDO] Mouse/Keyboard DataQueueSize=16'; Name_EN='Mouse/Keyboard DataQueueSize=16'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Reduce el buffer de eventos de 100 a 16. Algunos reportan input mas directo; otros, perdida de inputs en raton de alto polling.'
+        Why_EN='Reduces input event buffer from 100 to 16. Some report better direct input, others report input loss with high-polling mice.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\mouclass\Parameters' -Name 'MouseDataQueueSize' -Value 16 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\kbdclass\Parameters' -Name 'KeyboardDataQueueSize' -Value 16 -Type DWord
+        }
+    }
+
+    # ====================== PRIVACIDAD ======================
+    [pscustomobject]@{
+        Id='priv-background-apps-off'; Name='Desactivar apps en segundo plano'; Name_EN='Disable Background Apps'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Las apps UWP en segundo plano consumen CPU/red. Desactivarlas libera recursos para el juego.'
+        Why_EN='UWP apps in background consume CPU and network. Disabling them frees up resources.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' -Name 'GlobalUserDisabled' -Value 1 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='pack-qol-privacy'; Name='Quality of Life & Privacy Pack'; Name_EN='Quality of Life & Privacy Pack'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='[MACRO] Desactiva animaciones innecesarias, oculta el Action Center, apaga la telemetría forzada y deshabilita Sticky Keys de golpe.'
+        Why_EN='[MACRO] Disables unneeded animations, hides Action Center, turns off telemetry and sticky keys.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Name 'VisualFXSetting' -Value 2 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'DisableNotificationCenter' -Value 1 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name 'AllowTelemetry' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\Control Panel\Accessibility\StickyKeys' -Name 'Flags' -Value '506' -Type String
+        }
+    }
+
+    # ====================== VISUAL ======================
+    [pscustomobject]@{
+        Id='visual-menu-delay-0'; Name='Quitar retardo de menus (MenuShowDelay=0)'; Name_EN='Remove Menu Delay (MenuShowDelay=0)'; Category='Gráficos'; Category_EN='Graphics'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Sensacion de UI mas instantanea. Puramente cosmetico, cero riesgo.'
+        Why_EN='Instant UI response feel. Purely cosmetic, zero risk.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKCU:\Control Panel\Desktop' -Name 'MenuShowDelay' -Value '0' -Type String }
+    }
+
+    # ====================== EXPERIMENTAL & TOOLS ======================
+    [pscustomobject]@{
+        Id='exp-bcd-dynamictick-off'; Name='[EXPERIMENTAL] BCD: disabledynamictick'; Name_EN='[EXPERIMENTAL] disabledynamictick'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
+        Why='Cambia el timer del kernel. En hardware moderno suele causar DESYNC o peor latencia, no mejor. Solo para probar.'
+        Why_EN='Changes kernel timer. On modern hardware it causes DESYNC or worse latency. Use only to test.'
+        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'bcdedit /set disabledynamictick yes' -RevertCmd 'bcdedit /set disabledynamictick no' }
+    }
+    [pscustomobject]@{
+        Id='exp-hpet-off'; Name='[EXPERIMENTAL] Desactivar HPET'; Name_EN='[EXPERIMENTAL] Disable HPET'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
+        Why='Quita el temporizador de alta precision via BCD. Puede ayudar o causar inestabilidad segun el equipo. Mide antes/despues con LatencyMon.'
+        Why_EN='Removes High Precision Event Timer. Can help or cause system instability depending on hardware.'
+        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'bcdedit /set useplatformclock no; bcdedit /deletevalue useplatformclock 2>$null' -RevertCmd 'bcdedit /set useplatformclock true' }
+    }
+    [pscustomobject]@{
+        Id='exp-largesystemcache-WARN'; Name='[NO en 8GB] LargeSystemCache'; Name_EN='[NO on 8GB] LargeSystemCache'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
+        Why='Prioriza cache de sistema sobre apps. En equipos con 8GB como el tuyo provoca MAS paginacion y stutter. Incluido solo como advertencia; no lo actives.'
+        Why_EN='Prioritizes system cache over apps. On 8GB systems this causes heavy pagefiling and stutter. Included only as warning.'
+        Apply={ param($id) Write-Log 'LargeSystemCache omitido: perjudicial con 8GB RAM.' 'WARN' }
+    }
+
+
+    [pscustomobject]@{
+        Id='tool-dns-gaming'; Name='Aplicar DNS Gaming (Cloudflare + Google)'; Name_EN='Apply Gaming DNS (Cloudflare + Google)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Configura DNS de forma redundante (1.1.1.1 primario, 8.8.8.8 secundario) en todas las interfaces de red activas. Mejora la resolucion y previene superposicion.'
+        Why_EN='Configures redundant DNS (1.1.1.1 primary, 8.8.8.8 secondary) on all active network interfaces. Improves resolution and prevents overlap.'
+        Apply={ param($id)
+            $adapters = Get-NetAdapter | Where-Object Status -eq 'Up'
+            foreach($a in $adapters) {
+                Invoke-TweakCmd -TweakId $id -ApplyCmd "netsh interface ipv4 set dnsservers name=`"$($a.Name)`" source=static address=`"1.1.1.1`" register=primary; netsh interface ipv4 add dnsservers name=`"$($a.Name)`" address=`"8.8.8.8`" index=2" -RevertCmd "netsh interface ipv4 set dnsservers name=`"$($a.Name)`" source=dhcp"
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='mem-clear-standby'; Name='Limpiar Standby List (Nativo)'; Name_EN='Clear Standby List (Native)'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Ejecuta codigo C# nativo para vaciar la Standby List, liberando RAM cacheada util en sistemas con 8GB.'
+        Why_EN='Executes native C# code to clear the Windows Standby List, freeing cached RAM.'
+        Apply={ param($id)
+            $code = @"
+using System;
+using System.Runtime.InteropServices;
+public class Standby {
+    [DllImport("ntdll.dll")]
+    public static extern int NtSetSystemInformation(int SystemInformationClass, IntPtr SystemInformation, int SystemInformationLength);
+    public static void Clear() {
+        int[] arr = new int[] { 4 }; // SystemMemoryListClass = 4
+        GCHandle handle = GCHandle.Alloc(arr, GCHandleType.Pinned);
+        try { NtSetSystemInformation(80, handle.AddrOfPinnedObject(), Marshal.SizeOf(typeof(int))); }
+        finally { handle.Free(); }
+    }
+}
+"@
+            try {
+                Add-Type -TypeDefinition $code -Language CSharp -ErrorAction Stop
+            } catch { }
+            [Standby]::Clear()
+            Write-Log 'Standby List limpiada nativamente.' 'OK'
+        }
+    }
+    
+    # ====================== PACKS ======================
+    [pscustomobject]@{
+        Id='pack-bloatware-xbox'; Name='Bloatware & Xbox Pack'; Name_EN='Bloatware & Xbox Pack'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='[MACRO] Desinstala e inutiliza servicios de Xbox, GameBar y OneDrive.'
+        Why_EN='[MACRO] Disables Xbox services, GameBar and OneDrive.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' -Name 'DisableFileSyncNGSC' -Value 1 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR' -Value 0 -Type DWord
+            Set-ServiceStartup -TweakId $id -ServiceName 'XboxGipSvc' -StartType Disabled
+            Set-ServiceStartup -TweakId $id -ServiceName 'XblAuthManager' -StartType Disabled
+            Set-ServiceStartup -TweakId $id -ServiceName 'XblGameSave' -StartType Disabled
+            Set-ServiceStartup -TweakId $id -ServiceName 'XboxNetApiSvc' -StartType Disabled
+        }
+    }
+    [pscustomobject]@{
+        Id='pack-privacy-advanced'; Name='Advanced Privacy Pack'; Name_EN='Advanced Privacy Pack'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='[MACRO] Bloquea rastreo extra, sugerencias de inicio, cortana web search y protege cuentas locales.'
+        Why_EN='[MACRO] Blocks extra tracking, start menu suggestions, cortana web search and protects local accounts.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'ShowSyncProviderNotifications' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' -Name 'SilentInstalledAppsEnabled' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Search' -Name 'BingSearchEnabled' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name 'DisableLocalUserSecurityQuestions' -Value 1 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='sys-vbs-off'; Name='Desactivar VBS & Hyper-V'; Name_EN='Disable VBS & Hyper-V'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
+        Why='Desactiva Virtualization-based Security y aislamiento de nucleo. Mejora el rendimiento notablemente pero baja la seguridad frente a malware. PELIGROSO.'
+        Why_EN='Disables Virtualization-based Security and Core Isolation. Noticeably improves performance but lowers malware security. DANGEROUS.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard' -Name 'EnableVirtualizationBasedSecurity' -Value 0 -Type DWord
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'bcdedit /set hypervisorlaunchtype off' -RevertCmd 'bcdedit /set hypervisorlaunchtype auto'
+        }
+    }
+
+    # ====================== NUEVOS TWEAKS MANUALES ======================
+    [pscustomobject]@{
+        Id='net-ipv6-off'; Name='Preferir IPv4 sobre IPv6'; Name_EN='Prefer IPv4 over IPv6'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Prefiere IPv4 sin apagar IPv6 del todo (0x20, valor documentado por Microsoft). Evita micro-cortes si tu proveedor maneja mal IPv6. Desactivarlo por completo (0xFF) causa retraso de arranque de ~5s.'
+        Why_EN='Prefers IPv4 without fully disabling IPv6 (0x20, Microsoft-documented value). Avoids micro-stutters if your ISP handles IPv6 poorly. Fully disabling it (0xFF) causes a ~5s boot delay.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\TCPIP6\Parameters' -Name 'DisabledComponents' -Value 0x20 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='net-autotuning-off'; Name='TCP Autotuning: Desactivado'; Name_EN='TCP Autotuning: Disabled'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Fija la ventana TCP. Útil en juegos competitivos para estabilizar la latencia, aunque puede limitar la velocidad de descargas muy grandes.'
+        Why_EN='Fixes TCP window scaling. Useful in competitive games to stabilize latency, though it might limit peak download speeds.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'netsh int tcp set global autotuninglevel=disabled' -RevertCmd 'netsh int tcp set global autotuninglevel=normal'
+        }
+    }
+    [pscustomobject]@{
+        Id='sys-memcompression-off'; Name='Desactivar Compresión de Memoria'; Name_EN='Disable Memory Compression'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Evita que la CPU gaste ciclos comprimiendo RAM. Ideal si tienes 16GB o más; si tienes poca RAM puede causar más paginación.'
+        Why_EN='Prevents CPU from spending cycles compressing RAM. Ideal if you have 16GB+, on low RAM it might cause more paging.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'Disable-MMAgent -MemoryCompression' -RevertCmd 'Enable-MMAgent -MemoryCompression'
+        }
+    }
+    [pscustomobject]@{
+        Id='game-warzone-priority'; Name='Prioridad Alta: Warzone'; Name_EN='High Priority: Warzone'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para cod.exe.'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for cod.exe.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cod.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cod.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='game-fc24-priority'; Name='Prioridad Alta: FC24'; Name_EN='High Priority: FC24'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FC24.exe.'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for FC24.exe.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FC24.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FC24.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='game-fivem-priority'; Name='Prioridad Alta: FiveM'; Name_EN='High Priority: FiveM'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FiveM_GTAProcess.exe.'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for FiveM processes.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FiveM_b2699_GTAProcess.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FiveM_b2699_GTAProcess.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='game-fortnite-priority'; Name='Prioridad Alta: Fortnite'; Name_EN='High Priority: Fortnite'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FortniteClient-Win64-Shipping.exe.'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for Fortnite.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FortniteClient-Win64-Shipping.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FortniteClient-Win64-Shipping.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='game-thefinals-priority'; Name='Prioridad Alta: The Finals'; Name_EN='High Priority: The Finals'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para Discovery.exe.'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for The Finals.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Discovery.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Discovery.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='pack-allgames-priority'; Name='MACRO: Prioridad Alta para Todos los Juegos'; Name_EN='MACRO: High Priority for All Games'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='[MACRO] Aplica prioridad alta de CPU y Disco (IFEO) a Valorant, Warzone, FC24, FiveM, Fortnite y The Finals de un solo golpe.'
+        Why_EN='[MACRO] Applies High CPU and Disk priority (IFEO) to Valorant, Warzone, FC24, FiveM, Fortnite and The Finals at once.'
+        Apply={ param($id)
+            $exes = @('VALORANT-Win64-Shipping.exe', 'cod.exe', 'FC24.exe', 'FiveM_b2699_GTAProcess.exe', 'FortniteClient-Win64-Shipping.exe', 'Discovery.exe')
+            foreach($exe in $exes) {
+                Set-RegValue -TweakId $id -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe\PerfOptions" -Name 'CpuPriorityClass' -Value 3 -Type DWord
+                Set-RegValue -TweakId $id -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe\PerfOptions" -Name 'IoPriority' -Value 3 -Type DWord
+            }
+        }
+    }
+
+    # ====================== SERVICIOS & SISTEMA (v1.1) ======================
+    [pscustomobject]@{
+        Id='svc-diagtrack-off'; Name='Desactivar servicio de telemetria (DiagTrack)'; Name_EN='Disable Telemetry Service (DiagTrack)'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Detiene y desactiva "Connected User Experiences and Telemetry". Menos CPU, disco y red en segundo plano. No afecta a Windows Update. Reversible.'
+        Why_EN='Stops and disables "Connected User Experiences and Telemetry". Less background CPU, disk and network usage. Does not affect Windows Update. Reversible.'
+        Apply={ param($id) Set-ServiceStartup -TweakId $id -ServiceName 'DiagTrack' -StartType Disabled }
+    }
+    [pscustomobject]@{
+        Id='svc-sysmain-manual'; Name='SysMain (Superfetch) a Manual'; Name_EN='SysMain (Superfetch) to Manual'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='SysMain precarga apps y compite por RAM y disco. Con 8GB y SSD suele dar mas stutter que beneficio. A Manual deja de precargar; si notas cargas mas lentas, revierte.'
+        Why_EN='SysMain preloads apps and competes for RAM and disk. On 8GB + SSD it often causes more stutter than benefit. Manual stops preloading; revert if load times worsen.'
+        Apply={ param($id) Set-ServiceStartup -TweakId $id -ServiceName 'SysMain' -StartType Manual }
+    }
+    [pscustomobject]@{
+        Id='svc-wsearch-manual'; Name='Windows Search (indexador) a Manual'; Name_EN='Windows Search (Indexer) to Manual'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='El indexador consume disco y CPU en segundo plano. A Manual sigue arrancando si una app lo pide, pero deja de indexar constantemente. Contra: la busqueda del menu inicio sera mas lenta.'
+        Why_EN='The indexer consumes background disk and CPU. On Manual it still starts when an app requests it, but stops constant indexing. Con: Start Menu search becomes slower.'
+        Apply={ param($id) Set-ServiceStartup -TweakId $id -ServiceName 'WSearch' -StartType Manual }
+    }
+    [pscustomobject]@{
+        Id='net-ndu-off'; Name='Desactivar driver Ndu (uso de datos)'; Name_EN='Disable Ndu Driver (Data Usage)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='El driver Network Data Usage es causa documentada de latencia DPC y fugas de memoria no paginada. Contra: pierdes las estadisticas de uso de red por app. Requiere reinicio.'
+        Why_EN='The Network Data Usage driver is a documented cause of DPC latency and nonpaged pool leaks. Con: you lose per-app network usage stats. Requires reboot.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Ndu' -Name 'Start' -Value 4 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='sys-startup-delay-off'; Name='Quitar retardo de apps de inicio'; Name_EN='Remove Startup Apps Delay'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Windows retrasa ~10s el arranque de las apps de inicio tras el logon. A 0 arrancan de inmediato (Discord, launcher, etc. listos antes).'
+        Why_EN='Windows delays startup apps by ~10s after logon. At 0 they launch immediately (Discord, launchers, etc. ready sooner).'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Serialize' -Name 'StartupDelayInMSec' -Value 0 -Type DWord }
+    }
+
+    # ====================== COMPETITIVO & SISTEMA (v2.1) ======================
+    [pscustomobject]@{
+        Id='pack-telemetry-tasks'; Name='Desactivar tareas de telemetria programadas'; Name_EN='Disable Scheduled Telemetry Tasks'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='[MACRO] Desactiva Compatibility Appraiser, ProgramDataUpdater, CEIP y DiskDiagnostic: tareas que despiertan en cualquier momento y causan picos de disco/CPU en mitad de partida.'
+        Why_EN='[MACRO] Disables Compatibility Appraiser, ProgramDataUpdater, CEIP and DiskDiagnostic: tasks that wake up at any time and cause disk/CPU spikes mid-game.'
+        Apply={ param($id)
+            $tasks=@(
+                '\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser'
+                '\Microsoft\Windows\Application Experience\ProgramDataUpdater'
+                '\Microsoft\Windows\Customer Experience Improvement Program\Consolidator'
+                '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip'
+                '\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector'
+            )
+            $on =($tasks | ForEach-Object { "schtasks /Change /TN `"$_`" /Disable 2>`$null" }) -join '; '
+            $off=($tasks | ForEach-Object { "schtasks /Change /TN `"$_`" /Enable 2>`$null" }) -join '; '
+            Invoke-TweakCmd -TweakId $id -ApplyCmd $on -RevertCmd $off
+        }
+    }
+    [pscustomobject]@{
+        Id='net-qos-fortnite'; Name='QoS DSCP para Fortnite'; Name_EN='QoS DSCP for Fortnite'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Marca el trafico de FortniteClient-Win64-Shipping.exe con DSCP 46 (Expedited Forwarding) para que routers compatibles lo prioricen.'
+        Why_EN='Marks FortniteClient-Win64-Shipping.exe traffic with DSCP 46 (Expedited Forwarding) so compatible routers prioritize it.'
+        Apply={ param($id)
+            $p='HKLM:\SOFTWARE\Policies\Microsoft\Windows\QoS\FortniteClient-Win64-Shipping.exe'
+            Set-RegValue -TweakId $id -Path $p -Name 'Application Name' -Value 'FortniteClient-Win64-Shipping.exe' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Protocol' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'DSCP Value' -Value '46' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Throttle Rate' -Value '-1' -Type String
+        }
+    }
+    [pscustomobject]@{
+        Id='net-qos-thefinals'; Name='QoS DSCP para The Finals'; Name_EN='QoS DSCP for The Finals'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Marca el trafico de Discovery.exe (The Finals) con DSCP 46 para que routers compatibles lo prioricen.'
+        Why_EN='Marks Discovery.exe (The Finals) traffic with DSCP 46 so compatible routers prioritize it.'
+        Apply={ param($id)
+            $p='HKLM:\SOFTWARE\Policies\Microsoft\Windows\QoS\Discovery.exe'
+            Set-RegValue -TweakId $id -Path $p -Name 'Application Name' -Value 'Discovery.exe' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Protocol' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote Port' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'DSCP Value' -Value '46' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Throttle Rate' -Value '-1' -Type String
+        }
+    }
+    [pscustomobject]@{
+        Id='sys-ntfs-lastaccess-off'; Name='NTFS: desactivar timestamp de ultimo acceso'; Name_EN='NTFS: Disable Last Access Timestamp'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Evita que NTFS escriba la fecha de ultimo acceso en cada lectura de archivo: menos escrituras de disco en segundo plano. Casi ninguna app lo usa.'
+        Why_EN='Stops NTFS from writing the last-access date on every file read: fewer background disk writes. Almost no app relies on it.'
+        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'fsutil behavior set disablelastaccess 1 | Out-Null' -RevertCmd 'fsutil behavior set disablelastaccess 2 | Out-Null' }
+    }
+    [pscustomobject]@{
+        Id='svc-edgeupdate-manual'; Name='Edge Update a Manual'; Name_EN='Edge Update to Manual'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Los servicios edgeupdate/edgeupdatem despiertan en cualquier momento para buscar actualizaciones de Edge. A Manual siguen funcionando cuando abres Edge, pero no de fondo.'
+        Why_EN='The edgeupdate/edgeupdatem services wake up at any time to check for Edge updates. On Manual they still work when you open Edge, just not in the background.'
+        Apply={ param($id)
+            Set-ServiceStartup -TweakId $id -ServiceName 'edgeupdate' -StartType Manual
+            Set-ServiceStartup -TweakId $id -ServiceName 'edgeupdatem' -StartType Manual
+        }
+    }
+    [pscustomobject]@{
+        Id='power-boost-aggressive'; Name='CPU Boost agresivo (solo enchufado)'; Name_EN='Aggressive CPU Boost (plugged in only)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Pone el modo boost del procesador en "Aggressive" para el perfil de corriente alterna (AC). Sube frecuencias mas rapido y las mantiene. Contra: mas calor en laptop; en bateria no se toca.'
+        Why_EN='Sets the processor boost mode to "Aggressive" for the AC power profile. Ramps clocks faster and holds them. Con: more heat on laptops; battery profile untouched.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2; powercfg /setactive SCHEME_CURRENT' -RevertCmd 'powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 1; powercfg /setactive SCHEME_CURRENT'
+        }
+    }
+    [pscustomobject]@{
+        Id='sys-global-timer-res'; Name='Resolucion de timer GLOBAL (estilo Win10)'; Name_EN='GLOBAL Timer Resolution (Win10 style)'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='En Win11 la resolucion de timer es por proceso. Esta clave restaura el comportamiento global: la peticion de 0.5ms del holder de ISOMETRY (Utilidades) beneficia a TODOS los procesos. Requiere reinicio.'
+        Why_EN='On Win11 timer resolution is per-process. This key restores global behavior: the 0.5ms request from the ISOMETRY holder (Utilities) benefits ALL processes. Requires reboot.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name 'GlobalTimerResolutionRequests' -Value 1 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='adv-irq-spread'; Name='[AVANZADO] Repartir interrupciones GPU/USB (MSI spread)'; Name_EN='[ADVANCED] Spread GPU/USB Interrupts (MSI spread)'; Category='Experimental'; Category_EN='Experimental'; Risk='High'; Hardware='All'; Default=$false
+        Why='Pone DevicePolicy=5 (spread MSI entre todos los nucleos) en la GPU NVIDIA y controladoras USB xHCI: en algunos equipos reduce picos de DPC que afectan al raton. En otros no cambia nada o empeora: mide con LatencyMon. Requiere reinicio. Reversible via journal.'
+        Why_EN='Sets DevicePolicy=5 (spread MSI messages across all cores) on the NVIDIA GPU and xHCI USB controllers: on some systems it reduces DPC spikes that affect mouse input. On others it does nothing or worsens: measure with LatencyMon. Requires reboot. Reversible via journal.'
+        Apply={ param($id)
+            $insts=@()
+            $gpu=Get-PnpDevice -Class Display -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'NVIDIA' } | Select-Object -First 1
+            if($gpu){ $insts+=$gpu.InstanceId }
+            Get-PnpDevice -Class USB -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'xHCI' } | ForEach-Object { $insts+=$_.InstanceId }
+            if($insts.Count -eq 0){ Write-Log 'IRQ spread: no se encontraron dispositivos objetivo.' 'WARN'; return }
+            foreach($inst in $insts){
+                $p="HKLM:\SYSTEM\CurrentControlSet\Enum\$inst\Device Parameters\Interrupt Management\Affinity Policy"
+                Set-RegValue -TweakId $id -Path $p -Name 'DevicePolicy' -Value 5 -Type DWord
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='net-msi-mode'; Name='Forzar MSI Mode en tarjeta de red'; Name_EN='Force MSI Mode on Network Adapter'; Category='Conectividad'; Category_EN='Connectivity'; Risk='High'; Hardware='All'; Default=$false
+        Why='Message Signaled Interrupts (MSI) baja la latencia de procesamiento de paquetes en tu tarjeta de red activa. Solo aplica a tarjetas PCI/PCI-e internas. Reversible via journal.'
+        Why_EN='Message Signaled Interrupts (MSI) lowers packet processing latency on your active network adapter. Only applies to internal PCI/PCI-e adapters. Reversible via journal.'
+        Apply={ param($id)
+            $adapters = Get-NetAdapter | Where-Object Status -eq 'Up'
+            foreach($ad in $adapters){
+                $dev = Get-PnpDevice -FriendlyName $ad.InterfaceDescription -Status OK -ErrorAction SilentlyContinue | Select-Object -First 1
+                if($dev -and $dev.InstanceId -like 'PCI\*'){
+                    $inst = $dev.InstanceId
+                    $p = "HKLM:\SYSTEM\CurrentControlSet\Enum\$inst\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
+                    Set-RegValue -TweakId $id -Path $p -Name 'MSISupported' -Value 1 -Type DWord
+                }
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='audio-msi-mode'; Name='Forzar MSI Mode en controlador de audio'; Name_EN='Force MSI Mode on Audio Controller'; Category='Sistema'; Category_EN='System'; Risk='High'; Hardware='All'; Default=$false
+        Why='Fuerza el modo MSI en la controladora de audio principal (como Realtek o AMD High Definition Audio Controller) para reducir picos DPC y evitar micro-cortes de audio. Reversible via journal.'
+        Why_EN='Forces MSI mode on the primary audio controller (like Realtek or AMD High Definition Audio Controller) to reduce DPC spikes and prevent audio micro-stutters. Reversible via journal.'
+        Apply={ param($id)
+            $devs = Get-PnpDevice -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -match 'High Definition Audio|Audio CoProcessor' }
+            foreach($dev in $devs){
+                if($dev.InstanceId -like 'PCI\*'){
+                    $inst = $dev.InstanceId
+                    $p = "HKLM:\SYSTEM\CurrentControlSet\Enum\$inst\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
+                    Set-RegValue -TweakId $id -Path $p -Name 'MSISupported' -Value 1 -Type DWord
+                }
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='net-tcp-latency'; Name='Optimizar latencia TCP (NoDelay + ACK Frequency)'; Name_EN='Optimize TCP Latency (NoDelay + ACK Frequency)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Desactiva el algoritmo de Nagle (coalescencia de paquetes). Windows enviara los paquetes de red del juego inmediatamente sin esperar, reduciendo el lag a costa de un ligero aumento de consumo de red. Reversible via journal.'
+        Why_EN='Disables Nagles algorithm (packet bundling). Windows will send game packets immediately without waiting, reducing lag at the cost of a minor increase in network overhead. Reversible via journal.'
+        Apply={ param($id)
+            $paths = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+            foreach($p in $paths){
+                Set-RegValue -TweakId $id -Path $p -Name 'TcpAckFrequency' -Value 1 -Type DWord
+                Set-RegValue -TweakId $id -Path $p -Name 'TCPNoDelay' -Value 1 -Type DWord
+            }
+        }
+    }
+)
+
+function Get-Catalog {
+    if ($script:Lang -eq 'EN') {
+        $script:Catalog | Select-Object Id, Risk, Hardware, Default, Apply, 
+            @{Name='Name';Expression={$_.Name_EN}}, 
+            @{Name='Category';Expression={$_.Category_EN}}, 
+            @{Name='Why';Expression={$_.Why_EN}}
+    } else {
+        $script:Catalog
+    }
+}
+

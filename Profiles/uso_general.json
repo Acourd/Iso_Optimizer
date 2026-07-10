@@ -1,0 +1,15 @@
+[
+  "power-highperf",
+  "power-usb-suspend-off",
+  "cpu-power-throttling-off",
+  "cpu-games-task",
+  "nv-telemetry-off",
+  "net-nic-powersave-off",
+  "net-nonbesteffort",
+  "game-dvr-off",
+  "game-mode-on",
+  "input-pointer-precision-off",
+  "input-usb-power-off",
+  "priv-background-apps-off",
+  "visual-menu-delay-0"
+]
