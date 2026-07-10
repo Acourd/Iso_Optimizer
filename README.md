@@ -1,103 +1,83 @@
 # ISOMETRY Protocol
 
-ISOMETRY Protocol is a Windows latency optimizer focused on competitive gaming. It uses Windows PowerShell 5.1 and native WPF, with no external runtime dependencies.
+Native Windows optimization control center built with PowerShell 5.1 and WPF.
 
-PowerShell 5.1 is the scripting/runtime layer used by the optimizer engine. WPF is the native Windows UI framework used to render the graphical interface.
+ISOMETRY is focused on gaming latency, explicit risk labels, protected reversibility, and a clean technical interface that stays close to Windows instead of acting like a generic one-click optimizer.
 
-The project is designed to be auditable, reversible, and explicit about risk. Every supported system change is routed through the engine helpers so ISOMETRY can keep a protected reversal register.
+![ISOMETRY Control Center](docs/assets/isometry-control-center.png)
 
-## Highlights
+## Overview
 
-- Control Center with system state, active profile, and last action.
-- 68 tweaks organized by category and risk level.
-- Protected reversal register for applied changes.
-- Restore point and registry backup flow.
-- History, favorites, presets, technical inspector, DNS benchmark, cleaner, impact report, and maintenance tools.
-- Spanish and English UI.
+| Area | What it does |
+| --- | --- |
+| Control Center | Shows system state, active profile, last action, and protection status. |
+| Tweak Catalog | Groups 68 tweaks by category, risk, impact, and explanation. |
+| Profiles | Includes Stable, Competitive, Experimental, and Creator / OBS. |
+| Protection | Supports restore points, registry backups, journaled changes, and revert flows. |
+| Tools | Includes history, favorites, DNS benchmark, cleaner, technical inspector, and impact report. |
 
-## Recommended Usage
+## Quick Start
 
-For normal users, run the packaged executable:
+1. Download or open `ISO_Optimizer.exe`.
+2. Accept the administrator prompt.
+3. Choose a profile or select tweaks manually.
+4. Press `CREATE BACKUP`.
+5. Press `APPLY OPTIMIZATION`.
+6. Use `REVERT SELECTION` or `REVERT ALL` when you want to undo changes.
 
-```text
-ISO_Optimizer.exe
-```
+## EXE vs Source
 
-The executable includes:
+| Option | Best for | Notes |
+| --- | --- | --- |
+| `ISO_Optimizer.exe` | Normal usage | Packaged app with icon, UAC manifest, embedded source, presets, language strings, and resources. |
+| `IsometryProtocol.ps1` | Development and inspection | Runs the same WPF interface through PowerShell. It may look less polished in Windows search/task switching because it is script-hosted. |
+| `build.ps1` | Rebuilding the executable | Regenerates `ISO_Optimizer.exe` from the source files. |
+| `validate.ps1` | Quality checks | Verifies encoding, syntax, GUI construction, engine behavior, and profile integrity. |
 
-- a Windows application icon;
-- an administrator manifest, so Windows asks for UAC elevation;
-- the PowerShell source embedded inside the executable;
-- embedded presets, localization strings, and icon resources.
-
-## Source Usage
-
-Developers can also run the PowerShell source directly:
+Run from source:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\IsometryProtocol.ps1
 ```
 
-This launches the same WPF interface, but through the PowerShell host. It is useful for development, inspection, debugging, and validating source changes. It can look less polished in Windows search/task switching because Windows treats it as a PowerShell-hosted script instead of a packaged application.
-
-## Build
-
-Use this only when you want to regenerate `ISO_Optimizer.exe` from the source files:
+Rebuild the executable:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Optional custom icon source:
+Optional custom icon:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -IconSource "C:\path\icon.png"
 ```
 
-## Basic Flow
-
-1. Run `ISO_Optimizer.exe`.
-2. Accept the administrator prompt.
-3. Choose a preset or select tweaks manually.
-4. Use `CREATE BACKUP` if you want a restore point and registry backup.
-5. Press `APPLY OPTIMIZATION`.
-6. Use `REVERT SELECTION` or `REVERT ALL` if you need to undo changes.
-
-## Presets
-
-- `STABLE`: conservative settings.
-- `COMPETITIVE`: main latency/performance profile.
-- `EXPERIMENTAL`: higher-risk or lower-certainty settings.
-- `CREATOR / OBS`: available in the actions menu.
-
-## Project Structure
+## Project Map
 
 ```text
 ISO_Optimizer/
-|-- ISO_Optimizer.exe       Standalone executable
-|-- IsometryProtocol.ps1    WPF GUI and orchestration source
-|-- build.ps1               Build script for ISO_Optimizer.exe
-|-- validate.ps1            Integrity validation
+|-- ISO_Optimizer.exe       Standalone packaged app
+|-- IsometryProtocol.ps1    WPF interface and orchestration
+|-- build.ps1               Executable builder
+|-- validate.ps1            Project validation
 |-- Engine/
-|   |-- Core.ps1            Engine, journal, backup, helpers, utilities
+|   |-- Core.ps1            Engine, journal, backup, utilities
 |   |-- Catalog.ps1         Tweak catalog
-|   |-- Locales.json        ES/EN UI strings
+|   |-- Locales.json        English and Spanish UI strings
 |   |-- Lang.txt            Active language
 |   `-- icon.png            Application icon
 |-- Profiles/               Base presets
-`-- docs/                   Agent and maintenance documentation
+`-- docs/assets/            README screenshots
 ```
 
 ## Validation
 
-Run after every code change:
+Run before publishing changes:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\validate.ps1
 ```
 
-The validation checks UTF-8 BOM, PowerShell syntax, GUI construction, reversal engine behavior, and profile integrity.
+## Safety
 
-## Safety Note
-
-ISOMETRY modifies Windows configuration. Review the risk labels and create a backup before applying non-stable settings.
+ISOMETRY modifies Windows configuration. Review each risk label and create a backup before applying non-stable settings.
