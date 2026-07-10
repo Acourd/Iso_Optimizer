@@ -77,6 +77,7 @@ $Palette = @{
     Hover='#211E16'; Fill1='#14120E'; Divider='#3A3220'; HoverCard='#211E16'
 }
 $RiskColor = @{ Safe='#789065'; Medium='#B49754'; High='#9A7157'; Danger='#8E4E4A' }
+$script:IconFontFamily = New-Object Windows.Media.FontFamily 'Segoe MDL2 Assets'
 function B([string]$hex){ New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($hex)) }
 
 # ============================================================
@@ -410,7 +411,7 @@ $catOrder = @($tweaks | Group-Object Category | ForEach-Object { $_.Name })
 function New-NavItem($key,$index,$label){
     $b=New-Object Windows.Controls.Border; $b.Padding='10,9,10,9'; $b.Margin='0,0,0,4'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=8
     $dp=New-Object Windows.Controls.StackPanel; $dp.Orientation='Horizontal'
-    $ix=New-Object Windows.Controls.TextBlock; $ix.Text=$index; $ix.Foreground=B $Palette.TextFaint; $ix.FontSize=14; $ix.FontFamily='Segoe Fluent Icons'; $ix.FontWeight='SemiBold'; $ix.Width=24; $ix.Margin='0,0,8,0'; $ix.VerticalAlignment='Center'; $ix.TextAlignment='Center'
+    $ix=New-Object Windows.Controls.TextBlock; $ix.Text=$index; $ix.Foreground=B $Palette.TextFaint; $ix.FontSize=14; $ix.FontFamily=$script:IconFontFamily; $ix.FontWeight='SemiBold'; $ix.Width=24; $ix.Margin='0,0,8,0'; $ix.VerticalAlignment='Center'; $ix.TextAlignment='Center'
     $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=11.5; $nm.FontFamily='Segoe UI'; $nm.FontWeight='Bold'; $nm.VerticalAlignment='Center'; $nm.TextWrapping='NoWrap'
     [void]$dp.Children.Add($ix); [void]$dp.Children.Add($nm)
     $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; Index=$ix }
@@ -427,10 +428,15 @@ $navMap['__favorites'] = New-NavItem '__favorites' "$([char]0xE728)" (Get-Locale
 [void]$side.Children.Add($navMap['__favorites'])
 $ci=0
 $catIcons=@{
-    'Rendimiento'="$([char]0xEC4A)"; 'Sistema'="$([char]0xE770)"; 'Gráficos'="$([char]0xE7F4)"; 'Conectividad'="$([char]0xE704)"; 'Perfiles'="$([char]0xE716)"; 'Experimental'="$([char]0xE939)"
+    'Rendimiento'="$([char]0xEC4A)"; 'Performance'="$([char]0xEC4A)"
+    'Sistema'="$([char]0xE950)"; 'System'="$([char]0xE950)"
+    'Gráficos'="$([char]0xE7F4)"; 'Graphics'="$([char]0xE7F4)"
+    'Conectividad'="$([char]0xE704)"; 'Connectivity'="$([char]0xE704)"
+    'Perfiles'="$([char]0xE77B)"; 'Profiles'="$([char]0xE77B)"
+    'Experimental'="$([char]0xE7BA)"
 }
 foreach($cat in $catOrder){ $ci++
-    $ico=if($catIcons.ContainsKey($cat)){ $catIcons[$cat] } else { '•' }
+    $ico=if($catIcons.ContainsKey($cat)){ $catIcons[$cat] } else { "$([char]0xE946)" }
     $navMap[$cat] = New-NavItem $cat $ico $cat.ToUpper()
     [void]$side.Children.Add($navMap[$cat])
 }
@@ -465,7 +471,7 @@ function New-DashCard([string]$Icon,[string]$Title,[string]$Value){
     $bd.Background=B $Palette.Card; $bd.BorderBrush=B $Palette.Divider; $bd.BorderThickness=1
     $sp=New-Object Windows.Controls.StackPanel
     $top=New-Object Windows.Controls.StackPanel; $top.Orientation='Horizontal'
-    $ic=New-Object Windows.Controls.TextBlock; $ic.Text=$Icon; $ic.FontFamily='Segoe Fluent Icons'; $ic.FontSize=18; $ic.Foreground=B $Palette.Accent; $ic.Width=30
+    $ic=New-Object Windows.Controls.TextBlock; $ic.Text=$Icon; $ic.FontFamily=$script:IconFontFamily; $ic.FontSize=18; $ic.Foreground=B $Palette.Accent; $ic.Width=30
     $tt=New-Object Windows.Controls.TextBlock; $tt.Text=$Title; $tt.FontSize=11; $tt.FontWeight='Bold'; $tt.Foreground=B $Palette.TextDim; $tt.VerticalAlignment='Center'
     [void]$top.Children.Add($ic); [void]$top.Children.Add($tt)
     $val=New-Object Windows.Controls.TextBlock; $val.Text=$Value; $val.FontSize=18; $val.FontWeight='SemiBold'; $val.Foreground=B $Palette.Text; $val.TextWrapping='Wrap'; $val.Margin='0,12,0,0'
@@ -579,7 +585,7 @@ $tweaks | Group-Object Category | ForEach-Object {
         $fav.Width=28; $fav.Height=28; $fav.Margin='10,0,2,0'; $fav.CornerRadius=6; $fav.Cursor='Hand'
         $fav.Background=B '#00000000'; $fav.BorderBrush=B '#00000000'; $fav.BorderThickness=1
         $favTx=New-Object Windows.Controls.TextBlock
-        $favTx.FontFamily = New-Object Windows.Media.FontFamily 'Segoe Fluent Icons'
+        $favTx.FontFamily = $script:IconFontFamily
         $favTx.Text=(Get-FavoriteGlyph $t.Id); $favTx.Foreground=B $(if(Test-Favorite $t.Id){$Palette.Accent}else{$Palette.TextFaint})
         $favTx.FontSize=15; $favTx.FontWeight='Bold'; $favTx.HorizontalAlignment='Center'; $favTx.VerticalAlignment='Center'
         $fav.Child=$favTx; $fav.Tag=@{ Id=$t.Id; Text=$favTx }
