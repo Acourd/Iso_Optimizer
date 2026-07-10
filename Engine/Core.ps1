@@ -32,7 +32,7 @@ foreach ($d in @($script:LogDir, $script:BackupDir, $script:ProfDir)) {
 #  Internacionalizacion (i18n)
 # ----------------------------------------------------------------------------
 $langConf = Join-Path $script:Root 'Engine\Lang.txt'
-if (Test-Path $langConf) { $script:Lang = (Get-Content $langConf).Trim() } else { $script:Lang = 'ES' }
+if (Test-Path $langConf) { $script:Lang = (Get-Content $langConf).Trim() } else { $script:Lang = 'EN' }
 
 $localesPath = Join-Path $script:Root 'Engine\Locales.json'
 if (Test-Path $localesPath) {
