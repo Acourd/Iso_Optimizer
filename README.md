@@ -25,14 +25,23 @@ ISOMETRY is focused on gaming latency, explicit risk labels, protected reversibi
 5. Press `APPLY OPTIMIZATION`.
 6. Use `REVERT SELECTION` or `REVERT ALL` when you want to undo changes.
 
+If you downloaded the repository as a ZIP, extract it first and double-click `Start-ISOMETRY.cmd`.
+
 ## EXE vs Source
 
 | Option | Best for | Notes |
 | --- | --- | --- |
 | `ISO_Optimizer.exe` | Normal usage | Packaged app with icon, UAC manifest, embedded source, presets, language strings, and resources. |
+| `Start-ISOMETRY.cmd` | ZIP/source users | Double-click launcher for the PowerShell source. Useful when you do not want to type commands manually. |
 | `IsometryProtocol.ps1` | Development and inspection | Runs the same WPF interface through PowerShell. It may look less polished in Windows search/task switching because it is script-hosted. |
 | `build.ps1` | Rebuilding the executable | Regenerates `ISO_Optimizer.exe` from the source files. |
 | `validate.ps1` | Quality checks | Verifies encoding, syntax, GUI construction, engine behavior, and profile integrity. |
+
+Launch the extracted ZIP/source version:
+
+```text
+Start-ISOMETRY.cmd
+```
 
 Run from source:
 
@@ -57,6 +66,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -IconSource "C:\
 ```text
 ISO_Optimizer/
 |-- ISO_Optimizer.exe       Standalone packaged app
+|-- Start-ISOMETRY.cmd      Double-click source launcher
 |-- IsometryProtocol.ps1    WPF interface and orchestration
 |-- build.ps1               Executable builder
 |-- validate.ps1            Project validation
