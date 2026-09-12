@@ -125,11 +125,14 @@ try {
     if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
 } catch { Bad "excepcion en el motor: $($_.Exception.Message)" }
 
-# 5) Seguridad del journal ---------------------------------------------------
-Write-Host "`n[5/9] Seguridad del journal (sin ejecucion de contenido importado)"
+# 5) Seguridad y transacciones del journal -----------------------------------
+Write-Host "`n[5/9] Seguridad y transacciones del journal"
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-JournalSecurity.ps1"
-if ($LASTEXITCODE -eq 0) { Ok "journal blindado (contratos exactos + allowlist + esquema)" }
+if ($LASTEXITCODE -eq 0) { Ok "journal blindado (contratos exactos + proveniencia + esquema)" }
 else { Bad "fallaron las pruebas de seguridad del journal" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-TransactionRollback.ps1"
+if ($LASTEXITCODE -eq 0) { Ok "mutaciones transaccionales (assert de contrato + rollback compensado)" }
+else { Bad "fallaron las pruebas de transacciones/rollback" }
 
 # 6) Paridad fuentes <-> EXE -------------------------------------------------
 Write-Host "`n[6/9] Paridad fuentes <-> ISO_Optimizer.exe"
@@ -145,19 +148,17 @@ try {
             $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
             $embedded = $reader.ReadToEnd(); $reader.Close()
             function ConvertTo-Normalized([string]$t) { return ($t -replace "`r`n", "`n") }
+            . "$root\tools\Build-Consolidated.ps1"
+            $expected = ConvertTo-Normalized (New-ConsolidatedSource -Root $root)
             $emb = ConvertTo-Normalized $embedded
-            $core = ConvertTo-Normalized (Get-Content "$root\Engine\Core.ps1" -Raw -Encoding UTF8)
-            $cat = ConvertTo-Normalized (Get-Content "$root\Engine\Catalog.ps1" -Raw -Encoding UTF8)
-            $proto = ConvertTo-Normalized (Get-Content "$root\IsometryProtocol.ps1" -Raw -Encoding UTF8)
-            $proto = $proto -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Core\.ps1"', '# . "$PSScriptRoot\Engine\Core.ps1"'
-            $proto = $proto -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Catalog\.ps1"', '# . "$PSScriptRoot\Engine\Catalog.ps1"'
-            $proto = $proto -replace '(?m)^if \(-not \(Test-Admin\) -and \$env:ISOMETRIA_NOSHOW', 'if (-not $script:IsConsolidated -and -not (Test-Admin) -and $env:ISOMETRIA_NOSHOW'
-            $missing = @()
-            if (-not $emb.Contains($core)) { $missing += 'Engine\Core.ps1' }
-            if (-not $emb.Contains($cat)) { $missing += 'Engine\Catalog.ps1' }
-            if (-not $emb.Contains($proto)) { $missing += 'IsometryProtocol.ps1' }
-            if ($missing.Count -eq 0) { Ok "el EXE embebe las fuentes actuales" }
-            else { Bad "EXE desactualizado: no contiene $($missing -join ', ') (rebuild con build.ps1)" }
+            if ($emb -eq $expected) { Ok "el EXE embebe el consolidado actual byte a byte (wrapper, recursos y fuentes)" }
+            elseif ($emb.Length -ne $expected.Length) { Bad "EXE desactualizado: consolidado embebido $($emb.Length) chars vs $($expected.Length) esperados (rebuild con build.ps1)" }
+            else {
+                $diffAt = 0
+                $max = [Math]::Min($emb.Length, $expected.Length)
+                while ($diffAt -lt $max -and $emb[$diffAt] -eq $expected[$diffAt]) { $diffAt++ }
+                Bad "EXE desactualizado: primera diferencia en el caracter $diffAt (rebuild con build.ps1)"
+            }
         }
     }
 } catch { Bad "no se pudo verificar el EXE: $($_.Exception.Message)" }

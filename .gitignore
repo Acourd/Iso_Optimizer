@@ -2,6 +2,7 @@
 Journal.json
 Backups/
 Logs/
+Engine/journal.key
 
 # Local/generated profile state
 Profiles/favorites.json

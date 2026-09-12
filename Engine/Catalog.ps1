@@ -336,7 +336,8 @@ $script:Catalog = @(
             $type=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'Type'
             $ns=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'NtpServer'
             $had=($null -ne $ns)
-            Invoke-TweakCmd -TweakId $id -Action 'time.ntp' -ApplyParams @{} -RevertParams @{ StartType="$($svc.StartType)"; Type="$type"; NtpServer="$ns"; HadNtpServer=$had }
+            $running=("$($svc.Status)" -eq 'Running')
+            Invoke-TweakCmd -TweakId $id -Action 'time.ntp' -ApplyParams @{} -RevertParams @{ StartType="$($svc.StartType)"; Type="$type"; NtpServer="$ns"; HadNtpServer=$had; WasRunning=$running }
         }
     }
     [pscustomobject]@{

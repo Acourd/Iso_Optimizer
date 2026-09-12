@@ -118,6 +118,32 @@ try {
         Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true; NewValue = 1
     } 'entrada valida segun contrato aceptada'
 
+    # 8b) Rutas dinamicas SIN firma local: rechazadas --------------------------
+    $wildPath = 'HKLM:\SYSTEM\CurrentControlSet\Enum\PCI\VEN_10DE&DEV_9999\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties'
+    Test-EntryRejected @{
+        TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath
+        Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true
+    } 'ruta dinamica (Enum\*) sin firma HMAC rechazada (no abarca dispositivos no capturados)'
+
+    Test-EntryRejected @{
+        TweakId = 'net-tcp-latency'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{fake-guid}'
+        Name = 'TcpAckFrequency'; OldValue = 0; OldType = 'DWord'; Existed = $true
+    } 'ruta dinamica (Interfaces\*) sin firma HMAC rechazada'
+
+    Test-EntryRejected @{
+        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Enum\*\Device Parameters'
+        Name = 'X'; OldValue = 0; OldType = 'DWord'; Existed = $false
+    } 'ruta con comodin literal (*) en el journal rechazada'
+
+    # 8c) La misma ruta dinamica FIRMADA por la maquina si se acepta -----------
+    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    $sigId = Add-JournalEntry @{
+        TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath
+        Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true
+    }
+    if (@(Get-Journal).Count -eq 1) { Ok 'ruta dinamica firmada localmente aceptada (proveniencia verificada)' }
+    else { Bad 'una entrada firmada localmente fue rechazada' }
+
     # 9) Import-Journal solo fusiona lo valido ---------------------------------
     $importPath = Join-Path $env:TEMP ("iso_sec_import_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
     $garbage = 'esto no es json'

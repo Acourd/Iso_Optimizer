@@ -285,9 +285,154 @@ function Test-RegContract {
     return $true
 }
 
+# Contrato con comodines: objetivo dinamico (dispositivos, interfaces, IFEO).
+function Test-WildcardContractPath {
+    param([string]$TweakId, [string]$Kind, [string]$Path)
+    $c = (Get-JournalContracts)["$TweakId"]
+    if (-not $c) { return $false }
+    if ("$Kind" -ne 'reg') { return $false }
+    foreach ($r in @($c.Reg)) {
+        if (("$($r.Path)" -like '*`**') -and ("$Path" -like "$($r.Path)")) { return $true }
+    }
+    return $false
+}
+
+# ----------------------------------------------------------------------------
+#  ASSERT DE CONTRATO EN MUTACION
+# ----------------------------------------------------------------------------
+# No basta con validar al importar/leer: cada API de mutacion comprueba el
+# contrato exacto del tweak ANTES de tocar el sistema. Si los contratos no
+# estan disponibles, se falla en cerrado (no se muta nada).
+function Assert-TweakContractLoaded {
+    if ((Get-JournalContracts).Count -eq 0) { throw 'Contratos de journal no disponibles: mutacion bloqueada.' }
+}
+function Assert-RegContract {
+    param([string]$TweakId, [string]$Path, [string]$Name, [string]$Type, [bool]$Existed)
+    Assert-TweakContractLoaded
+    if (-not (Test-RegContract $TweakId $Path $Name $Type $Existed)) {
+        throw "El tweak $TweakId no declara la mutacion de registro: $Path\$Name ($Type)"
+    }
+}
+function Assert-ServiceContract {
+    param([string]$TweakId, [string]$ServiceName)
+    Assert-TweakContractLoaded
+    $c = (Get-JournalContracts)["$TweakId"]
+    if (-not $c -or @($c.Service) -notcontains "$ServiceName") {
+        throw "El tweak $TweakId no declara el servicio: $ServiceName"
+    }
+}
+function Assert-ActionContract {
+    param([string]$TweakId, [string]$Action)
+    Assert-TweakContractLoaded
+    $c = (Get-JournalContracts)["$TweakId"]
+    if (-not $c -or @($c.Action) -notcontains "$Action") {
+        throw "El tweak $TweakId no declara la accion: $Action"
+    }
+}
+
+# ----------------------------------------------------------------------------
+#  PROVENIENCIA DEL JOURNAL (firma HMAC local)
+# ----------------------------------------------------------------------------
+# Las entradas se firman con una clave de la maquina (DPAPI CurrentUser, con
+# respaldo en Engine\journal.key). Una entrada sin firma valida solo se acepta
+# si su contrato es concreto (sin comodines); las rutas dinamicas (Enum\*,
+# Interfaces\*, IFEO\*) exigen firma local: un journal importado/manipulado no
+# puede abarcar otros dispositivos.
+try { Add-Type -AssemblyName System.Security -ErrorAction Stop } catch {}
+
+function ConvertTo-CanonicalValue {
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [string] -or $Value -is [bool]) { return $Value }
+    if ($Value -is [System.Collections.IDictionary]) {
+        $h = [ordered]@{}
+        foreach ($k in @($Value.Keys | ForEach-Object { "$_" } | Sort-Object)) { $h[$k] = ConvertTo-CanonicalValue $Value[$k] }
+        return $h
+    }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) {
+        $h = [ordered]@{}
+        foreach ($p in @($Value.PSObject.Properties | Sort-Object Name)) { $h[$p.Name] = ConvertTo-CanonicalValue $p.Value }
+        return $h
+    }
+    if ($Value -is [System.Collections.IEnumerable]) {
+        return @(foreach ($v in $Value) { ConvertTo-CanonicalValue $v })
+    }
+    return $Value.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Get-JournalEntryPayload {
+    param($Entry)
+    $map = [ordered]@{}
+    foreach ($p in @($Entry.PSObject.Properties | Sort-Object Name)) {
+        if ($p.Name -eq 'Sig') { continue }
+        $map[$p.Name] = ConvertTo-CanonicalValue $p.Value
+    }
+    return ($map | ConvertTo-Json -Depth 12 -Compress)
+}
+
+function Get-JournalSigningKey {
+    if ($null -ne $script:JournalKey) { return $script:JournalKey }
+    if ($script:JournalKeyUnavailable) { return $null }
+    try {
+        $file = Join-Path (Join-Path $env:LOCALAPPDATA 'Isometry') 'journal.key'
+        if (Test-Path $file) {
+            $prot = [System.IO.File]::ReadAllBytes($file)
+            $script:JournalKey = [System.Security.Cryptography.ProtectedData]::Unprotect($prot, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+        } else {
+            $key = New-Object byte[] 32
+            $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+            $rng.GetBytes($key); $rng.Dispose()
+            $dir = Split-Path $file -Parent
+            if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            $prot = [System.Security.Cryptography.ProtectedData]::Protect($key, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+            [System.IO.File]::WriteAllBytes($file, $prot)
+            $script:JournalKey = $key
+        }
+    } catch {
+        # Respaldo: clave local del directorio de la app (requiere admin para escribir).
+        try {
+            $fallback = Join-Path $script:EngineDir 'journal.key'
+            if (Test-Path $fallback) {
+                $script:JournalKey = [System.IO.File]::ReadAllBytes($fallback)
+            } else {
+                $key = New-Object byte[] 32
+                $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+                $rng.GetBytes($key); $rng.Dispose()
+                [System.IO.File]::WriteAllBytes($fallback, $key)
+                $script:JournalKey = $key
+            }
+        } catch {
+            $script:JournalKeyUnavailable = $true
+            Write-Log "Firma de journal no disponible: $($_.Exception.Message)" 'WARN'
+        }
+    }
+    return $script:JournalKey
+}
+
+function Get-JournalEntrySignature {
+    param([string]$Payload)
+    $key = Get-JournalSigningKey
+    if (-not $key) { return $null }
+    $hmac = New-Object System.Security.Cryptography.HMACSHA256 -ArgumentList @(,$key)
+    try {
+        return [Convert]::ToBase64String($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Payload)))
+    } finally { $hmac.Dispose() }
+}
+
+function Test-JournalEntrySignature {
+    param($Entry)
+    $sig = "$($Entry.Sig)"
+    if ([string]::IsNullOrWhiteSpace($sig)) { return $false }
+    $expected = Get-JournalEntrySignature (Get-JournalEntryPayload $Entry)
+    if (-not $expected) { return $false }
+    return [string]::Equals($sig, $expected, [System.StringComparison]::Ordinal)
+}
+
 # Esquema de una entrada individual del journal. Devuelve $true solo si la
 # entrada es estructuralmente valida, apunta a un tweak conocido y encaja con
 # el contrato exacto de ese tweak (ruta/nombre/tipo, servicio o accion).
+# Las rutas dinamicas (comodines) exigen firma HMAC local: un journal externo
+# no puede extender la mutacion a otros dispositivos.
 function Test-JournalEntrySchema {
     param($Entry)
     if ($null -eq $Entry) { return $false }
@@ -295,8 +440,10 @@ function Test-JournalEntrySchema {
     if ([string]::IsNullOrWhiteSpace($id)) { return $false }
     $known = Get-KnownTweakIds
     if ($known.Count -gt 0 -and -not $known.ContainsKey($id)) { return $false }
+    $signed = Test-JournalEntrySignature $Entry
     switch ("$($Entry.Kind)") {
         'reg' {
+            if ("$($Entry.Path)" -like '*`**') { return $false }
             if (-not (Test-SafeRegistryPath "$($Entry.Path)")) { return $false }
             if ("$($Entry.Name)" -notmatch '^[A-Za-z0-9 _\.\-\(\)#]{1,255}$') { return $false }
             $t = "$($Entry.OldType)"
@@ -304,6 +451,7 @@ function Test-JournalEntrySchema {
             $existed = $true
             if ($null -ne $Entry.Existed) { $existed = [bool]$Entry.Existed }
             if (-not (Test-RegContract $id "$($Entry.Path)" "$($Entry.Name)" "$($Entry.OldType)" $existed)) { return $false }
+            if ((Test-WildcardContractPath $id 'reg' "$($Entry.Path)") -and -not $signed) { return $false }
             return $true
         }
         'service' {
@@ -360,6 +508,8 @@ function Add-JournalEntry {
     param([hashtable]$Entry)
     if (-not $Entry.ContainsKey('Id')) { $Entry['Id'] = [guid]::NewGuid().ToString() }
     $Entry['Timestamp'] = (Get-Date).ToString('o')
+    $sig = Get-JournalEntrySignature (Get-JournalEntryPayload ([pscustomobject]$Entry))
+    if ($sig) { $Entry['Sig'] = $sig }
     $line = [pscustomobject]$Entry | ConvertTo-Json -Depth 8 -Compress
     Add-Content -Path $script:Journal -Value $line -Encoding UTF8
     return $Entry['Id']
@@ -446,12 +596,42 @@ function Test-ValueEqual {
     return ($sa -eq $sb)
 }
 
+function Restore-RegState {
+    <# Compensacion de una mutacion de registro: restaura valor/tipo previos,
+       elimina el valor si no existia y borra la clave si la creamos nosotros
+       y quedo vacia. Devuelve $true solo si el estado quedo verificado. #>
+    param([string]$Path, [string]$Name, [bool]$Existed, $OldValue, [string]$OldType, [bool]$KeyExisted)
+    try {
+        if ($Existed) {
+            $t = "$OldType"
+            if ($t -notin @('DWord','QWord','String','ExpandString','Binary','MultiString')) { $t = 'DWord' }
+            New-ItemProperty -Path $Path -Name $Name -Value $OldValue -PropertyType $t -Force -ErrorAction Stop | Out-Null
+            if (-not (Test-ValueEqual (Get-RegValue $Path $Name) $OldValue)) { return $false }
+        } else {
+            if ($null -ne (Get-RegValue $Path $Name)) {
+                Remove-ItemProperty -Path $Path -Name $Name -ErrorAction Stop | Out-Null
+            }
+            if ($null -ne (Get-RegValue $Path $Name)) { return $false }
+        }
+        if (-not $KeyExisted -and (Test-Path $Path)) {
+            $k = Get-Item -Path $Path -ErrorAction Stop
+            if ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0) { Remove-Item -Path $Path -Force -ErrorAction Stop }
+        }
+        return $true
+    } catch { return $false }
+}
+
 function Set-RegValue {
     <#
       Escribe un valor de registro guardando antes el estado previo en el journal.
       Soporta DWord, QWord, String, ExpandString, Binary, MultiString.
-      Escribe con -ErrorAction Stop y verifica la lectura posterior; si algo
-      falla, revierte la entrada recien creada del journal y lanza el error.
+
+      Orden transaccional:
+        1. Comprueba el contrato exacto del tweak (assert).
+        2. Journaliza el estado original ANTES de crear/escribir nada.
+        3. Crea la clave si falta, escribe y verifica la lectura.
+        4. Ante fallo: compensa (restaura valor/clave) y solo retira la entrada
+           del journal si la compensacion queda verificada; si no, la conserva.
     #>
     param(
         [string]$TweakId,
@@ -462,8 +642,6 @@ function Set-RegValue {
         [string]$Type = 'DWord'
     )
     $keyExisted = Test-Path $Path
-    if (-not $keyExisted) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
-
     $existed = $null -ne (Get-ItemProperty -Path $Path -Name $Name -ErrorAction SilentlyContinue)
     $old = if ($existed) { (Get-ItemProperty -Path $Path -Name $Name).$Name } else { $null }
     # Guardar el tipo REAL del valor previo (no el del nuevo): si el original
@@ -475,6 +653,8 @@ function Set-RegValue {
             if ($kind -notin @('Unknown','None')) { $oldType = $kind }
         } catch {}
     }
+
+    Assert-RegContract -TweakId $TweakId -Path $Path -Name $Name -Type $Type -Existed $existed
 
     $addedId = $null
     if (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'reg' -and $_.Path -eq $Path -and $_.Name -eq $Name })) {
@@ -491,11 +671,15 @@ function Set-RegValue {
         }
     }
     try {
+        if (-not $keyExisted) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
         New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
         $now = (Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop).$Name
         if (-not (Test-ValueEqual $now $Value)) { throw "verificacion fallida: quedo '$now'" }
     } catch {
-        if ($addedId) { Remove-JournalEntryById $addedId }
+        $rollbackOk = Restore-RegState -Path $Path -Name $Name -Existed $existed -OldValue $old -OldType $oldType -KeyExisted $keyExisted
+        if ($rollbackOk -and $addedId) { Remove-JournalEntryById $addedId }
+        if ($rollbackOk) { Write-Log "reg [$TweakId] rollback completado." 'OK' }
+        else { Write-Log "reg [$TweakId] rollback FALLO; la entrada queda en el journal." 'ERROR' }
         throw "No se pudo escribir $Path\$Name : $($_.Exception.Message)"
     }
     Write-Log "reg set [$TweakId] $Path\$Name = $Value" 'INFO'
@@ -504,7 +688,38 @@ function Set-RegValue {
 # ----------------------------------------------------------------------------
 #  Helpers de servicios con journaling
 # ----------------------------------------------------------------------------
+function Restore-ServiceState {
+    <# Compensacion de un cambio de servicio: restaura tipo de inicio y estado
+       de ejecucion originales, y verifica el resultado. #>
+    param([string]$ServiceName, [string]$OldStart, [bool]$WasRunning)
+    try {
+        $map = @{ Auto='Automatic'; Manual='Manual'; Disabled='Disabled' }
+        $old = "$OldStart"
+        $st = if ($map.ContainsKey($old)) { $map[$old] } else { $old }
+        if ($st -in @('Automatic','Manual','Disabled')) {
+            Set-Service -Name $ServiceName -StartupType $st -ErrorAction Stop
+        } elseif ($st -in @('Boot','System')) {
+            $r = Invoke-TweakCommand "sc.exe config `"$ServiceName`" start= $($st.ToLower()); if (`$LASTEXITCODE -ne 0) { throw 'sc.exe config fallo' }"
+            if (-not $r.Ok) { return $false }
+        } else {
+            return $false
+        }
+        $cur = Get-Service -Name $ServiceName -ErrorAction Stop
+        if ($WasRunning -and $cur.Status -ne 'Running') { Start-Service -Name $ServiceName -ErrorAction Stop }
+        if (-not $WasRunning -and $cur.Status -eq 'Running' -and $cur.StartType -ne 'Automatic') { Stop-Service -Name $ServiceName -Force -ErrorAction Stop }
+        $mode = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction Stop).StartMode
+        $exp = if ($st -eq 'Automatic') { 'Auto' } else { $st }
+        return ("$mode" -eq "$exp")
+    } catch { return $false }
+}
+
 function Set-ServiceStartup {
+    <#
+      Cambia el tipo de inicio de un servicio con journaling transaccional:
+      contrato exacto -> journal antes de mutar -> aplicar y verificar ->
+      compensacion verificada ante fallo (la entrada solo se retira si el
+      estado original quedo restaurado).
+    #>
     param(
         [string]$TweakId,
         [string]$ServiceName,
@@ -516,6 +731,8 @@ function Set-ServiceStartup {
     $cfg = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
     $oldStart = if ($cfg) { $cfg.StartMode } else { 'Unknown' }
     $wasRunning = ("$($svc.Status)" -eq 'Running')
+
+    Assert-ServiceContract -TweakId $TweakId -ServiceName $ServiceName
 
     $addedId = $null
     if (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'service' -and $_.Name -eq $ServiceName })) {
@@ -535,7 +752,10 @@ function Set-ServiceStartup {
         $mode = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction Stop).StartMode
         if ("$mode" -ne "$StartType") { throw "verificacion fallida: quedo en '$mode'" }
     } catch {
-        if ($addedId) { Remove-JournalEntryById $addedId }
+        $rollbackOk = Restore-ServiceState -ServiceName $ServiceName -OldStart $oldStart -WasRunning $wasRunning
+        if ($rollbackOk -and $addedId) { Remove-JournalEntryById $addedId }
+        if ($rollbackOk) { Write-Log "service [$TweakId] rollback completado." 'OK' }
+        else { Write-Log "service [$TweakId] rollback FALLO; la entrada queda en el journal." 'ERROR' }
         throw "No se pudo cambiar ${ServiceName}: $($_.Exception.Message)"
     }
     Write-Log "service [$TweakId] $ServiceName -> $StartType" 'INFO'
@@ -1054,13 +1274,14 @@ Register-CmdAction -Key 'time.ntp' `
         if ("$($p.Type)" -notin @('NT5DS','NTP','AllSync','NoSync','')) { return $false }
         if ("$($p.NtpServer)" -notmatch '^[A-Za-z0-9\.\-:, ]{0,256}$') { return $false }
         if (-not (Test-ParamBoolish $p.HadNtpServer)) { return $false }
+        if (-not (Test-ParamBoolish $p.WasRunning)) { return $false }
         return $true
     } `
     -Build { param($p) "Set-Service -Name w32time -StartupType Automatic -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; w32tm /config /manualpeerlist:`"time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1`" /syncfromflags:manual /reliable:YES /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; w32tm /resync /force | Out-Null" } `
     -BuildRevert { param($p)
         $type = "$($p.Type)"; $ns = "$($p.NtpServer)"; $had = "$($p.HadNtpServer)"
         $pkey = 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters'
-        $cmd = "Set-Service -Name w32time -StartupType $($p.StartType) -ErrorAction Stop; "
+        $cmd = "Set-Service -Name w32time -StartupType $($p.StartType) -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; "
         if ($had -eq 'True' -and $ns) {
             $cmd += "Set-ItemProperty -Path '$pkey' -Name 'NtpServer' -Value `"$ns`" -Type String -ErrorAction Stop; "
         } else {
@@ -1069,7 +1290,9 @@ Register-CmdAction -Key 'time.ntp' `
         }
         if ($type) { $cmd += "Set-ItemProperty -Path '$pkey' -Name 'Type' -Value '$type' -Type String -ErrorAction Stop; " }
         else { $cmd += "Remove-ItemProperty -Path '$pkey' -Name 'Type' -ErrorAction SilentlyContinue; " }
-        $cmd += "w32tm /config /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop"
+        $cmd += "w32tm /config /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; "
+        # Restaurar el estado de ejecucion: si estaba detenido, volver a detenerlo.
+        if ("$($p.WasRunning)" -ne 'True') { $cmd += "Stop-Service -Name w32time -Force -ErrorAction Stop; " }
         return $cmd
     }
 
@@ -1163,6 +1386,7 @@ function Invoke-TweakCmd {
     )
     $def = $script:CmdActions[$Action]
     if (-not $def) { throw "Accion no permitida: $Action" }
+    Assert-ActionContract -TweakId $TweakId -Action $Action
     $ap = ConvertTo-ParamTable $ApplyParams
     $rp = if ($null -ne $RevertParams) { ConvertTo-ParamTable $RevertParams } else { $null }
 
