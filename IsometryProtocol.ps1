@@ -106,6 +106,92 @@ function New-ChButton {
     return $grid
 }
 
+function Show-ThemedMessage([string]$Title, [string]$Message, [string]$Icon = "$([char]0xE73E)", [bool]$IsWarning = $false){
+    $dlg = New-Object Windows.Window
+    $dlg.Title = $Title; $dlg.Width = 480; $dlg.Height = 220; $dlg.ResizeMode = 'NoResize'
+    $dlg.WindowStartupLocation = 'CenterOwner'; $dlg.Owner = $win
+    $dlg.Background = B $Palette.Bg; $dlg.FontFamily = 'Segoe UI'
+    Apply-DarkThemeToWindow $dlg
+    
+    $root = New-Object Windows.Controls.Grid; $root.Margin = '20'
+    $root.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition -Property @{Height=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+    $root.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition -Property @{Height=[Windows.GridLength]::Auto}))
+
+    $topGrid = New-Object Windows.Controls.Grid
+    $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
+    $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+
+    $ic = New-Object Windows.Controls.TextBlock
+    $ic.Text = $Icon; $ic.FontSize = 28; $ic.FontFamily = $script:IconFontFamily
+    $ic.Foreground = if($IsWarning){ B $RiskColor.Medium } else { B $Palette.Accent }
+    $ic.Margin = '0,0,16,0'; $ic.VerticalAlignment = 'Top'
+    [Windows.Controls.Grid]::SetColumn($ic, 0); [void]$topGrid.Children.Add($ic)
+
+    $sp = New-Object Windows.Controls.StackPanel
+    $t = New-Object Windows.Controls.TextBlock
+    $t.Text = $Title; $t.Foreground = B $Palette.Accent; $t.FontSize = 15; $t.FontWeight = 'Bold'; $t.Margin = '0,0,0,6'
+    $m = New-Object Windows.Controls.TextBlock
+    $m.Text = $Message; $m.Foreground = B $Palette.Text; $m.FontSize = 12; $m.TextWrapping = 'Wrap'
+    [void]$sp.Children.Add($t); [void]$sp.Children.Add($m)
+    [Windows.Controls.Grid]::SetColumn($sp, 1); [void]$topGrid.Children.Add($sp)
+
+    [Windows.Controls.Grid]::SetRow($topGrid, 0); [void]$root.Children.Add($topGrid)
+
+    $bar = New-Object Windows.Controls.StackPanel; $bar.Orientation = 'Horizontal'; $bar.HorizontalAlignment = 'Right'; $bar.Margin = '0,14,0,0'
+    $okBtn = New-ChButton -Text 'Aceptar' -W 110 -H 32 -FS 10.5 -Primary
+    $okBtn.Add_MouseLeftButtonUp({ $dlg.Close() })
+    [void]$bar.Children.Add($okBtn)
+    [Windows.Controls.Grid]::SetRow($bar, 1); [void]$root.Children.Add($bar)
+
+    $dlg.Content = $root
+    [void]$dlg.ShowDialog()
+}
+
+function Show-ThemedConfirm([string]$Title, [string]$Message, [string]$ConfirmText = 'Aceptar', [string]$CancelText = 'Cancelar', [bool]$IsDanger = $false){
+    $dlg = New-Object Windows.Window
+    $dlg.Title = $Title; $dlg.Width = 480; $dlg.Height = 230; $dlg.ResizeMode = 'NoResize'
+    $dlg.WindowStartupLocation = 'CenterOwner'; $dlg.Owner = $win
+    $dlg.Background = B $Palette.Bg; $dlg.FontFamily = 'Segoe UI'
+    Apply-DarkThemeToWindow $dlg
+    
+    $root = New-Object Windows.Controls.Grid; $root.Margin = '20'
+    $root.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition -Property @{Height=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+    $root.RowDefinitions.Add((New-Object Windows.Controls.RowDefinition -Property @{Height=[Windows.GridLength]::Auto}))
+
+    $topGrid = New-Object Windows.Controls.Grid
+    $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
+    $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+
+    $ic = New-Object Windows.Controls.TextBlock
+    $ic.Text = "$([char]0xE7BA)"; $ic.FontSize = 28; $ic.FontFamily = $script:IconFontFamily
+    $ic.Foreground = if($IsDanger){ B $RiskColor.Danger } else { B $RiskColor.Medium }
+    $ic.Margin = '0,0,16,0'; $ic.VerticalAlignment = 'Top'
+    [Windows.Controls.Grid]::SetColumn($ic, 0); [void]$topGrid.Children.Add($ic)
+
+    $sp = New-Object Windows.Controls.StackPanel
+    $t = New-Object Windows.Controls.TextBlock
+    $t.Text = $Title; $t.Foreground = B $Palette.Accent; $t.FontSize = 15; $t.FontWeight = 'Bold'; $t.Margin = '0,0,0,6'
+    $m = New-Object Windows.Controls.TextBlock
+    $m.Text = $Message; $m.Foreground = B $Palette.Text; $m.FontSize = 12; $m.TextWrapping = 'Wrap'
+    [void]$sp.Children.Add($t); [void]$sp.Children.Add($m)
+    [Windows.Controls.Grid]::SetColumn($sp, 1); [void]$topGrid.Children.Add($sp)
+
+    [Windows.Controls.Grid]::SetRow($topGrid, 0); [void]$root.Children.Add($topGrid)
+
+    $bar = New-Object Windows.Controls.StackPanel; $bar.Orientation = 'Horizontal'; $bar.HorizontalAlignment = 'Right'; $bar.Margin = '0,14,0,0'
+    $cancel = New-ChButton -Text $CancelText -W 100 -H 32 -FS 10 -Stroke $Palette.Divider
+    $confirm = New-ChButton -Text $ConfirmText -W 140 -H 32 -FS 10 -Primary
+    $script:ThemedConfirmResult = $false
+    $cancel.Add_MouseLeftButtonUp({ $script:ThemedConfirmResult = $false; $dlg.Close() })
+    $confirm.Add_MouseLeftButtonUp({ $script:ThemedConfirmResult = $true; $dlg.Close() })
+    [void]$bar.Children.Add($cancel); [void]$bar.Children.Add($confirm)
+    [Windows.Controls.Grid]::SetRow($bar, 1); [void]$root.Children.Add($bar)
+
+    $dlg.Content = $root
+    [void]$dlg.ShowDialog()
+    return [bool]$script:ThemedConfirmResult
+}
+
 # ============================================================
 #  Hardware + filtro
 # ============================================================
@@ -305,9 +391,9 @@ $script:Async=[hashtable]::Synchronized(@{})
       <!-- Main Layout -->
       <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="178"/>
+          <ColumnDefinition Width="215"/>
           <ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="310"/>
+          <ColumnDefinition x:Name="DetailCol" Width="310"/>
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
           <RowDefinition Height="*"/>
@@ -408,10 +494,11 @@ $side = New-Object Windows.Controls.StackPanel; $side.Orientation='Vertical'; $s
 $sideBd.Child=$side
 $navMap=@{}
 $catOrder = @($tweaks | Group-Object Category | ForEach-Object { $_.Name })
-function New-NavItem($key,$index,$label){
-    $b=New-Object Windows.Controls.Border; $b.Padding='10,9,10,9'; $b.Margin='0,0,0,4'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=8
+
+function New-NavItem($key,$icon,$label){
+    $b=New-Object Windows.Controls.Border; $b.Padding='10,8,10,8'; $b.Margin='0,0,0,2'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=8
     $dp=New-Object Windows.Controls.StackPanel; $dp.Orientation='Horizontal'
-    $ix=New-Object Windows.Controls.TextBlock; $ix.Text=$index; $ix.Foreground=B $Palette.TextFaint; $ix.FontSize=14; $ix.FontFamily=$script:IconFontFamily; $ix.FontWeight='SemiBold'; $ix.Width=24; $ix.Margin='0,0,8,0'; $ix.VerticalAlignment='Center'; $ix.TextAlignment='Center'
+    $ix=New-Object Windows.Controls.TextBlock; $ix.Text=$icon; $ix.Foreground=B $Palette.TextFaint; $ix.FontSize=14; $ix.FontFamily=$script:IconFontFamily; $ix.FontWeight='SemiBold'; $ix.Width=24; $ix.Margin='0,0,8,0'; $ix.VerticalAlignment='Center'; $ix.TextAlignment='Center'
     $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=11.5; $nm.FontFamily='Segoe UI'; $nm.FontWeight='Bold'; $nm.VerticalAlignment='Center'; $nm.TextWrapping='NoWrap'
     [void]$dp.Children.Add($ix); [void]$dp.Children.Add($nm)
     $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; Index=$ix }
@@ -420,28 +507,103 @@ function New-NavItem($key,$index,$label){
     $b.Add_MouseLeftButtonUp({ Set-CategoryFilter $args[0].Tag.Key })
     return $b
 }
-$navMap['__home'] = New-NavItem '__home' "$([char]0xE80F)" (Get-Locale 'UI_HOME')
+
+function New-SubNavItem($key, $label){
+    $b=New-Object Windows.Controls.Border; $b.Padding='28,6,8,6'; $b.Margin='0,0,0,1'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=6
+    $dp=New-Object Windows.Controls.StackPanel; $dp.Orientation='Horizontal'
+    $bullet=New-Object Windows.Controls.TextBlock; $bullet.Text="$([char]0x2022)"; $bullet.Foreground=B $Palette.TextFaint; $bullet.FontSize=11; $bullet.Width=14; $bullet.VerticalAlignment='Center'
+    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=10.5; $nm.FontFamily='Segoe UI'; $nm.FontWeight='SemiBold'; $nm.VerticalAlignment='Center'
+    [void]$dp.Children.Add($bullet); [void]$dp.Children.Add($nm)
+    $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; Bullet=$bullet }
+    $b.Add_MouseEnter({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B $Palette.HoverCard) } })
+    $b.Add_MouseLeave({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B '#00000000') } })
+    $b.Add_MouseLeftButtonUp({ Set-CategoryFilter $args[0].Tag.Key })
+    return $b
+}
+
+# 1. Centro de Control
+$navMap['__home'] = New-NavItem '__home' "$([char]0xE80F)" (Get-Locale 'UI_NAV_CONTROL')
 [void]$side.Children.Add($navMap['__home'])
-$navMap[''] = New-NavItem '' "$([char]0xE8CB)" (Get-Locale 'UI_ALL')
-[void]$side.Children.Add($navMap[''])
-$navMap['__favorites'] = New-NavItem '__favorites' "$([char]0xE728)" (Get-Locale 'UI_FAVORITES')
-[void]$side.Children.Add($navMap['__favorites'])
-$ci=0
-$catIcons=@{
-    'Rendimiento'="$([char]0xEC4A)"; 'Performance'="$([char]0xEC4A)"
-    'Sistema'="$([char]0xE950)"; 'System'="$([char]0xE950)"
-    'Gráficos'="$([char]0xE7F4)"; 'Graphics'="$([char]0xE7F4)"
-    'Conectividad'="$([char]0xE704)"; 'Connectivity'="$([char]0xE704)"
-    'Perfiles'="$([char]0xE77B)"; 'Profiles'="$([char]0xE77B)"
-    'Experimental'="$([char]0xE7BA)"
-}
-foreach($cat in $catOrder){ $ci++
-    $ico=if($catIcons.ContainsKey($cat)){ $catIcons[$cat] } else { "$([char]0xE946)" }
-    $navMap[$cat] = New-NavItem $cat $ico $cat.ToUpper()
-    [void]$side.Children.Add($navMap[$cat])
-}
-$navMap['__cleaner'] = New-NavItem '__cleaner' "$([char]0xE90F)" (Get-Locale 'UI_TOOLS')
+
+# 2. Catálogo de Tweaks (Expandible)
+$script:TunerSubmenu = New-Object Windows.Controls.StackPanel; $script:TunerSubmenu.Visibility = 'Collapsed'; $script:TunerSubmenu.Margin = '0,0,0,3'
+
+$bTuner = New-Object Windows.Controls.Border; $bTuner.Padding='10,8,10,8'; $bTuner.Margin='0,0,0,1'; $bTuner.Cursor='Hand'; $bTuner.Background=B '#00000000'; $bTuner.CornerRadius=8
+$tunerGrid = New-Object Windows.Controls.Grid
+$tunerGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
+$tunerGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+$tunerGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
+
+$tunerIcon = New-Object Windows.Controls.TextBlock; $tunerIcon.Text="$([char]0xEC4A)"; $tunerIcon.Foreground=B $Palette.TextFaint; $tunerIcon.FontSize=14; $tunerIcon.FontFamily=$script:IconFontFamily; $tunerIcon.FontWeight='SemiBold'; $tunerIcon.Width=24; $tunerIcon.Margin='0,0,8,0'; $tunerIcon.VerticalAlignment='Center'; $tunerIcon.TextAlignment='Center'
+[void]$tunerGrid.Children.Add($tunerIcon)
+
+$tunerName = New-Object Windows.Controls.TextBlock; $tunerName.Text=(Get-Locale 'UI_NAV_TUNER'); $tunerName.Foreground=B $Palette.TextDim; $tunerName.FontSize=11.5; $tunerName.FontFamily='Segoe UI'; $tunerName.FontWeight='Bold'; $tunerName.VerticalAlignment='Center'
+[Windows.Controls.Grid]::SetColumn($tunerName, 1); [void]$tunerGrid.Children.Add($tunerName)
+
+$tunerArrow = New-Object Windows.Controls.TextBlock; $tunerArrow.Text="$([char]0x25B8)"; $tunerArrow.Foreground=B $Palette.TextFaint; $tunerArrow.FontSize=10; $tunerArrow.VerticalAlignment='Center'; $tunerArrow.Margin='0,0,4,0'
+[Windows.Controls.Grid]::SetColumn($tunerArrow, 2); [void]$tunerGrid.Children.Add($tunerArrow)
+
+$bTuner.Child = $tunerGrid
+$bTuner.Tag = @{ Key = ''; Name = $tunerName; Index = $tunerIcon; Arrow = $tunerArrow; Submenu = $script:TunerSubmenu }
+$bTuner.Add_MouseEnter({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B $Palette.HoverCard) } })
+$bTuner.Add_MouseLeave({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B '#00000000') } })
+$bTuner.Add_MouseLeftButtonUp({ 
+    $tg = $args[0].Tag
+    $isOpen = ($tg.Submenu.Visibility -eq 'Visible')
+    $isCurrentlyInTuner = ($script:ActiveCat -in @('', '__all', '__favorites', 'Rendimiento', 'Sistema', 'Gráficos', 'Conectividad', 'Experimental'))
+    if($isOpen -and $isCurrentlyInTuner){
+        $tg.Submenu.Visibility = 'Collapsed'
+        $tg.Arrow.Text = "$([char]0x25B8)"
+    } else {
+        $tg.Submenu.Visibility = 'Visible'
+        $tg.Arrow.Text = "$([char]0x25BE)"
+        Set-CategoryFilter ''
+    }
+})
+$navMap[''] = $bTuner
+[void]$side.Children.Add($bTuner)
+
+# Subcategorías dentro del Catálogo de Tweaks
+$navMap['__all'] = New-SubNavItem '' (Get-Locale 'UI_NAV_ALL_TWEAKS')
+[void]$script:TunerSubmenu.Children.Add($navMap['__all'])
+
+$navMap['__favorites'] = New-SubNavItem '__favorites' (Get-Locale 'UI_FAVORITES')
+[void]$script:TunerSubmenu.Children.Add($navMap['__favorites'])
+
+$navMap['Rendimiento'] = New-SubNavItem 'Rendimiento' (Get-Locale 'UI_NAV_SUB_PERF')
+[void]$script:TunerSubmenu.Children.Add($navMap['Rendimiento'])
+
+$navMap['Sistema'] = New-SubNavItem 'Sistema' (Get-Locale 'UI_NAV_SUB_SYS')
+[void]$script:TunerSubmenu.Children.Add($navMap['Sistema'])
+
+$navMap['Gráficos'] = New-SubNavItem 'Gráficos' (Get-Locale 'UI_NAV_SUB_GFX')
+[void]$script:TunerSubmenu.Children.Add($navMap['Gráficos'])
+
+$navMap['Conectividad'] = New-SubNavItem 'Conectividad' (Get-Locale 'UI_NAV_SUB_NET')
+[void]$script:TunerSubmenu.Children.Add($navMap['Conectividad'])
+
+$navMap['Experimental'] = New-SubNavItem 'Experimental' (Get-Locale 'UI_NAV_SUB_EXP')
+[void]$script:TunerSubmenu.Children.Add($navMap['Experimental'])
+
+[void]$side.Children.Add($script:TunerSubmenu)
+
+# 3. Perfiles de Juegos
+$navMap['Perfiles'] = New-NavItem 'Perfiles' "$([char]0xE7FC)" (Get-Locale 'UI_NAV_GAMES')
+[void]$side.Children.Add($navMap['Perfiles'])
+
+# 4. Doctor de Red
+$navMap['__network'] = New-NavItem '__network' "$([char]0xE704)" (Get-Locale 'UI_NAV_NETWORK')
+[void]$side.Children.Add($navMap['__network'])
+
+# 5. Herramientas en Vivo
+$navMap['__live'] = New-NavItem '__live' "$([char]0xE950)" (Get-Locale 'UI_NAV_LIVE')
+[void]$side.Children.Add($navMap['__live'])
+
+# 6. Mantenimiento
+$navMap['__cleaner'] = New-NavItem '__cleaner' "$([char]0xE90F)" (Get-Locale 'UI_NAV_MAINT')
 [void]$side.Children.Add($navMap['__cleaner'])
+
+# 7. Historial
 $navMap['__history'] = New-NavItem '__history' "$([char]0xE81C)" (Get-Locale 'UI_HISTORY_TITLE')
 [void]$side.Children.Add($navMap['__history'])
 
@@ -454,7 +616,7 @@ $listPanel=New-Panel
 $scroll=New-Object Windows.Controls.ScrollViewer; $scroll.Margin='20,16,12,16'; $scroll.VerticalScrollBarVisibility='Auto'
 $listSP=New-Object Windows.Controls.StackPanel; $scroll.Content=$listSP
 [void]$listPanel.Children.Add($scroll)
-# ListHost aloja dos paneles: la lista de tweaks y las utilidades (se alternan)
+# ListHost aloja paneles principales: Home, Tuner, Red, Mantenimiento
 $homePanel=New-Panel
 $homeScroll=New-Object Windows.Controls.ScrollViewer; $homeScroll.Margin='22,18,18,18'; $homeScroll.VerticalScrollBarVisibility='Auto'
 $homeSP=New-Object Windows.Controls.StackPanel; $homeScroll.Content=$homeSP
@@ -482,12 +644,77 @@ function New-DashCard([string]$Icon,[string]$Title,[string]$Value){
 }
 $script:HomeHealth=New-DashCard "$([char]0xE9D9)" (Get-Locale 'UI_HOME_HEALTH') ''
 $script:HomeSelection=New-DashCard "$([char]0xE8CB)" (Get-Locale 'UI_HOME_SELECTION') ''
+$script:HomeDevice=New-DashCard "$([char]0xE7F8)" (Get-Locale 'UI_HOME_DETAIL_HARDWARE') ''
 $script:HomeLast=New-DashCard "$([char]0xE81C)" (Get-Locale 'UI_HOME_LAST') ''
 
+# --- HERO PRESETS ON HOME PANEL ---
+$presetHeaderGrid = New-Object Windows.Controls.Grid; $presetHeaderGrid.Margin = '0,14,0,12'
+$phc0 = New-Object Windows.Controls.ColumnDefinition; $phc0.Width = 'Auto'
+$phc1 = New-Object Windows.Controls.ColumnDefinition; $phc1.Width = '*'
+$presetHeaderGrid.ColumnDefinitions.Add($phc0); $presetHeaderGrid.ColumnDefinitions.Add($phc1)
+$phsp = New-Object Windows.Controls.StackPanel; $phsp.Orientation = 'Horizontal'
+$phix = New-Object Windows.Controls.TextBlock; $phix.Text = '01'; $phix.Foreground = B $Palette.Accent2; $phix.FontSize = 12; $phix.FontFamily = 'Segoe UI'; $phix.FontWeight = 'Bold'; $phix.VerticalAlignment = 'Center'; $phix.Margin = '0,0,12,0'
+$phtt = New-Object Windows.Controls.TextBlock; $phtt.Text = (Get-Locale 'UI_HERO_PRESETS_TITLE'); $phtt.Foreground = B $Palette.Text; $phtt.FontSize = 16; $phtt.FontFamily = 'Segoe UI'; $phtt.FontWeight = 'SemiBold'; $phtt.VerticalAlignment = 'Center'
+[void]$phsp.Children.Add($phix); [void]$phsp.Children.Add($phtt)
+$phline = New-Object Windows.Shapes.Rectangle; $phline.Height = 1; $phline.Fill = B $Palette.Divider; $phline.VerticalAlignment = 'Center'; $phline.Margin = '14,0,0,0'
+[Windows.Controls.Grid]::SetColumn($phline, 1)
+[void]$presetHeaderGrid.Children.Add($phsp); [void]$presetHeaderGrid.Children.Add($phline)
+[void]$homeSP.Children.Add($presetHeaderGrid)
+
+$presetGrid = New-Object Windows.Controls.WrapPanel
+[void]$homeSP.Children.Add($presetGrid)
+
+function New-HeroPresetCard([string]$Icon, [string]$Badge, [string]$Title, [string]$Subtitle, [string]$Description, [string]$File, [string]$AccentColor=$Palette.Accent){
+    $bd = New-Object Windows.Controls.Border
+    $bd.Width = 250; $bd.MinHeight = 190; $bd.Margin = '0,0,12,12'; $bd.Padding = '14'; $bd.CornerRadius = 10
+    $bd.Background = B $Palette.Card; $bd.BorderBrush = B $Palette.Divider; $bd.BorderThickness = 1
+    
+    $sp = New-Object Windows.Controls.StackPanel
+    
+    $top = New-Object Windows.Controls.Grid
+    $top.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
+    $top.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+    
+    $ic = New-Object Windows.Controls.TextBlock; $ic.Text = $Icon; $ic.FontSize = 18; $ic.Foreground = B $AccentColor; $ic.FontFamily = $script:IconFontFamily
+    [void]$top.Children.Add($ic)
+    
+    $badgeBd = New-Object Windows.Controls.Border; $badgeBd.CornerRadius = 3; $badgeBd.Padding = '6,2,6,2'; $badgeBd.BorderThickness = 1
+    $badgeBd.BorderBrush = B $AccentColor; $badgeBd.HorizontalAlignment = 'Right'
+    $badgeTx = New-Object Windows.Controls.TextBlock; $badgeTx.Text = $Badge; $badgeTx.FontSize = 8.5; $badgeTx.FontWeight = 'Bold'; $badgeTx.Foreground = B $AccentColor
+    $badgeBd.Child = $badgeTx
+    [Windows.Controls.Grid]::SetColumn($badgeBd, 1); [void]$top.Children.Add($badgeBd)
+    
+    [void]$sp.Children.Add($top)
+    
+    $tTx = New-Object Windows.Controls.TextBlock; $tTx.Text = $Title; $tTx.FontSize = 14; $tTx.FontWeight = 'Bold'; $tTx.Foreground = B $Palette.Text; $tTx.Margin = '0,8,0,2'
+    $sTx = New-Object Windows.Controls.TextBlock; $sTx.Text = $Subtitle; $sTx.FontSize = 9.5; $sTx.Foreground = B $Palette.TextFaint; $sTx.Margin = '0,0,0,6'
+    $dTx = New-Object Windows.Controls.TextBlock; $dTx.Text = $Description; $dTx.FontSize = 10.5; $dTx.Foreground = B $Palette.TextDim; $dTx.TextWrapping = 'Wrap'; $dTx.Height = 44
+    [void]$sp.Children.Add($tTx); [void]$sp.Children.Add($sTx); [void]$sp.Children.Add($dTx)
+    
+    $btn = New-ChButton -Text (Get-Locale 'UI_HERO_BTN_APPLY_PRESET') -W 220 -H 28 -FS 10 -Primary
+    $btn.Margin = '0,10,0,0'
+    $btn.Add_MouseLeftButtonUp({
+        Import-Preset $File $Title
+        Set-CategoryFilter ''
+    })
+    [void]$sp.Children.Add($btn)
+    
+    $bd.Child = $sp
+    $bd.Add_MouseEnter({ $args[0].Background = (B $Palette.HoverCard) })
+    $bd.Add_MouseLeave({ $args[0].Background = (B $Palette.Card) })
+    [void]$presetGrid.Children.Add($bd)
+}
+
+New-HeroPresetCard "$([char]0xEC4A)" 'FPS MÁXIMO' (Get-Locale 'UI_HERO_PRESET_COMP_TITLE') 'gaming_competitivo.json' (Get-Locale 'UI_HERO_PRESET_COMP_DESC') 'gaming_competitivo.json' $Palette.Accent
+New-HeroPresetCard "$([char]0xE774)" 'DIARIO & ESTABLE' (Get-Locale 'UI_HERO_PRESET_SAFE_TITLE') 'uso_general.json' (Get-Locale 'UI_HERO_PRESET_SAFE_DESC') 'uso_general.json' '#C5A059'
+New-HeroPresetCard "$([char]0xE767)" 'OBS & AUDIO' (Get-Locale 'UI_HERO_PRESET_STREAM_TITLE') 'streaming.json' (Get-Locale 'UI_HERO_PRESET_STREAM_DESC') 'streaming.json' '#D99B43'
+
+$networkPanel=New-Panel; $networkPanel.Visibility='Collapsed'
+$livePanel=New-Panel; $livePanel.Visibility='Collapsed'
 $cleanerPanel=New-Panel; $cleanerPanel.Visibility='Collapsed'
 $hostGrid=New-Object Windows.Controls.Grid
 $listPanel.Visibility='Collapsed'
-[void]$hostGrid.Children.Add($homePanel); [void]$hostGrid.Children.Add($listPanel); [void]$hostGrid.Children.Add($cleanerPanel)
+[void]$hostGrid.Children.Add($homePanel); [void]$hostGrid.Children.Add($listPanel); [void]$hostGrid.Children.Add($cleanerPanel); [void]$hostGrid.Children.Add($networkPanel); [void]$hostGrid.Children.Add($livePanel)
 $win.FindName('ListHost').Content=$hostGrid
 
 $checkboxes=@{}; $rowMap=@{}; $headerMap=@{}; $favoriteButtons=@{}
@@ -644,7 +871,15 @@ $script:SearchText=''
 $doFilter={
     $q = $script:SearchText.ToLower().Trim()
     foreach($cat in $headerMap.Keys){
-        $catOk = ($script:ActiveCat -eq '') -or ($script:ActiveCat -eq $cat) -or ($script:ActiveCat -eq '__favorites')
+        $catOk = ($script:ActiveCat -eq '') -or 
+                 ($script:ActiveCat -eq $cat) -or 
+                 ($script:ActiveCat -eq '__favorites') -or 
+                 ($script:ActiveCat -in @('Perfiles','Profiles') -and $cat -in @('Perfiles','Profiles')) -or
+                 ($script:ActiveCat -in @('Rendimiento','Performance') -and $cat -in @('Rendimiento','Performance')) -or
+                 ($script:ActiveCat -in @('Sistema','System') -and $cat -in @('Sistema','System')) -or
+                 ($script:ActiveCat -in @('Gráficos','Graphics') -and $cat -in @('Gráficos','Graphics')) -or
+                 ($script:ActiveCat -in @('Conectividad','Connectivity') -and $cat -in @('Conectividad','Connectivity')) -or
+                 ($script:ActiveCat -in @('Experimental') -and $cat -in @('Experimental'))
         $any=$false
         foreach($id in $headerMap[$cat].Ids){
             $favOk = ($script:ActiveCat -ne '__favorites') -or (Test-Favorite $id)
@@ -745,6 +980,11 @@ function Update-HomeDashboard {
     $script:HomeHealth.Sub.Text=if($script:DriftCount -gt 0){ (Get-Locale 'UI_HOME_HEALTH_DRIFT_SUB') } else { (Get-Locale 'UI_HOME_HEALTH_OK_SUB') }
     $script:HomeSelection.Value.Text=$script:ActiveProfileLabel
     $script:HomeSelection.Sub.Text=((Get-Locale 'UI_HOME_SELECTION_VALUE') -f $sel)
+    if($script:HomeDevice){
+        $type = if($hw.IsLaptop){(Get-Locale 'UI_STATUS_LAPTOP')}else{(Get-Locale 'UI_STATUS_DESKTOP')}
+        $script:HomeDevice.Value.Text=$type
+        $script:HomeDevice.Sub.Text="$($hw.CPU) | $($hw.RamGB) GB RAM"
+    }
 
     $last=@(Get-HistoryEntries 1)
     if($last.Count -gt 0){
@@ -764,24 +1004,63 @@ function Set-CategoryFilter($key){
         return
     }
     $script:ActiveCat=$key
-    foreach($k in $navMap.Keys){ $b=$navMap[$k]
-        if($k -eq $key){ $b.Background=(B $Palette.Card); $b.Tag.Name.Foreground=(B $Palette.Accent); $b.Tag.Index.Foreground=(B $Palette.Accent) }
-        else{ $b.Background=(B '#00000000'); $b.Tag.Name.Foreground=(B $Palette.TextDim); $b.Tag.Index.Foreground=(B $Palette.TextFaint) }
+    
+    $isTunerSub = ($key -in @('', '__all', '__favorites', 'Rendimiento', 'Sistema', 'Gráficos', 'Conectividad', 'Experimental'))
+    if($isTunerSub){
+        if($script:TunerSubmenu){ $script:TunerSubmenu.Visibility = 'Visible' }
+        if($bTuner -and $bTuner.Tag.Arrow){ $bTuner.Tag.Arrow.Text = "$([char]0x25BE)" }
+    } else {
+        if($script:TunerSubmenu){ $script:TunerSubmenu.Visibility = 'Collapsed' }
+        if($bTuner -and $bTuner.Tag.Arrow){ $bTuner.Tag.Arrow.Text = "$([char]0x25B8)" }
     }
+    
+    foreach($k in $navMap.Keys){ $b=$navMap[$k]
+        $isActive = ($k -eq $key)
+        if($isActive){ 
+            $b.Background=(B $Palette.Card)
+            if($b.Tag.Name){ $b.Tag.Name.Foreground=(B $Palette.Accent) }
+            if($b.Tag.Index){ $b.Tag.Index.Foreground=(B $Palette.Accent) }
+            if($b.Tag.Bullet){ $b.Tag.Bullet.Foreground=(B $Palette.Accent) }
+        } else { 
+            $b.Background=(B '#00000000')
+            if($b.Tag.Name){ $b.Tag.Name.Foreground=(B $Palette.TextDim) }
+            if($b.Tag.Index){ $b.Tag.Index.Foreground=(B $Palette.TextFaint) }
+            if($b.Tag.Bullet){ $b.Tag.Bullet.Foreground=(B $Palette.TextFaint) }
+        }
+    }
+    
+    $detailCol = $win.FindName('DetailCol')
+    $detailHost = $win.FindName('DetailHost')
+    
     if($key -eq '__home'){
-        $homePanel.Visibility='Visible'; $listPanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'
+        $homePanel.Visibility='Visible'; $listPanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $networkPanel.Visibility='Collapsed'; $livePanel.Visibility='Collapsed'
+        if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(0) }
+        if($detailHost){ $detailHost.Visibility = 'Collapsed' }
         Update-HomeDashboard
         Show-HomeDetail
-    } elseif($key -eq '__cleaner'){
-        $homePanel.Visibility='Collapsed'; $listPanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Visible'
+    } elseif($key -eq '__network'){
+        $homePanel.Visibility='Collapsed'; $listPanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $livePanel.Visibility='Collapsed'; $networkPanel.Visibility='Visible'
+        if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(0) }
+        if($detailHost){ $detailHost.Visibility = 'Collapsed' }
+    } elseif($key -eq '__live'){
+        $homePanel.Visibility='Collapsed'; $listPanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $networkPanel.Visibility='Collapsed'; $livePanel.Visibility='Visible'
+        if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(0) }
+        if($detailHost){ $detailHost.Visibility = 'Collapsed' }
+    } elseif($key -eq '__cleaner' -or $key -eq '__maint'){
+        $homePanel.Visibility='Collapsed'; $listPanel.Visibility='Collapsed'; $networkPanel.Visibility='Collapsed'; $livePanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Visible'
+        if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(0) }
+        if($detailHost){ $detailHost.Visibility = 'Collapsed' }
     } else {
-        $homePanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $listPanel.Visibility='Visible'
+        $homePanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $networkPanel.Visibility='Collapsed'; $livePanel.Visibility='Collapsed'; $listPanel.Visibility='Visible'
+        if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(310) }
+        if($detailHost){ $detailHost.Visibility = 'Visible' }
         & $doFilter
     }
     $fade=New-Object Windows.Media.Animation.DoubleAnimation(0.2,1,(New-Object Windows.Duration([TimeSpan]::FromMilliseconds(240))))
     $hostGrid.BeginAnimation([Windows.UIElement]::OpacityProperty,$fade)
 }
-Set-CategoryFilter '__home'
+$script:InitialCat = if($env:ISOMETRIA_INITIAL_CAT){ $env:ISOMETRIA_INITIAL_CAT } else { '__home' }
+Set-CategoryFilter $script:InitialCat
 function Get-SelectedIds { $checkboxes.GetEnumerator() | Where-Object { $_.Value.IsChecked } | ForEach-Object { $_.Key } }
 
 # ============================================================
@@ -817,9 +1096,9 @@ function Set-ConsoleOpen([bool]$open){
     $a=New-Object Windows.Media.Animation.DoubleAnimation($to,(New-Object Windows.Duration([TimeSpan]::FromMilliseconds(220))))
     $a.EasingFunction=(New-Object Windows.Media.Animation.CubicEase)
     $ConsoleWrap.BeginAnimation([Windows.FrameworkElement]::HeightProperty,$a)
-    $script:ConsoleBtnText.Text=(Get-Locale 'UI_CONSOLE') + $(if($open){' ▴'}else{' ▾'})
+    $script:ConsoleBtnText.Text=(Get-Locale 'UI_CONSOLE') + $(if($open){" $([char]0x25B4)"}else{" $([char]0x25BE)"})
 }
-$bConsole=New-ChButton -Text ((Get-Locale 'UI_CONSOLE')+' ▾') -W 110 -H 28 -FS 10
+$bConsole=New-ChButton -Text ((Get-Locale 'UI_CONSOLE')+" $([char]0x25BE)") -W 110 -H 28 -FS 10
 $script:ConsoleBtnText=$bConsole.Children[1]
 $bConsole.Add_MouseLeftButtonUp({ Set-ConsoleOpen (-not $script:ConsoleOpen) })
 $win.FindName('ConsoleBtnHost').Content=$bConsole
@@ -922,7 +1201,8 @@ $cleanScroll=New-Object Windows.Controls.ScrollViewer; $cleanScroll.Margin='20,1
 $cleanSP=New-Object Windows.Controls.StackPanel; $cleanScroll.Content=$cleanSP
 [void]$cleanerPanel.Children.Add($cleanScroll)
 
-[void]$cleanSP.Children.Add((New-SectionHeader '++' (Get-Locale 'UI_CLEANER')))
+# --- LIMPIADOR DE ALMACENAMIENTO ---
+[void]$cleanSP.Children.Add((New-SectionHeader '01' (Get-Locale 'UI_CLEANER')))
 
 $cleanerChecks=@{}
 foreach($key in $cleanerItems.Keys){
@@ -983,18 +1263,203 @@ $bCleanRun.Add_MouseLeftButtonUp({
     Write-Log "Cleaner ejecutado: $($items -join ', ')" 'OK'
 })
 
+# --- MANTENIMIENTO DE LA PROPIA APP (logs y backups > 30 dias) ---
+[void]$cleanSP.Children.Add((New-SectionHeader '02' (Get-Locale 'UI_MAINT')))
+$maintDesc=New-Object Windows.Controls.TextBlock; $maintDesc.Text=(Get-Locale 'UI_MAINT_DESC'); $maintDesc.Foreground=B $Palette.TextDim; $maintDesc.FontSize=11.5; $maintDesc.TextWrapping='Wrap'; $maintDesc.Margin='0,0,0,10'
+[void]$cleanSP.Children.Add($maintDesc)
+$maintBar=New-Object Windows.Controls.WrapPanel
+$bMaint=New-ChButton -Text (Get-Locale 'UI_MAINT_RUN') -W 150
+[void]$maintBar.Children.Add($bMaint)
+[void]$cleanSP.Children.Add($maintBar)
+$bMaint.Add_MouseLeftButtonUp({
+    $r=Invoke-AppMaintenance -Days 30
+    Write-Console ((Get-Locale 'UI_MAINT_DONE') -f $r.Items,(Format-Bytes $r.Bytes))
+})
+
+# ============================================================
+#  HERRAMIENTAS EN VIVO ($livePanel)
+# ============================================================
+$liveScroll=New-Object Windows.Controls.ScrollViewer; $liveScroll.Margin='20,16,12,16'; $liveScroll.VerticalScrollBarVisibility='Auto'
+$liveSP=New-Object Windows.Controls.StackPanel; $liveScroll.Content=$liveSP
+[void]$livePanel.Children.Add($liveScroll)
+
+# --- LIMPIEZA DE MEMORIA RAM (STANDBY LIST) ---
+[void]$liveSP.Children.Add((New-SectionHeader '01' (Get-Locale 'UI_RAM_TITLE')))
+$ramCard = New-Object Windows.Controls.Border
+$ramCard.Background = B $Palette.Card; $ramCard.BorderBrush = B $Palette.Divider; $ramCard.BorderThickness = 1
+$ramCard.CornerRadius = 10; $ramCard.Padding = '18,16,18,16'; $ramCard.Margin = '0,4,0,16'
+
+$ramSP = New-Object Windows.Controls.StackPanel
+
+$ramTopGrid = New-Object Windows.Controls.Grid
+$ramTopGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+$ramTopGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
+
+$ramInfo = New-Object Windows.Controls.StackPanel
+$ramTitle = New-Object Windows.Controls.TextBlock; $ramTitle.Text = (Get-Locale 'UI_RAM_TITLE'); $ramTitle.Foreground = B $Palette.Accent; $ramTitle.FontSize = 13.5; $ramTitle.FontWeight = 'Bold'
+$ramDesc = New-Object Windows.Controls.TextBlock; $ramDesc.Text = (Get-Locale 'UI_RAM_DESC'); $ramDesc.Foreground = B $Palette.Text; $ramDesc.FontSize = 11; $ramDesc.TextWrapping = 'Wrap'; $ramDesc.Margin = '0,4,0,0'
+[void]$ramInfo.Children.Add($ramTitle); [void]$ramInfo.Children.Add($ramDesc)
+[Windows.Controls.Grid]::SetColumn($ramInfo, 0); [void]$ramTopGrid.Children.Add($ramInfo)
+
+$bPurgeRam = New-ChButton -Text (Get-Locale 'UI_RAM_BTN') -W 190 -H 36 -FS 10.5 -Primary
+$bPurgeRam.Margin = '16,0,0,0'; $bPurgeRam.VerticalAlignment = 'Center'
+[Windows.Controls.Grid]::SetColumn($bPurgeRam, 1); [void]$ramTopGrid.Children.Add($bPurgeRam)
+[void]$ramSP.Children.Add($ramTopGrid)
+
+# RAM Live Status & Progress Bar
+$ramStats = Get-RamStats
+$ramLiveText = New-Object Windows.Controls.TextBlock
+$ramLiveText.Text = ((Get-Locale 'UI_RAM_LIVE_STATS') -f $ramStats.UsedGB, $ramStats.TotalGB, $ramStats.PctUsed)
+$ramLiveText.Foreground = B $Palette.Accent; $ramLiveText.FontSize = 11.5; $ramLiveText.FontWeight = 'SemiBold'; $ramLiveText.Margin = '0,14,0,6'
+[void]$ramSP.Children.Add($ramLiveText)
+
+$ramBarBg = New-Object Windows.Controls.Border; $ramBarBg.Background = B '#1A1813'; $ramBarBg.Height = 8; $ramBarBg.CornerRadius = 4; $ramBarBg.HorizontalAlignment = 'Stretch'
+$ramBarFill = New-Object Windows.Controls.Border; $ramBarFill.Background = B $Palette.Accent; $ramBarFill.Height = 8; $ramBarFill.CornerRadius = 4; $ramBarFill.HorizontalAlignment = 'Left'
+$ramBarFill.Width = [math]::Max(10, [math]::Min(500, [int]($ramStats.PctUsed * 5)))
+$ramBarBg.Child = $ramBarFill
+[void]$ramSP.Children.Add($ramBarBg)
+
+# Auto-Purge Controls
+$ramAutoRow = New-Object Windows.Controls.WrapPanel; $ramAutoRow.Margin = '0,14,0,0'
+$cbAutoRam = New-Object Windows.Controls.CheckBox; Use-CheckStyle $cbAutoRam
+$cbAutoRam.Content = (Get-Locale 'UI_RAM_AUTO_LABEL')
+$cbAutoRam.VerticalAlignment = 'Center'
+$cbAutoRam.IsChecked = $true
+
+$ramLastPurgeText = New-Object Windows.Controls.TextBlock
+$ramLastPurgeText.Text = ((Get-Locale 'UI_RAM_LAST_PURGE') -f (Get-Date -Format 'HH:mm'), 0)
+$ramLastPurgeText.Foreground = B $Palette.TextDim; $ramLastPurgeText.FontSize = 11; $ramLastPurgeText.VerticalAlignment = 'Center'; $ramLastPurgeText.Margin = '24,0,0,0'
+
+[void]$ramAutoRow.Children.Add($cbAutoRam); [void]$ramAutoRow.Children.Add($ramLastPurgeText)
+[void]$ramSP.Children.Add($ramAutoRow)
+
+$ramCard.Child = $ramSP
+[void]$liveSP.Children.Add($ramCard)
+
+function Update-RamLiveUI {
+    $st = Get-RamStats
+    $ramLiveText.Text = ((Get-Locale 'UI_RAM_LIVE_STATS') -f $st.UsedGB, $st.TotalGB, $st.PctUsed)
+    $ramBarFill.Width = [math]::Max(10, [math]::Min(500, [int]($st.PctUsed * 5)))
+    if($st.PctUsed -gt 85){ $ramBarFill.Background = B '#E57373' }
+    elseif($st.PctUsed -gt 70){ $ramBarFill.Background = B '#FFB74D' }
+    else { $ramBarFill.Background = B $Palette.Accent }
+}
+
+$bPurgeRam.Add_MouseLeftButtonUp({
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $res = Clear-StandbyMemory
+    $sw.Stop()
+    Update-RamLiveUI
+    $ramLastPurgeText.Text = ((Get-Locale 'UI_RAM_LAST_PURGE') -f (Get-Date -Format 'HH:mm:ss'), $res.FreedMB)
+    $msg = ((Get-Locale 'UI_RAM_FREED_MSG') -f $res.FreedMB, $res.FreeGB)
+    Write-Console $msg
+    Add-HistoryEntry 'ram-purge' 'OK' "Freed: $($res.FreedMB) MB | Free RAM: $($res.FreeGB) GB" ([int]$sw.ElapsedMilliseconds)
+    Show-ThemedMessage 'ISOMETRY Live Boost' $msg "$([char]0xE7FC)"
+})
+
+# Background Dispatcher Timer (every 5 seconds) for Live RAM stats and Auto-Purge (30 min)
+$script:LastAutoPurgeTime = [DateTime]::Now
+$script:LiveTimer = New-Object Windows.Threading.DispatcherTimer
+$script:LiveTimer.Interval = [TimeSpan]::FromSeconds(5)
+$script:LiveTimer.Add_Tick({
+    Update-RamLiveUI
+    if($cbAutoRam.IsChecked -and ([DateTime]::Now - $script:LastAutoPurgeTime).TotalMinutes -ge 30){
+        $script:LastAutoPurgeTime = [DateTime]::Now
+        $res = Clear-StandbyMemory
+        Update-RamLiveUI
+        $ramLastPurgeText.Text = ((Get-Locale 'UI_RAM_LAST_PURGE') -f (Get-Date -Format 'HH:mm:ss'), $res.FreedMB)
+        Write-Console ((Get-Locale 'UI_RAM_FREED_MSG') -f $res.FreedMB, $res.FreeGB)
+        Add-HistoryEntry 'ram-auto-purge' 'OK' "Freed: $($res.FreedMB) MB | Free RAM: $($res.FreeGB) GB" 0
+    }
+})
+$script:LiveTimer.Start()
+
+# --- TIMER RESOLUTION (holder 0.5 ms, estilo ISLC) ---
+[void]$liveSP.Children.Add((New-SectionHeader '02' (Get-Locale 'UI_TIMER_TITLE')))
+$timerDesc=New-Object Windows.Controls.TextBlock; $timerDesc.Text=(Get-Locale 'UI_TIMER_DESC'); $timerDesc.Foreground=B $Palette.TextDim; $timerDesc.FontSize=11.5; $timerDesc.TextWrapping='Wrap'; $timerDesc.Margin='0,0,0,10'
+[void]$liveSP.Children.Add($timerDesc)
+$timerRow=New-Object Windows.Controls.WrapPanel; $timerRow.Margin='0,4,0,0'
+$timerCb=New-Object Windows.Controls.CheckBox; Use-CheckStyle $timerCb; $timerCb.Content=(Get-Locale 'UI_TIMER_HOLD'); $timerCb.VerticalAlignment='Center'
+$timerLbl=New-Object Windows.Controls.TextBlock; $timerLbl.Foreground=B $Palette.Accent; $timerLbl.FontSize=11.5; $timerLbl.FontWeight='SemiBold'; $timerLbl.VerticalAlignment='Center'; $timerLbl.Margin='18,0,0,0'
+$timerLbl.Text=((Get-Locale 'UI_TIMER_CUR') -f (Get-TimerResolution))
+
+$bTestTimer=New-ChButton -Text (Get-Locale 'UI_TIMER_TEST_BTN') -W 190 -H 32 -FS 10
+$bTestTimer.Margin='24,0,0,0'; $bTestTimer.VerticalAlignment='Center'
+
+$timerTestResult=New-Object Windows.Controls.TextBlock; $timerTestResult.Foreground=B $Palette.Accent; $timerTestResult.FontSize=11.5; $timerTestResult.FontWeight='SemiBold'; $timerTestResult.VerticalAlignment='Center'; $timerTestResult.Margin='18,0,0,0'
+
+[void]$timerRow.Children.Add($timerCb); [void]$timerRow.Children.Add($timerLbl); [void]$timerRow.Children.Add($bTestTimer); [void]$timerRow.Children.Add($timerTestResult)
+[void]$liveSP.Children.Add($timerRow)
+
+$timerCb.Add_Click({
+    $ms=Set-TimerResolutionMax ([bool]$timerCb.IsChecked)
+    $timerLbl.Text=((Get-Locale 'UI_TIMER_CUR') -f $ms)
+    Write-Console ((Get-Locale 'UI_TIMER_CUR') -f $ms)
+    Write-Log "Timer resolution holder: $($timerCb.IsChecked) -> $ms ms" 'INFO'
+})
+
+$bTestTimer.Add_MouseLeftButtonUp({
+    $timerTestResult.Text = 'Midiendo...'
+    Flush-UI
+    $ms = Test-TimerPrecision
+    $timerTestResult.Text = ((Get-Locale 'UI_TIMER_TEST_RESULT') -f $ms)
+    Write-Console "Timer precision: $ms ms"
+})
+
+# ============================================================
+#  DOCTOR DE RED & DIAGNÓSTICO ($networkPanel)
+# ============================================================
+$netScroll=New-Object Windows.Controls.ScrollViewer; $netScroll.Margin='20,16,12,16'; $netScroll.VerticalScrollBarVisibility='Auto'
+$netSP=New-Object Windows.Controls.StackPanel; $netScroll.Content=$netSP
+[void]$networkPanel.Children.Add($netScroll)
+
+# --- 1-CLICK TOTAL NETWORK RESCUE CARD ---
+[void]$netSP.Children.Add((New-SectionHeader '01' (Get-Locale 'UI_NET_RESCUE_TITLE')))
+$rescueCard = New-Object Windows.Controls.Border
+$rescueCard.Background = B '#14120D'; $rescueCard.BorderBrush = B $Palette.Accent; $rescueCard.BorderThickness = 1
+$rescueCard.CornerRadius = 10; $rescueCard.Padding = '16,14,16,14'; $rescueCard.Margin = '0,4,0,16'
+
+$rescueGrid = New-Object Windows.Controls.Grid
+$rescueGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
+$rescueGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
+
+$rescueInfo = New-Object Windows.Controls.StackPanel
+$rTitle = New-Object Windows.Controls.TextBlock; $rTitle.Text = (Get-Locale 'UI_NET_RESCUE_TITLE'); $rTitle.Foreground = B $Palette.Accent; $rTitle.FontSize = 13.5; $rTitle.FontWeight = 'Bold'
+$rDesc = New-Object Windows.Controls.TextBlock; $rDesc.Text = (Get-Locale 'UI_NET_RESCUE_DESC'); $rDesc.Foreground = B $Palette.Text; $rDesc.FontSize = 11; $rDesc.TextWrapping = 'Wrap'; $rDesc.Margin = '0,4,0,0'
+[void]$rescueInfo.Children.Add($rTitle); [void]$rescueInfo.Children.Add($rDesc)
+[Windows.Controls.Grid]::SetColumn($rescueInfo, 0); [void]$rescueGrid.Children.Add($rescueInfo)
+
+$bRescue = New-ChButton -Text (Get-Locale 'UI_NET_RESCUE_BTN') -W 210 -H 34 -FS 10.5 -Primary
+$bRescue.Margin = '16,0,0,0'; $bRescue.VerticalAlignment = 'Center'
+$bRescue.Add_MouseLeftButtonUp({
+    Write-Console (Get-Locale 'UI_NET_RESCUE_RUNNING')
+    Flush-UI
+    $rescueTweaks = @('net-ncsi-repair', 'net-mtu-1420', 'net-ntp-sync', 'net-root-ca-update')
+    foreach($tid in $rescueTweaks){
+        $twk = $tweaks | Where-Object Id -eq $tid
+        if($twk){ & $twk.Apply $tid }
+    }
+    netsh winsock reset | Out-Null
+    Write-Console (Get-Locale 'UI_NET_RESCUE_DONE')
+    Update-Status -RefreshJournal
+    Show-ThemedMessage 'ISOMETRY Network Doctor' (Get-Locale 'UI_NET_RESCUE_DONE') "$([char]0xE704)"
+})
+[Windows.Controls.Grid]::SetColumn($bRescue, 1); [void]$rescueGrid.Children.Add($bRescue)
+$rescueCard.Child = $rescueGrid
+[void]$netSP.Children.Add($rescueCard)
+
 # --- DNS BENCHMARK ---
-[void]$cleanSP.Children.Add((New-SectionHeader '>>' (Get-Locale 'UI_DNS_TITLE')))
+[void]$netSP.Children.Add((New-SectionHeader '02' (Get-Locale 'UI_DNS_TITLE')))
 $dnsDesc=New-Object Windows.Controls.TextBlock; $dnsDesc.Text=(Get-Locale 'UI_DNS_DESC'); $dnsDesc.Foreground=B $Palette.TextDim; $dnsDesc.FontSize=11.5; $dnsDesc.TextWrapping='Wrap'; $dnsDesc.Margin='0,0,0,10'
-[void]$cleanSP.Children.Add($dnsDesc)
+[void]$netSP.Children.Add($dnsDesc)
 $dnsRows=New-Object Windows.Controls.StackPanel; $dnsRows.Margin='0,0,0,8'
-[void]$cleanSP.Children.Add($dnsRows)
+[void]$netSP.Children.Add($dnsRows)
 $dnsBar=New-Object Windows.Controls.WrapPanel
 $bDnsTest=New-ChButton -Text (Get-Locale 'UI_DNS_TEST') -W 110 -Primary
 $bDnsApply=New-ChButton -Text (Get-Locale 'UI_DNS_APPLY') -W 180
 $dnsStatus=New-Object Windows.Controls.TextBlock; $dnsStatus.Text=''; $dnsStatus.Foreground=B $Palette.TextDim; $dnsStatus.FontSize=11.5; $dnsStatus.FontWeight='SemiBold'; $dnsStatus.VerticalAlignment='Center'; $dnsStatus.Margin='12,0,0,8'
 foreach($el in $bDnsTest,$bDnsApply,$dnsStatus){ [void]$dnsBar.Children.Add($el) }
-[void]$cleanSP.Children.Add($dnsBar)
+[void]$netSP.Children.Add($dnsBar)
 
 $script:DnsBusy=$false
 $script:DnsFastest=$null
@@ -1047,35 +1512,18 @@ $bDnsApply.Add_MouseLeftButtonUp({
     Update-Status -RefreshJournal
 })
 
-# --- TIMER RESOLUTION (holder 0.5 ms, estilo ISLC) ---
-[void]$cleanSP.Children.Add((New-SectionHeader 'TR' (Get-Locale 'UI_TIMER_TITLE')))
-$timerDesc=New-Object Windows.Controls.TextBlock; $timerDesc.Text=(Get-Locale 'UI_TIMER_DESC'); $timerDesc.Foreground=B $Palette.TextDim; $timerDesc.FontSize=11.5; $timerDesc.TextWrapping='Wrap'; $timerDesc.Margin='0,0,0,10'
-[void]$cleanSP.Children.Add($timerDesc)
-$timerRow=New-Object Windows.Controls.StackPanel; $timerRow.Orientation='Horizontal'; $timerRow.Margin='12,0,0,0'
-$timerCb=New-Object Windows.Controls.CheckBox; Use-CheckStyle $timerCb; $timerCb.Content=(Get-Locale 'UI_TIMER_HOLD'); $timerCb.VerticalAlignment='Center'
-$timerLbl=New-Object Windows.Controls.TextBlock; $timerLbl.Foreground=B $Palette.Accent; $timerLbl.FontSize=11.5; $timerLbl.FontWeight='SemiBold'; $timerLbl.VerticalAlignment='Center'; $timerLbl.Margin='18,0,0,0'
-$timerLbl.Text=((Get-Locale 'UI_TIMER_CUR') -f (Get-TimerResolution))
-[void]$timerRow.Children.Add($timerCb); [void]$timerRow.Children.Add($timerLbl)
-[void]$cleanSP.Children.Add($timerRow)
-$timerCb.Add_Click({
-    $ms=Set-TimerResolutionMax ([bool]$timerCb.IsChecked)
-    $timerLbl.Text=((Get-Locale 'UI_TIMER_CUR') -f $ms)
-    Write-Console ((Get-Locale 'UI_TIMER_CUR') -f $ms)
-    Write-Log "Timer resolution holder: $($timerCb.IsChecked) -> $ms ms" 'INFO'
-})
-
 # --- INFORME DE IMPACTO (antes/despues de aplicar tweaks) ---
-[void]$cleanSP.Children.Add((New-SectionHeader '<>' (Get-Locale 'UI_IMPACT_TITLE')))
+[void]$netSP.Children.Add((New-SectionHeader '03' (Get-Locale 'UI_IMPACT_TITLE')))
 $impDesc=New-Object Windows.Controls.TextBlock; $impDesc.Text=(Get-Locale 'UI_IMPACT_DESC'); $impDesc.Foreground=B $Palette.TextDim; $impDesc.FontSize=11.5; $impDesc.TextWrapping='Wrap'; $impDesc.Margin='0,0,0,10'
-[void]$cleanSP.Children.Add($impDesc)
+[void]$netSP.Children.Add($impDesc)
 $impactRows=New-Object Windows.Controls.StackPanel; $impactRows.Margin='0,0,0,8'
-[void]$cleanSP.Children.Add($impactRows)
+[void]$netSP.Children.Add($impactRows)
 $impBar=New-Object Windows.Controls.WrapPanel
 $bImpBase=New-ChButton -Text (Get-Locale 'UI_IMPACT_BASE') -W 130 -Primary
 $bImpComp=New-ChButton -Text (Get-Locale 'UI_IMPACT_COMPARE') -W 120
 $impStatus=New-Object Windows.Controls.TextBlock; $impStatus.Foreground=B $Palette.TextDim; $impStatus.FontSize=11.5; $impStatus.FontWeight='SemiBold'; $impStatus.VerticalAlignment='Center'; $impStatus.Margin='12,0,0,8'
 foreach($el in $bImpBase,$bImpComp,$impStatus){ [void]$impBar.Children.Add($el) }
-[void]$cleanSP.Children.Add($impBar)
+[void]$netSP.Children.Add($impBar)
 
 # La base persiste en Profiles\impact_base.json para sobrevivir reinicios
 $script:ImpactBaseFile=Join-Path $script:ProfDir 'impact_base.json'
@@ -1151,19 +1599,6 @@ $bImpComp.Add_MouseLeftButtonUp({
     Start-BackgroundTask $script:ImpactScript $script:Async
 })
 
-# --- MANTENIMIENTO (logs y backups > 30 dias) ---
-[void]$cleanSP.Children.Add((New-SectionHeader '--' (Get-Locale 'UI_MAINT')))
-$maintDesc=New-Object Windows.Controls.TextBlock; $maintDesc.Text=(Get-Locale 'UI_MAINT_DESC'); $maintDesc.Foreground=B $Palette.TextDim; $maintDesc.FontSize=11.5; $maintDesc.TextWrapping='Wrap'; $maintDesc.Margin='0,0,0,10'
-[void]$cleanSP.Children.Add($maintDesc)
-$maintBar=New-Object Windows.Controls.WrapPanel
-$bMaint=New-ChButton -Text (Get-Locale 'UI_MAINT_RUN') -W 150
-[void]$maintBar.Children.Add($bMaint)
-[void]$cleanSP.Children.Add($maintBar)
-$bMaint.Add_MouseLeftButtonUp({
-    $r=Invoke-AppMaintenance -Days 30
-    Write-Console ((Get-Locale 'UI_MAINT_DONE') -f $r.Items,(Format-Bytes $r.Bytes))
-})
-
 # ============================================================
 #  STATUS BAR (selección + journal + ping en vivo)
 # ============================================================
@@ -1183,21 +1618,15 @@ function Update-Status {
 }
 
 # ============================================================
-#  BOTONES: esenciales + menú "···" + presets
+#  BOTONES: esenciales + menú "..."
 # ============================================================
 $btnBar=New-Object Windows.Controls.WrapPanel
 $bApply=New-ChButton -Text (Get-Locale 'UI_HOME_APPLY') -W 160 -Primary
 $bRestore=New-ChButton -Text (Get-Locale 'UI_BTN_RESTORE') -W 108 -Stroke $Palette.Divider
 $bRevert=New-ChButton -Text (Get-Locale 'UI_BTN_REVERT_SEL') -W 132 -Stroke $Palette.Divider
-$bMore=New-ChButton -Text '···' -W 36
-$presetLbl=New-Object Windows.Controls.TextBlock; $presetLbl.Text=(Get-Locale 'UI_PRESETS'); $presetLbl.Foreground=B $Palette.TextFaint; $presetLbl.FontSize=10; $presetLbl.FontWeight='Bold'; $presetLbl.VerticalAlignment='Center'; $presetLbl.Margin='8,0,8,8'
-$bPresetSafe=New-ChButton -Text (Get-Locale 'UI_PRESET_SAFE') -W 80 -H 26 -FS 10
-$bPresetComp=New-ChButton -Text (Get-Locale 'UI_PRESET_COMP') -W 95 -H 26 -FS 10
-$bPresetAdv=New-ChButton -Text (Get-Locale 'UI_PRESET_ADV') -W 100 -H 26 -FS 10
+$bMore=New-ChButton -Text '...' -W 36
 [void]$btnBar.Children.Add($bApply)
-[void]$btnBar.Children.Add($presetLbl)
-foreach($b in $bPresetSafe,$bPresetComp,$bPresetAdv){ $b.VerticalAlignment='Center'; [void]$btnBar.Children.Add($b) }
-foreach($b in $bMore,$bRestore,$bRevert){ [void]$btnBar.Children.Add($b) }
+foreach($b in $bRestore,$bRevert,$bMore){ [void]$btnBar.Children.Add($b) }
 $win.FindName('BtnHost').Content=$btnBar
 
 # --- Menú "···" (popup) ---
@@ -1361,7 +1790,7 @@ $script:TrayMenuText=$miTray.Child
 [void]$menuSP.Children.Add((New-MenuDivider))
 [void]$menuSP.Children.Add((New-MenuSection 'PELIGRO'))
 [void]$menuSP.Children.Add((New-MenuItem (Get-Locale 'UI_BTN_REVERT_ALL') {
-    $r=[Windows.MessageBox]::Show((Get-Locale 'UI_MSG_REV_ALL'),(Get-Locale 'UI_MSG_TITLE_REV'),'YesNo','Question'); if($r -ne 'Yes'){return}
+    if(-not (Show-ThemedConfirm (Get-Locale 'UI_MSG_TITLE_REV') (Get-Locale 'UI_MSG_REV_ALL') (Get-Locale 'UI_MSG_REVERT_SEL_CONFIRM') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') $true)){ return }
     $sw=[Diagnostics.Stopwatch]::StartNew()
     $ids=@(Get-Journal | Select-Object -ExpandProperty TweakId -Unique)
     foreach($id in $ids){ Restore-Tweak -TweakId $id }
@@ -1415,7 +1844,7 @@ function Show-ApplySummary([array]$Ids){
     [void]$lines.Add('')
     [void]$lines.Add((Get-Locale 'UI_APPLY_SUMMARY_QUESTION'))
     $msg=($lines -join [Environment]::NewLine)
-    return ([Windows.MessageBox]::Show($msg, (Get-Locale 'UI_APPLY_SUMMARY_TITLE'), 'YesNo', 'Warning') -eq 'Yes')
+    return (Show-ThemedConfirm (Get-Locale 'UI_APPLY_SUMMARY_TITLE') $msg (Get-Locale 'UI_BTN_APPLY') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') ($risky.Count -gt 0))
 }
 function Show-ApplyResultSummary([array]$Ids,[int]$OkCount,[int]$FailCount,[int]$DurationMs){
     $selected=@($tweaks | Where-Object { $_.Id -in $Ids })
@@ -1430,8 +1859,7 @@ function Show-ApplyResultSummary([array]$Ids,[int]$OkCount,[int]$FailCount,[int]
         if($reboot.Count -gt 6){ [void]$lines.Add(" - ... (+$($reboot.Count-6))") }
     }
     if($FailCount -gt 0){ [void]$lines.Add((Get-Locale 'UI_APPLY_RESULT_CHECK_LOG')) }
-    $icon=if($FailCount -eq 0){'Information'}else{'Warning'}
-    [Windows.MessageBox]::Show(($lines -join [Environment]::NewLine), (Get-Locale 'UI_APPLY_RESULT_TITLE'), 'OK', $icon) | Out-Null
+    Show-ThemedMessage (Get-Locale 'UI_APPLY_RESULT_TITLE') ($lines -join [Environment]::NewLine) "$([char]0xE73E)" ($FailCount -gt 0)
 }
 function Confirm-RevertSelection([int]$TweakCount,[int]$RecordCount){
     $dlg=New-Object Windows.Window
@@ -1469,9 +1897,6 @@ function Confirm-RevertSelection([int]$TweakCount,[int]$RecordCount){
     [void]$dlg.ShowDialog()
     return [bool]$script:RevertConfirmResult
 }
-$bPresetSafe.Add_MouseLeftButtonUp({ Import-Preset 'uso_general.json' (Get-Locale 'UI_PRESET_SAFE') })
-$bPresetComp.Add_MouseLeftButtonUp({ Import-Preset 'gaming_competitivo.json' (Get-Locale 'UI_PRESET_COMP') })
-$bPresetAdv.Add_MouseLeftButtonUp({ Import-Preset 'avanzado.json' (Get-Locale 'UI_PRESET_ADV') })
 
 # --- Acciones principales ---
 $bRestore.Add_MouseLeftButtonUp({

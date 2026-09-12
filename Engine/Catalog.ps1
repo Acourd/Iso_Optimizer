@@ -248,41 +248,86 @@ $script:Catalog = @(
             Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters' -Name 'MaxUserPort' -Value 65534 -Type DWord
         }
     }
+    [pscustomobject]@{
+        Id='net-mtu-1420'; Name='Calibrar MTU a 1420 (Anti-Packet Loss / Fibra)'; Name_EN='Calibrate MTU to 1420 (Anti-Packet Loss / Fiber)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Ajusta el MTU a 1420 en adaptadores de red activos para evitar caidas de paquetes TLS/SSL con modems de fibra (Izzi, Totalplay, Megacable), resolviendo cortes en Riot Client, Discord y Claude.'
+        Why_EN='Sets MTU to 1420 on active adapters to prevent TLS/SSL packet drop on fiber ISPs, fixing disconnects in Riot Client, Discord and Claude.'
+        Apply={ param($id)
+            $adapters = Get-NetAdapter | Where-Object Status -eq 'Up'
+            foreach($a in $adapters) {
+                $n = $a.Name
+                Invoke-TweakCmd -TweakId $id -ApplyCmd "netsh interface ipv4 set subinterface `"$n`" mtu=1420 store=persistent" -RevertCmd "netsh interface ipv4 set subinterface `"$n`" mtu=1500 store=persistent"
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='net-ncsi-repair'; Name='Reparar Deteccion de Internet (NCSI / NLA)'; Name_EN='Restore Internet Probing (NCSI / NLA)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Restaura las sondas de conectividad de Windows (EnableActiveProbing=1) y elimina bloqueos GPO de telemetria que provocan el estado "Sin Internet / Identificando..." y rompen Riot Client y Microsoft Store.'
+        Why_EN='Restores Windows connectivity probing (EnableActiveProbing=1) and removes GPO blocks that cause the "No Internet / Identifying..." bug in Riot Client and Microsoft Store.'
+        Apply={ param($id)
+            $p = 'HKLM:\SYSTEM\CurrentControlSet\Services\NlaSvc\Parameters\Internet'
+            Set-RegValue -TweakId $id -Path $p -Name 'EnableActiveProbing' -Value 1 -Type DWord
+            Set-RegValue -TweakId $id -Path $p -Name 'ActiveWebProbeHost' -Value 'www.msftconnecttest.com' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'ActiveWebProbeContent' -Value 'Microsoft Connect Test' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'ActiveDnsProbeHost' -Value 'dns.msftncsi.com' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'ActiveDnsProbeContent' -Value '131.107.255.255' -Type String
+            $gpo = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\NetworkConnectivityStatusIndicator'
+            if(Test-Path $gpo){
+                Set-RegValue -TweakId $id -Path $gpo -Name 'NoActiveProbe' -Value 0 -Type DWord
+            }
+        }
+    }
+    [pscustomobject]@{
+        Id='net-ntp-sync'; Name='Sincronizar Hora del Sistema via NTP Global'; Name_EN='Sync System Time via Global NTP'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Configura servidores NTP de alta precision (Google y Cloudflare) y fuerza la sincronizacion del reloj de Windows, previniendo fallos en handshakes TLS 1.3 / certificados SSL.'
+        Why_EN='Configures high-precision NTP servers (Google and Cloudflare) and forces Windows clock resync, preventing TLS 1.3 / SSL certificate handshake failures.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd 'Set-Service -Name w32time -StartupType Automatic; Start-Service w32time -ErrorAction SilentlyContinue; w32tm /config /manualpeerlist:"time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1" /syncfromflags:manual /reliable:YES /update; Restart-Service w32time -Force; w32tm /resync /force' -RevertCmd 'w32tm /config /syncfromflags:domhier /update; Restart-Service w32time -Force'
+        }
+    }
+    [pscustomobject]@{
+        Id='net-root-ca-update'; Name='Actualizar Certificados Raiz de Confianza (Root CA)'; Name_EN='Update Trusted Root Certificates'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Descarga e instala el almacen oficial de certificados raiz actualizados de Microsoft, solucionando errores de certificado SSL no confiable en sistemas optimizados o Ameliorated.'
+        Why_EN='Downloads and installs the official updated Microsoft root certificate store, resolving untrusted SSL certificate errors on optimized or Ameliorated Windows.'
+        Apply={ param($id)
+            Invoke-TweakCmd -TweakId $id -ApplyCmd '$s=Join-Path $env:TEMP "roots.sst"; certutil -generateSSTFromWU $s; if(Test-Path $s){ certutil -addstore -f Root $s; Remove-Item $s -Force }' -RevertCmd 'Write-Host "Certificados raiz preservados."'
+        }
+    }
 
 
 
     # ====================== JUEGOS ======================
     [pscustomobject]@{
-        Id='game-valorant-iopriority'; Name='Valorant: prioridad de E/S alta (IoPriority)'; Name_EN='Valorant: High I/O Priority'; Category='Perfiles'; Category_EN='Profiles'; Risk='Medium'; Hardware='All'; Default=$false
-        Why='IoPriority=3 (High) via IFEO para VALORANT-Win64-Shipping.exe. Da prioridad de disco al juego al cargar.'
-        Why_EN='Sets IoPriority=3 (High) via IFEO for VALORANT. Gives disk read priority to the game when loading.'
+        Id='game-valorant-priority'; Name='Perfil: Valorant (Prioridad CPU)'; Name_EN='Profile: Valorant (High CPU Priority)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza CpuPriorityClass=High para VALORANT via IFEO. Asigna mayor cuota de tiempo de CPU al juego.'
+        Why_EN='Forces CpuPriorityClass=High for VALORANT via IFEO. Allocates more CPU time to the game.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord }
+    }
+    [pscustomobject]@{
+        Id='game-valorant-iopriority'; Name='Perfil: Valorant (Prioridad I/O)'; Name_EN='Profile: Valorant (High I/O Priority)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza IoPriority=3 (High) via IFEO para VALORANT-Win64-Shipping.exe. Da prioridad de lectura de disco al juego al cargar mapas y texturas.'
+        Why_EN='Forces IoPriority=3 (High) via IFEO for VALORANT. Gives disk read priority to the game when loading.'
         Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord }
     }
     [pscustomobject]@{
-        Id='game-dvr-off'; Name='Desactivar Game DVR / Game Bar'; Name_EN='Disable Game DVR / Game Bar'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$true
-        Why='Game DVR graba en segundo plano y ANADE latencia/stutter notable. Desactivarlo es de los tweaks con mejor relacion beneficio/riesgo.'
-        Why_EN='Game DVR records in background and ADDS latency/stutter. Disabling it is one of the best tweaks.'
+        Id='game-dvr-off'; Name='Desactivar Game DVR / Game Bar'; Name_EN='Disable Game DVR / Game Bar'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='Game DVR graba en segundo plano y anade latencia y micro-stutter notable. Desactivarlo es de los ajustes con mejor relacion beneficio/riesgo.'
+        Why_EN='Game DVR records in background and adds latency/stutter. Disabling it is one of the best tweaks.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_Enabled' -Value 0 -Type DWord
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR' -Value 0 -Type DWord
         }
     }
     [pscustomobject]@{
-        Id='game-mode-on'; Name='Activar Game Mode de Windows'; Name_EN='Enable Windows Game Mode'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$true
-        Why='En Win11 24H2 el Game Mode prioriza el juego y reduce interrupciones de actualizaciones. Recomendado.'
-        Why_EN='In Win11 24H2, Game Mode prioritizes games and reduces background update interruptions. Recommended.'
+        Id='game-mode-on'; Name='Activar Game Mode de Windows'; Name_EN='Enable Windows Game Mode'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
+        Why='En Windows 10 y 11 el Game Mode prioriza el proceso del juego y reduce interrupciones de tareas secundarias.'
+        Why_EN='In Windows 10 & 11, Game Mode prioritizes the game process and reduces background update interruptions.'
         Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKCU:\SOFTWARE\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -Type DWord }
     }
     [pscustomobject]@{
-        Id='game-valorant-priority'; Name='Valorant: alta prioridad de proceso'; Name_EN='Valorant: High CPU Priority'; Category='Perfiles'; Category_EN='Profiles'; Risk='Medium'; Hardware='All'; Default=$false
-        Why='Fuerza CpuPriorityClass=High para VALORANT via IFEO. Da mas CPU al juego.'
-        Why_EN='Forces CpuPriorityClass=High for VALORANT via IFEO. Gives more CPU time to the game.'
-        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord }
-    }
-    [pscustomobject]@{
-        Id='game-fso-global'; Name='Desactivar Fullscreen Optimizations Global'; Name_EN='Disable Fullscreen Optimizations Global'; Category='Perfiles'; Category_EN='Profiles'; Risk='Medium'; Hardware='All'; Default=$false
-        Why='Impide que Windows superponga su DWM encima de juegos en pantalla completa. Reduce el input lag y stutters.'
-        Why_EN='Prevents Windows from overlaying DWM on top of fullscreen games. Reduces input lag and stutters.'
+        Id='game-fso-global'; Name='Desactivar Fullscreen Optimizations Global'; Name_EN='Disable Fullscreen Optimizations Global'; Category='Gráficos'; Category_EN='Graphics'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Impide que Windows superponga su compositor DWM encima de juegos en pantalla completa, reduciendo el input lag.'
+        Why_EN='Prevents Windows from overlaying DWM on top of fullscreen games, reducing input lag and stutters.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_FSEBehaviorMode' -Value 2 -Type DWord
             Set-RegValue -TweakId $id -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_HonorUserFSEBehaviorMode' -Value 1 -Type DWord
@@ -472,16 +517,16 @@ public class Standby {
         }
     }
     [pscustomobject]@{
-        Id='game-warzone-priority'; Name='Prioridad Alta: Warzone'; Name_EN='High Priority: Warzone'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para cod.exe.'
-        Why_EN='Forces High CPU and Disk priority (IFEO) for cod.exe.'
+        Id='game-warzone-priority'; Name='Perfil: Warzone / Call of Duty'; Name_EN='Profile: Warzone / Call of Duty'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para cod.exe (Call of Duty / Warzone).'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for cod.exe (Call of Duty / Warzone).'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cod.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cod.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
         }
     }
     [pscustomobject]@{
-        Id='game-fc24-priority'; Name='Prioridad Alta: FC24'; Name_EN='High Priority: FC24'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-fc24-priority'; Name='Perfil: EA Sports FC 24'; Name_EN='Profile: EA Sports FC 24'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FC24.exe.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for FC24.exe.'
         Apply={ param($id)
@@ -490,8 +535,8 @@ public class Standby {
         }
     }
     [pscustomobject]@{
-        Id='game-fivem-priority'; Name='Prioridad Alta: FiveM'; Name_EN='High Priority: FiveM'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FiveM_GTAProcess.exe.'
+        Id='game-fivem-priority'; Name='Perfil: FiveM (GTA V)'; Name_EN='Profile: FiveM (GTA V)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para los procesos de FiveM.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for FiveM processes.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FiveM_b2699_GTAProcess.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
@@ -499,7 +544,7 @@ public class Standby {
         }
     }
     [pscustomobject]@{
-        Id='game-fortnite-priority'; Name='Prioridad Alta: Fortnite'; Name_EN='High Priority: Fortnite'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-fortnite-priority'; Name='Perfil: Fortnite'; Name_EN='Profile: Fortnite'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FortniteClient-Win64-Shipping.exe.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for Fortnite.'
         Apply={ param($id)
@@ -508,20 +553,38 @@ public class Standby {
         }
     }
     [pscustomobject]@{
-        Id='game-thefinals-priority'; Name='Prioridad Alta: The Finals'; Name_EN='High Priority: The Finals'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para Discovery.exe.'
-        Why_EN='Forces High CPU and Disk priority (IFEO) for The Finals.'
+        Id='game-thefinals-priority'; Name='Perfil: The Finals'; Name_EN='Profile: The Finals'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para Discovery.exe (The Finals).'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for Discovery.exe (The Finals).'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Discovery.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Discovery.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
         }
     }
     [pscustomobject]@{
-        Id='pack-allgames-priority'; Name='MACRO: Prioridad Alta para Todos los Juegos'; Name_EN='MACRO: High Priority for All Games'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='[MACRO] Aplica prioridad alta de CPU y Disco (IFEO) a Valorant, Warzone, FC24, FiveM, Fortnite y The Finals de un solo golpe.'
-        Why_EN='[MACRO] Applies High CPU and Disk priority (IFEO) to Valorant, Warzone, FC24, FiveM, Fortnite and The Finals at once.'
+        Id='game-cs2-priority'; Name='Perfil: CS2 (Counter-Strike 2)'; Name_EN='Profile: CS2 (Counter-Strike 2)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para cs2.exe.'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for cs2.exe.'
         Apply={ param($id)
-            $exes = @('VALORANT-Win64-Shipping.exe', 'cod.exe', 'FC24.exe', 'FiveM_b2699_GTAProcess.exe', 'FortniteClient-Win64-Shipping.exe', 'Discovery.exe')
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cs2.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\cs2.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='game-apex-priority'; Name='Perfil: Apex Legends'; Name_EN='Profile: Apex Legends'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU y Disco (IFEO) para r5apex.exe.'
+        Why_EN='Forces High CPU and Disk priority (IFEO) for r5apex.exe.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\r5apex.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\r5apex.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='pack-allgames-priority'; Name='Macro: Todos los Juegos Competitivos'; Name_EN='Macro: All Competitive Games'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='[MACRO] Aplica prioridad alta de CPU y Disco (IFEO) a Valorant, CS2, Apex, Warzone, FC24, FiveM, Fortnite y The Finals de un solo golpe.'
+        Why_EN='[MACRO] Applies High CPU and Disk priority (IFEO) to Valorant, CS2, Apex, Warzone, FC24, FiveM, Fortnite and The Finals at once.'
+        Apply={ param($id)
+            $exes = @('VALORANT-Win64-Shipping.exe', 'cs2.exe', 'r5apex.exe', 'cod.exe', 'FC24.exe', 'FiveM_b2699_GTAProcess.exe', 'FortniteClient-Win64-Shipping.exe', 'Discovery.exe')
             foreach($exe in $exes) {
                 Set-RegValue -TweakId $id -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe\PerfOptions" -Name 'CpuPriorityClass' -Value 3 -Type DWord
                 Set-RegValue -TweakId $id -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe\PerfOptions" -Name 'IoPriority' -Value 3 -Type DWord

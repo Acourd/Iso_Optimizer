@@ -402,6 +402,11 @@ function Invoke-TweakCmd {
 # ----------------------------------------------------------------------------
 function Get-HardwareInfo {
     $gpu = (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic|Remote|Meta' }).Name
+    $chassis = (Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue).ChassisTypes
+    $isLaptopChassis = $chassis -in @(8, 9, 10, 11, 12, 14, 30, 31, 32)
+    $isLaptopBattery = $null -ne (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+    $activeNic = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | Select-Object -First 1
+    
     [pscustomobject]@{
         CPU      = (Get-CimInstance Win32_Processor).Name.Trim()
         IsAMD    = ((Get-CimInstance Win32_Processor).Name -match 'AMD|Ryzen')
@@ -410,7 +415,9 @@ function Get-HardwareInfo {
         HasNvidia= ($gpu -match 'NVIDIA').Count -gt 0
         HasAMDGpu= ($gpu -match 'Radeon|AMD').Count -gt 0
         RamGB    = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB)
-        IsLaptop = $null -ne (Get-CimInstance Win32_Battery)
+        IsLaptop = ($isLaptopChassis -or $isLaptopBattery)
+        ActiveNIC= if ($activeNic) { $activeNic.InterfaceDescription } else { 'Desconocido' }
+        IsWifi   = if ($activeNic) { $activeNic.InterfaceDescription -match 'Wireless|Wi-Fi|802.11' } else { $false }
         Build    = (Get-CimInstance Win32_OperatingSystem).BuildNumber
         OS       = (Get-CimInstance Win32_OperatingSystem).Caption
     }
@@ -526,6 +533,72 @@ function Set-TimerResolutionMax {
     [TimerRes]::NtSetTimerResolution($max, $Enable, [ref]$cur) | Out-Null
     [TimerRes]::NtQueryTimerResolution([ref]$min, [ref]$max, [ref]$cur) | Out-Null
     return [math]::Round($cur / 10000, 2)
+}
+
+if (-not ([System.Management.Automation.PSTypeName]'MemoryManager').Type) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class MemoryManager {
+    [DllImport("psapi.dll")]
+    public static extern int EmptyWorkingSet(IntPtr hwProc);
+
+    [DllImport("ntdll.dll")]
+    public static extern UInt32 NtSetSystemInformation(int InfoClass, IntPtr Info, int Length);
+
+    public static void PurgeStandby() {
+        try {
+            int command = 4; // MemoryPurgeStandbyList
+            IntPtr pCommand = Marshal.AllocHGlobal(sizeof(int));
+            Marshal.WriteInt32(pCommand, command);
+            NtSetSystemInformation(80, pCommand, sizeof(int));
+            Marshal.FreeHGlobal(pCommand);
+        } catch {}
+    }
+}
+"@ -ErrorAction SilentlyContinue
+}
+
+function Get-RamStats {
+    try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        $freeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
+        $totalGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
+        $usedGB = [math]::Round($totalGB - $freeGB, 2)
+        $pctUsed = [math]::Round(($usedGB / $totalGB) * 100)
+        return @{ FreeGB = $freeGB; TotalGB = $totalGB; UsedGB = $usedGB; PctUsed = $pctUsed }
+    } catch {
+        return @{ FreeGB = 0; TotalGB = 0; UsedGB = 0; PctUsed = 0 }
+    }
+}
+
+function Clear-StandbyMemory {
+    $before = Get-RamStats
+    [System.GC]::Collect()
+    [System.GC]::WaitForPendingFinalizers()
+    try { [MemoryManager]::PurgeStandby() } catch {}
+    $myPid = $PID
+    $processes = Get-Process -ErrorAction SilentlyContinue
+    foreach ($p in $processes) {
+        if ($null -ne $p -and $p.Id -gt 4 -and $p.Id -ne $myPid) {
+            try {
+                [MemoryManager]::EmptyWorkingSet($p.Handle) | Out-Null
+            } catch {}
+        }
+    }
+    $after = Get-RamStats
+    $freedMB = [math]::Max(0, [math]::Round(($after.FreeGB - $before.FreeGB) * 1024))
+    Write-Log "RAM Purge ejecutado. Liberados: ${freedMB} MB (Libre: $($after.FreeGB) GB / Total: $($after.TotalGB) GB)" 'OK'
+    return @{ FreedMB = $freedMB; FreeGB = $after.FreeGB; TotalGB = $after.TotalGB; UsedGB = $after.UsedGB; PctUsed = $after.PctUsed }
+}
+
+function Test-TimerPrecision {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    for ($i = 0; $i -lt 10; $i++) {
+        [System.Threading.Thread]::Sleep(1)
+    }
+    $sw.Stop()
+    return [math]::Round($sw.Elapsed.TotalMilliseconds / 10, 2)
 }
 
 # ============================================================

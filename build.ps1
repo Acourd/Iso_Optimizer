@@ -34,8 +34,8 @@ function Convert-ImageToIcon {
         [string]$PngPath,
         [string]$OutPath
     )
-    $icoStream = New-Object System.IO.FileStream($OutPath, [System.IO.FileMode]::Create)
-    $pngStream = New-Object System.IO.FileStream($PngPath, [System.IO.FileMode]::Open)
+    $icoStream = New-Object System.IO.FileStream($OutPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+    $pngStream = New-Object System.IO.FileStream($PngPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
     $writer = New-Object System.IO.BinaryWriter($icoStream)
     try {
         $writer.Write([uint16]0)

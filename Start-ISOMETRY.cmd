@@ -12,13 +12,6 @@ if not exist "%SCRIPT%" (
     exit /b 1
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
-set "EXITCODE=%ERRORLEVEL%"
-
-if not "%EXITCODE%"=="0" (
-    echo.
-    echo ISOMETRY Protocol closed with exit code %EXITCODE%.
-    pause
-)
-
-exit /b %EXITCODE%
+:: Launch detached and hide the CMD console immediately
+start "" powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%SCRIPT%"
+exit /b 0
