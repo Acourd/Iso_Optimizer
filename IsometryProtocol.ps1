@@ -1525,7 +1525,7 @@ $bDnsApply.Add_MouseLeftButtonUp({
             param($servers, $revert)
             Invoke-TweakCmd -TweakId 'util-dns-benchmark' -Action 'dns.set-servers' -ApplyParams @{ Servers=@($servers); Adapters=@($revert.Map.Keys) } -RevertParams $revert
         }
-        $tx=Invoke-TweakTransaction -TweakId 'util-dns-benchmark' -Apply $dnsApply -ApplyArgs @(@($f.IP), $map)
+        $tx=Invoke-TweakTransaction -TweakId 'util-dns-benchmark' -Apply $dnsApply -ApplyArgs @(@($f.IP), @{ Map=$map })
         if(-not $tx.Ok){ throw $tx.Error }
         $sw.Stop()
         Add-HistoryEntry 'dns-apply' 'OK' "$($f.Name) $($f.IP) | adapters $(@($map.Keys).Count)" ([int]$sw.ElapsedMilliseconds)

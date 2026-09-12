@@ -22,15 +22,27 @@ function Bad($m){ Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fail++ 
 
 function New-TestJournalLine { param($Object) return ($Object | ConvertTo-Json -Depth 8 -Compress) }
 
+# Limpia journal + sidecars (head/bak/lock): los tests escriben el journal a
+# mano y el head firmado, correctamente, sanearia el contenido manipulado.
+function Clear-JournalFiles {
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).tmp", "$($script:Journal).lock")) {
+        Remove-Item $f -Force -ErrorAction SilentlyContinue
+    }
+    $script:ConsumedIds = $null
+    $script:ConsumedIdsStamp = $null
+    $script:JournalIntegrityFailed = $false
+}
+
 function Test-UnsignedRejected {
     param($Entry, [string]$Message)
+    Clear-JournalFiles
     [System.IO.File]::WriteAllLines($script:Journal, @(New-TestJournalLine $Entry))
     if (@(Get-Journal).Count -eq 0) { Ok $Message } else { Bad "$Message (la entrada sin firma fue aceptada)" }
 }
 
 function Test-SignedAccepted {
     param([hashtable]$Entry, [string]$Message)
-    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Clear-JournalFiles
     Add-JournalEntry $Entry | Out-Null
     if (@(Get-Journal).Count -eq 1) { Ok $Message } else { Bad "$Message (la entrada firmada fue rechazada)" }
 }
@@ -67,7 +79,7 @@ try {
 
     # 1) Ejecucion arbitraria con RevertCmd (formato antiguo) ------------------
     $legit = @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } } }
-    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Clear-JournalFiles
     Add-JournalEntry $legit | Out-Null   # entrada firmada y valida (falla al revertir, sin tocar el sistema)
     Add-Content -Path $script:Journal -Value (New-TestJournalLine @{
         TweakId = 'net-mtu-1420'; Kind = 'cmd'
@@ -102,7 +114,7 @@ try {
     Test-UnsignedRejected @{ TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath; Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'ruta dinamica (Enum\*) sin firma rechazada'
     Test-UnsignedRejected @{ TweakId = 'net-tcp-latency'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{fake-guid}'; Name = 'TcpAckFrequency'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'ruta dinamica (Interfaces\*) sin firma rechazada'
     Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Enum\*\Device Parameters'; Name = 'X'; OldValue = 0; OldType = 'DWord'; Existed = $false } 'comodin literal (*) en el journal rechazado'
-    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Clear-JournalFiles
     Add-JournalEntry @{ TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath; Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true } | Out-Null
     if (@(Get-Journal).Count -eq 1) { Ok 'ruta dinamica firmada localmente aceptada (proveniencia verificada)' } else { Bad 'una entrada firmada localmente fue rechazada' }
 
@@ -117,17 +129,23 @@ try {
     $obj = $line | ConvertFrom-Json
     $obj.Sig = 'AAAA' + $obj.Sig.Substring(4)
     [System.IO.File]::WriteAllLines($script:Journal, @(($obj | ConvertTo-Json -Depth 8 -Compress)))
-    if (@(Get-Journal).Count -eq 0) { Ok 'firma falsificada rechazada' } else { Bad 'se acepto una firma falsificada' }
+    $jf = @(Get-Journal)
+    $forged = @($jf | Where-Object { "$($_.Sig)" -like 'AAAA*' }).Count
+    if ($jf.Count -le 1 -and $forged -eq 0) { Ok 'firma falsificada: contenido no aceptado (journal saneado o bloqueado)' }
+    else { Bad "se acepto una firma falsificada (entradas=$($jf.Count) forged=$forged)" }
 
     Test-SignedAccepted @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'entrada firmada para prueba de payload manipulado' | Out-Null
     $obj = (Get-Content $script:Journal -TotalCount 1) | ConvertFrom-Json
     $obj.OldValue = 1   # payload manipulado, firma intacta
     [System.IO.File]::WriteAllLines($script:Journal, @(($obj | ConvertTo-Json -Depth 8 -Compress)))
-    if (@(Get-Journal).Count -eq 0) { Ok 'payload manipulado con firma original rechazado' } else { Bad 'se acepto un payload manipulado' }
+    $jp = @(Get-Journal)
+    $forgedOld = @($jp | Where-Object { "$($_.OldValue)" -eq '1' }).Count
+    if ($jp.Count -le 1 -and $forgedOld -eq 0) { Ok 'payload manipulado: no aceptado (journal saneado o bloqueado)' }
+    else { Bad "se acepto un payload manipulado (entradas=$($jp.Count) old=1=$forgedOld)" }
 
     # 7) Import-Journal ----------------------------------------------------------
     $importPath = Join-Path $env:TEMP ("iso_sec_import_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
-    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Clear-JournalFiles
     Add-JournalEntry @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true } | Out-Null
     $signedLine = (Get-Content $script:Journal -TotalCount 1)
     $evil5 = New-TestJournalLine @{ TweakId = 'game-mode-on'; Kind = 'cmd'; RevertCmd = "New-Item -Path '$canary' -Force | Out-Null" }
@@ -137,7 +155,7 @@ try {
     else { Bad "Import-Journal: imported=$($imp.Imported) rejected=$($imp.Rejected) duplicate=$($imp.Duplicates) (esperado 0/2/1)" }
 
     # 8) Reinicio (misma clave) y perdida de clave (otra clave) ------------------
-    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Clear-JournalFiles
     $childA = @"
 . '$root\Engine\Core.ps1'
 . '$root\Engine\Catalog.ps1'
@@ -182,23 +200,26 @@ Write-Output ('COUNT=' + `$count + ' BLOCKED=' + `$blocked)
     if (-not $bad.Ok -and $good.Ok) { Ok 'Invoke-TweakCommand detecta exit codes no cero' } else { Bad "exit codes: bad.Ok=$($bad.Ok) good.Ok=$($good.Ok)" }
 
     # 10) Entradas fallidas se retienen -----------------------------------------
-    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Clear-JournalFiles
     Add-JournalEntry @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } } } | Out-Null
     $r = Restore-Tweak -TweakId 'net-mtu-1420'
     if ($r.Failed -eq 1 -and @(Get-Journal).Count -eq 1) { Ok 'reversion fallida conserva la entrada para reintento' }
     else { Bad "reversion fallida: failed=$($r.Failed) journal=$(@(Get-Journal).Count) (esperado 1 y 1)" }
 
     # 11) Anti-replay: una entrada ya consumida no puede reimportarse ----------
-    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).consumed", "$($script:Journal).lock", "$($script:Journal).tmp")) {
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).lock", "$($script:Journal).tmp")) {
         Remove-Item $f -Force -ErrorAction SilentlyContinue
     }
     Set-RegValue -TweakId 'V_SEC' -Path 'HKCU:\Control Panel\IsoSecTest' -Name 'N' -Value 5 -Type DWord | Out-Null
     $replayLine = (Get-Content $script:Journal -TotalCount 1)
     $rv = Restore-Tweak -TweakId 'V_SEC'
     reg delete 'HKCU\Control Panel\IsoSecTest' /f *> $null
+    $tombstonePresent = [bool](Select-String -Path $script:Journal -Pattern '"consumed"' -Quiet)
     [System.IO.File]::WriteAllLines($script:Journal, @($replayLine))
     if ($rv.Failed -eq 0 -and @(Get-Journal).Count -eq 0) { Ok 'replay directo: entrada ya consumida rechazada' }
     else { Bad "replay directo: failed=$($rv.Failed) journal=$(@(Get-Journal).Count)" }
+    if ($tombstonePresent) { Ok 'el consumo vive como lapida firmada dentro del journal (sin archivo aparte)' }
+    else { Bad 'no se encontro lapida de consumo en el journal' }
     $replayFile = Join-Path $env:TEMP ("iso_replay_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
     [System.IO.File]::WriteAllLines($replayFile, @($replayLine))
     $impReplay = Import-Journal -Path $replayFile
@@ -206,28 +227,39 @@ Write-Output ('COUNT=' + `$count + ' BLOCKED=' + `$blocked)
     else { Bad "replay import: imported=$($impReplay.Imported) rejected=$($impReplay.Rejected)" }
     Remove-Item $replayFile -Force -ErrorAction SilentlyContinue
 
-    # 12) Recuperacion ante journal corrupto (.bak) ------------------------------
-    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).consumed", "$($script:Journal).tmp")) {
+    # 12) Recuperacion ante journal con corrupcion PARCIAL (.bak) ----------------
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).tmp")) {
         Remove-Item $f -Force -ErrorAction SilentlyContinue
     }
     Add-JournalEntry @{ TweakId = 'V_SEC'; Kind = 'reg'; Path = 'HKCU:\Control Panel\IsoSecTest'; Name = 'N'; OldValue = 0; OldType = 'DWord'; Existed = $false } | Out-Null
+    $validLine = (Get-Content $script:Journal -TotalCount 1)
     Save-Journal @(Get-Journal)   # genera el .bak del ultimo estado bueno
-    [System.IO.File]::WriteAllText($script:Journal, 'basura{no es json')
-    if (@(Get-Journal).Count -eq 1) { Ok 'journal corrupto: recuperado desde el backup .bak' }
-    else { Bad "journal corrupto: no se recupero (count=$(@(Get-Journal).Count))" }
+    [System.IO.File]::WriteAllText($script:Journal, ($validLine + [Environment]::NewLine + 'basura{mitad'))
+    if (@(Get-Journal).Count -eq 1) { Ok 'corrupcion parcial: restaurado el estado completo desde .bak' }
+    else { Bad "corrupcion parcial: no se recupero (count=$(@(Get-Journal).Count))" }
 
-    # 13) Lock liberado tras operar ---------------------------------------------
+    # 13) Lock exclusivo entre instancias ---------------------------------------
+    $lockPath = "$($script:Journal).lock"
+    $held = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    $script:JournalLockTimeoutMs = 300
+    $blocked = $false
+    try { [void](Get-Journal) } catch { $blocked = $true }
+    $held.Dispose()
+    $script:JournalLockTimeoutMs = 10000
+    $open = $false
     try {
-        $lockProbe = [System.IO.File]::Open("$($script:Journal).lock", [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
-        $lockProbe.Dispose()
-        Ok 'lock del journal liberado al terminar cada operacion'
-    } catch { Bad 'el lock del journal quedo retenido' }
+        $probe = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        $probe.Dispose()
+        $open = $true
+    } catch {}
+    if ($blocked -and $open) { Ok 'lock exclusivo: bloquea a otra instancia y se libera al terminar' }
+    else { Bad "lock: blocked=$blocked openAfter=$open" }
 
     Write-Host ""
     if ($script:fail -eq 0) { Write-Host "==> PASS  [OK]  Journal seguro: $($script:pass) comprobaciones." -ForegroundColor Green }
     else { Write-Host "==> FAIL  [X]  $($script:fail) fallo(s) de seguridad." -ForegroundColor Red }
 } finally {
-    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).consumed", "$($script:Journal).lock", "$($script:Journal).tmp")) {
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).lock", "$($script:Journal).tmp")) {
         Remove-Item $f -Force -ErrorAction SilentlyContinue
     }
     if (Test-Path $canary) { Remove-Item $canary -Force -ErrorAction SilentlyContinue }

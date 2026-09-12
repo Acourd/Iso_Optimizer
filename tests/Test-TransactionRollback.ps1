@@ -80,7 +80,14 @@ function Remove-TestKey {
     reg delete 'HKCU\Control Panel\IsoTxTest' /f *> $null
     reg delete 'HKCU\Control Panel\IsoTxTest2' /f *> $null
 }
-function Reset-Journal { if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force -ErrorAction SilentlyContinue } }
+function Reset-Journal {
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).tmp", "$($script:Journal).lock")) {
+        Remove-Item $f -Force -ErrorAction SilentlyContinue
+    }
+    $script:ConsumedIds = $null
+    $script:ConsumedIdsStamp = $null
+    $script:JournalIntegrityFailed = $false
+}
 
 try {
     Write-Host "`n=== ISOMETRY :: test de transacciones y rollback ===`n" -ForegroundColor Cyan
@@ -213,6 +220,23 @@ try {
     }
     Reset-Journal; Remove-TestKey
 
+    # 9c) Reapply del MISMO recurso: el rollback repone el valor de esta llamada
+    Remove-TestKey; Reset-Journal
+    Set-RegValue -TweakId 'V_TX' -Path $txKey -Name 'A' -Value 11 -Type DWord | Out-Null  # sesion previa
+    $applyFail3 = {
+        Set-RegValue -TweakId 'V_TX' -Path $txKey -Name 'A' -Value 33 -Type DWord
+        throw 'fallo tras reapply'
+    }
+    $res3 = Invoke-TweakTransaction -TweakId 'V_TX' -Apply $applyFail3
+    $aNow = Get-RegValue $txKey 'A'
+    $j3 = @(Get-Journal)
+    if ((-not $res3.Ok) -and $res3.Compensated -and $aNow -eq 11 -and $j3.Count -eq 1) {
+        Ok 'reapply transaccional: cada operacion journaliza su estado y el rollback repone el valor previo'
+    } else {
+        Bad "reapply: ok=$($res3.Ok) comp=$($res3.Compensated) A=$aNow journal=$($j3.Count)"
+    }
+    Reset-Journal; Remove-TestKey
+
     # 10) PostSnapshot: entrada PENDING antes de mutar y final al terminar ------
     Reset-Journal; Remove-TestKey
     Invoke-TweakCmd -TweakId 'V_TX' -Action 'test.snap' -ApplyParams @{} -RevertParams $null
@@ -239,6 +263,24 @@ try {
     if ($rr2.Failed -eq 0 -and $markerOk -and @(Get-Journal).Count -eq 0) {
         Ok 'crash pending: recupera el certificado del SST agregado por la ejecucion'
     } else { Bad "crash propio: failed=$($rr2.Failed) marker=$markerOk journal=$(@(Get-Journal).Count)" }
+
+    # 12) No reversible: se journaliza ANTES de ejecutar ------------------------
+    Reset-Journal
+    $threw = $false
+    try { Invoke-TweakCmd -TweakId 'V_TX' -Action 'test.fail' -ApplyParams @{} -NoRevert } catch { $threw = $true }
+    $jnr = @(Get-Journal)
+    if ($threw -and $jnr.Count -eq 1 -and "$($jnr[0].Reversible)" -eq 'False') {
+        Ok 'accion no reversible: el intento queda journalizado antes de mutar'
+    } else { Bad "no reversible: threw=$threw journal=$($jnr.Count) reversible=$($jnr[0].Reversible)" }
+    Reset-Journal
+
+    # 13) Pending con snapshot incompleto: recuperacion bloqueada, entrada retenida
+    Add-JournalEntry @{ TweakId='V_TX'; Kind='cmd'; Action='test.snap'; Pending=$true; Before=@{ Before=@('a') } } | Out-Null
+    $rri = Restore-Tweak -TweakId 'V_TX'
+    if ($rri.Failed -eq 1 -and @(Get-Journal).Count -eq 1) {
+        Ok 'snapshot incompleto: la recuperacion se bloquea y la entrada se conserva'
+    } else { Bad "snapshot incompleto: failed=$($rri.Failed) journal=$(@(Get-Journal).Count)" }
+    Reset-Journal
 
     Write-Host ""
     if ($script:fail -eq 0) { Write-Host "==> PASS  [OK]  Transacciones: $($script:pass) comprobaciones." -ForegroundColor Green }

@@ -85,7 +85,10 @@ try {
     . "$root\Engine\Catalog.ps1"
     $script:Journal = Join-Path $env:TEMP 'iso_validate.jsonl'      # journal aislado, NO el real
     $script:JournalValidationWarned = $true
-    if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
+    foreach ($jf in @($script:Journal, "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).tmp", "$($script:Journal).lock")) {
+        Remove-Item $jf -Force -ErrorAction SilentlyContinue
+    }
+    $script:ConsumedIds = $null; $script:ConsumedIdsStamp = $null; $script:JournalIntegrityFailed = $false
     # Contrato sintetico solo para este test (sumado a los reales del catalogo).
     $script:ExtraTweakIds += 'V_TEST'
     $script:TestContracts = @{
@@ -117,7 +120,10 @@ try {
     else { Bad "la clave $tp sigue existiendo tras revertir" }
 
     # Una reversion que falla debe conservar la entrada (no perder recuperacion)
-    if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
+    foreach ($jf in @($script:Journal, "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).tmp", "$($script:Journal).lock")) {
+        Remove-Item $jf -Force -ErrorAction SilentlyContinue
+    }
+    $script:ConsumedIds = $null; $script:ConsumedIdsStamp = $null; $script:JournalIntegrityFailed = $false
     Add-JournalEntry @{
         TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true
         Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } }
@@ -127,7 +133,10 @@ try {
     else { Bad "reversion fallida perdio la entrada: failed=$($rr.Failed) journal=$(@(Get-Journal).Count)" }
 
     reg delete 'HKCU\Control Panel\IsometriaTunerValidate' /f *> $null
-    if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
+    foreach ($jf in @($script:Journal, "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).tmp", "$($script:Journal).lock")) {
+        Remove-Item $jf -Force -ErrorAction SilentlyContinue
+    }
+    $script:ConsumedIds = $null; $script:ConsumedIdsStamp = $null; $script:JournalIntegrityFailed = $false
 } catch { Bad "excepcion en el motor: $($_.Exception.Message)" }
 
 # 5) Seguridad y transacciones del journal -----------------------------------

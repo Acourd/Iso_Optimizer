@@ -2,8 +2,10 @@
 Journal.json
 Journal.json.lock
 Journal.json.tmp
+Journal.json.old
 Journal.json.bak
-Journal.json.consumed
+Journal.json.head
+Journal.json.head.bak
 Backups/
 Logs/
 Engine/journal.key
