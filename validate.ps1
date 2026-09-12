@@ -1,12 +1,14 @@
 <#
   validate.ps1 — Red de seguridad del proyecto.
   Ejecutar DESPUES de que cualquier herramienta (Claude / Gemini / Antigravity) edite el codigo.
-  Comprueba 5 cosas y arregla el problema mas comun (BOM) automaticamente:
+  Comprueba 7 cosas y arregla el problema mas comun (BOM) automaticamente:
     1. Encoding UTF-8 con BOM en los .ps1   (auto-fix)
     2. Parseo sin errores de sintaxis
     3. La GUI se construye sin excepciones   (selftest headless)
     4. El motor de reversion (journal) funciona  (test aislado en HKCU)
-    5. Perfiles: existen, apuntan a tweaks reales y respetan riesgo esperado
+    5. Seguridad del journal: ningun contenido importado puede ejecutar comandos
+    6. Paridad fuentes <-> ISO_Optimizer.exe
+    7. Perfiles: existen, apuntan a tweaks reales y respetan riesgo esperado
   No requiere admin. Salida clara PASS / FAIL.
 #>
 $root = $PSScriptRoot
@@ -36,7 +38,7 @@ function Read-ProfileIds($Path) {
 Write-Host "`n=== ISOMETRIA Tuner :: validate ===`n" -ForegroundColor Cyan
 
 # 1) BOM (auto-fix) ----------------------------------------------------------
-Write-Host "[1/5] Encoding UTF-8 BOM"
+Write-Host "[1/7] Encoding UTF-8 BOM"
 $bom = New-Object System.Text.UTF8Encoding($true)
 foreach ($f in $files) {
     if (-not (Test-Path $f)) { Bad "no existe: $(Split-Path $f -Leaf)"; continue }
@@ -51,7 +53,7 @@ foreach ($f in $files) {
 }
 
 # 2) Parseo ------------------------------------------------------------------
-Write-Host "`n[2/5] Parseo de sintaxis"
+Write-Host "`n[2/7] Parseo de sintaxis"
 foreach ($f in $files) {
     if (-not (Test-Path $f)) { continue }
     $errs = $null
@@ -61,7 +63,7 @@ foreach ($f in $files) {
 }
 
 # 3) Selftest de la GUI (headless) ------------------------------------------
-Write-Host "`n[3/5] Construccion de la GUI (selftest)"
+Write-Host "`n[3/7] Construccion de la GUI (selftest)"
 $env:ISOMETRIA_NOSHOW = '1'
 $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\IsometryProtocol.ps1" 2>&1
 $env:ISOMETRIA_NOSHOW = $null
@@ -70,29 +72,78 @@ if ($line) { Ok ($line -replace '.*SELFTEST:\s*','') }
 else { Bad "la GUI no se construyo"; $out | Select-Object -Last 6 | ForEach-Object { Write-Host "         $_" -ForegroundColor Red } }
 
 # 4) Motor de reversion (journal) en sandbox HKCU ---------------------------
-Write-Host "`n[4/5] Motor de reversion (journal)"
+Write-Host "`n[4/7] Motor de reversion (journal)"
 try {
     . "$root\Engine\Core.ps1"
+    . "$root\Engine\Catalog.ps1"
     $script:Journal = Join-Path $env:TEMP 'iso_validate.jsonl'      # journal aislado, NO el real
+    $script:JournalValidationWarned = $true
     if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
-    $tp = 'HKCU:\Software\IsometriaTunerValidate'
-    Set-RegValue -TweakId 'V_NEW' -Path $tp -Name 'N' -Value 7 -Type DWord | Out-Null
+    $tp = 'HKCU:\Control Panel\IsometriaTunerValidate'
+    Set-RegValue -TweakId 'game-mode-on' -Path $tp -Name 'N' -Value 7 -Type DWord | Out-Null
     New-ItemProperty -Path $tp -Name 'E' -Value 99 -PropertyType DWord -Force | Out-Null
-    Set-RegValue -TweakId 'V_EXIST' -Path $tp -Name 'E' -Value 1 -Type DWord | Out-Null
-    Restore-Tweak -TweakId 'V_NEW' | Out-Null
-    Restore-Tweak -TweakId 'V_EXIST' | Out-Null
+    Set-RegValue -TweakId 'game-mode-on' -Path $tp -Name 'E' -Value 1 -Type DWord | Out-Null
+    Restore-Tweak -TweakId 'game-mode-on' | Out-Null
     $n = Get-RegValue $tp 'N'; $e = Get-RegValue $tp 'E'; $j = @(Get-Journal).Count
     if (($null -eq $n) -and ($e -eq 99) -and ($j -eq 0)) { Ok "reversion correcta (nuevo->borrado, previo->restaurado, journal limpio)" }
     else { Bad "reversion incorrecta: N=$n (esp <null>)  E=$e (esp 99)  journal=$j (esp 0)" }
-    reg delete 'HKCU\Software\IsometriaTunerValidate' /f *> $null
+
+    # Una reversion que falla debe conservar la entrada (no perder recuperacion)
+    $badEntry = '{"TweakId":"net-mtu-1420","Kind":"cmd","Action":"net.mtu","Reversible":true,"Params":{"Map":{"AdaptadorInexistenteXYZ":1500}}}'
+    [System.IO.File]::WriteAllLines($script:Journal, @($badEntry))
+    $rr = Restore-Tweak -TweakId 'net-mtu-1420'
+    if ($rr.Failed -eq 1 -and @(Get-Journal).Count -eq 1) { Ok "reversion fallida conserva la entrada (reintentable)" }
+    else { Bad "reversion fallida perdio la entrada: failed=$($rr.Failed) journal=$(@(Get-Journal).Count)" }
+
+    reg delete 'HKCU\Control Panel\IsometriaTunerValidate' /f *> $null
     if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
 } catch { Bad "excepcion en el motor: $($_.Exception.Message)" }
 
-# 5) Perfiles ---------------------------------------------------------------
-Write-Host "`n[5/5] Perfiles"
+# 5) Seguridad del journal ---------------------------------------------------
+Write-Host "`n[5/7] Seguridad del journal (sin ejecucion de contenido importado)"
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-JournalSecurity.ps1"
+if ($LASTEXITCODE -eq 0) { Ok "journal blindado (allowlist + esquema estricto)" }
+else { Bad "fallaron las pruebas de seguridad del journal" }
+
+# 6) Paridad fuentes <-> EXE -------------------------------------------------
+Write-Host "`n[6/7] Paridad fuentes <-> ISO_Optimizer.exe"
 try {
-    . "$root\Engine\Catalog.ps1"
+    $exe = Join-Path $root 'ISO_Optimizer.exe'
+    if (-not (Test-Path $exe)) { Bad "no existe ISO_Optimizer.exe (ejecuta build.ps1)" }
+    else {
+        $bytes = [System.IO.File]::ReadAllBytes($exe)
+        $asm = [System.Reflection.Assembly]::Load($bytes)
+        $stream = $asm.GetManifestResourceStream('script.ps1')
+        if (-not $stream) { Bad "el EXE no contiene el recurso script.ps1" }
+        else {
+            $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+            $embedded = $reader.ReadToEnd(); $reader.Close()
+            function ConvertTo-Normalized([string]$t) { return ($t -replace "`r`n", "`n") }
+            $emb = ConvertTo-Normalized $embedded
+            $core = ConvertTo-Normalized (Get-Content "$root\Engine\Core.ps1" -Raw -Encoding UTF8)
+            $cat = ConvertTo-Normalized (Get-Content "$root\Engine\Catalog.ps1" -Raw -Encoding UTF8)
+            $proto = ConvertTo-Normalized (Get-Content "$root\IsometryProtocol.ps1" -Raw -Encoding UTF8)
+            $proto = $proto -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Core\.ps1"', '# . "$PSScriptRoot\Engine\Core.ps1"'
+            $proto = $proto -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Catalog\.ps1"', '# . "$PSScriptRoot\Engine\Catalog.ps1"'
+            $proto = $proto -replace '(?m)^if \(-not \(Test-Admin\) -and \$env:ISOMETRIA_NOSHOW', 'if (-not $script:IsConsolidated -and -not (Test-Admin) -and $env:ISOMETRIA_NOSHOW'
+            $missing = @()
+            if (-not $emb.Contains($core)) { $missing += 'Engine\Core.ps1' }
+            if (-not $emb.Contains($cat)) { $missing += 'Engine\Catalog.ps1' }
+            if (-not $emb.Contains($proto)) { $missing += 'IsometryProtocol.ps1' }
+            if ($missing.Count -eq 0) { Ok "el EXE embebe las fuentes actuales" }
+            else { Bad "EXE desactualizado: no contiene $($missing -join ', ') (rebuild con build.ps1)" }
+        }
+    }
+} catch { Bad "no se pudo verificar el EXE: $($_.Exception.Message)" }
+
+# 7) Perfiles ---------------------------------------------------------------
+Write-Host "`n[7/7] Perfiles"
+try {
+    if (-not $script:Catalog) {
+        . "$root\Engine\Catalog.ps1"
+    }
     $profileDir = Join-Path $root 'Profiles'
+    $f0 = $script:fail
     $requiredProfiles = @(
         'uso_general.json',
         'gaming_competitivo.json',
@@ -126,7 +177,7 @@ try {
         }
     }
 
-    if ($script:fail -eq 0) { Ok "perfiles validos (ids y riesgos)" }
+    if ($script:fail -eq $f0) { Ok "perfiles validos (ids y riesgos)" }
 } catch { Bad "excepcion validando perfiles: $($_.Exception.Message)" }
 
 # Resultado ------------------------------------------------------------------

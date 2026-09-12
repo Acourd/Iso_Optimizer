@@ -11,7 +11,7 @@ ISOMETRY is focused on gaming latency, explicit risk labels, protected reversibi
 | Area | What it does |
 | --- | --- |
 | Control Center | Shows system state, active profile, last action, and protection status. |
-| Tweak Catalog | Groups 68 tweaks by category, risk, impact, and explanation. |
+| Tweak Catalog | Groups 74 tweaks by category, risk, impact, and explanation. |
 | Profiles | Includes Stable, Competitive, Experimental, and Creator / OBS. |
 | Protection | Supports restore points, registry backups, journaled changes, and revert flows. |
 | Tools | Includes history, favorites, DNS benchmark, cleaner, technical inspector, and impact report. |
@@ -35,7 +35,7 @@ If you downloaded the repository as a ZIP, extract it first and double-click `St
 | `Start-ISOMETRY.cmd` | ZIP/source users | Double-click launcher for the PowerShell source. Useful when you do not want to type commands manually. |
 | `IsometryProtocol.ps1` | Development and inspection | Runs the same WPF interface through PowerShell. It may look less polished in Windows search/task switching because it is script-hosted. |
 | `build.ps1` | Rebuilding the executable | Regenerates `ISO_Optimizer.exe` from the source files. |
-| `validate.ps1` | Quality checks | Verifies encoding, syntax, GUI construction, engine behavior, and profile integrity. |
+| `validate.ps1` | Quality checks | Verifies encoding, syntax, GUI construction, engine behavior, journal security, EXE/source parity, and profile integrity. |
 
 Launch the extracted ZIP/source version:
 
@@ -77,6 +77,7 @@ ISO_Optimizer/
 |   |-- Lang.txt            Active language
 |   `-- icon.png            Application icon
 |-- Profiles/               Base presets
+|-- tests/                  Security regression tests
 `-- docs/assets/            README screenshots
 ```
 
@@ -88,6 +89,10 @@ Run before publishing changes:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\validate.ps1
 ```
 
+CI (GitHub Actions, `windows-latest`) rebuilds the EXE and runs the full validation on every push and pull request.
+
 ## Safety
 
 ISOMETRY modifies Windows configuration. Review each risk label and create a backup before applying non-stable settings.
+
+The reversion journal is treated as untrusted data: entries are schema-validated, tied to known tweak IDs, and `cmd` entries only reference an allowlisted action registry with validated parameters. Imported journals are merged, never executed, and invalid entries are reported and discarded. A failed revert keeps its journal entry so you can retry instead of silently losing recovery. Optional Authenticode signing: set `ISOMETRY_SIGN_PFX` (optionally `ISOMETRY_SIGN_PASSWORD`) before running `build.ps1`.

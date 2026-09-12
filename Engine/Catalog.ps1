@@ -14,6 +14,33 @@
     Apply     scriptblock param($id) que aplica el cambio (journaliza solo)
 #>
 
+function Get-TaskEnableParams([string[]]$Tasks, [bool]$Enable) {
+    $out = @(foreach ($t in $Tasks) { @{ Path = $t; Enable = $Enable } })
+    return ,$out
+}
+
+function Get-TaskOriginalParams([string[]]$Tasks) {
+    $out = @(foreach ($t in $Tasks) { @{ Path = $t; Enable = ((Get-ScheduledTaskState $t) -ne 'Disabled') } })
+    return ,$out
+}
+
+function Get-DnsRevertMap {
+    $map = @{}
+    foreach ($a in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
+        $cfg = Get-DnsClientServerAddress -InterfaceAlias $a.Name -AddressFamily IPv4 -ErrorAction SilentlyContinue
+        $servers = @($cfg.ServerAddresses | Where-Object { $_ })
+        $regPath = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($a.InterfaceGuid)"
+        $nameServer = Get-RegValue $regPath 'NameServer'
+        if ($nameServer) {
+            $static = @("$nameServer" -split '[,\s]+' | Where-Object { $_ })
+            $map[$a.Name] = @{ Mode = 'static'; Servers = $static }
+        } else {
+            $map[$a.Name] = @{ Mode = 'dhcp'; Servers = $servers }
+        }
+    }
+    return $map
+}
+
 $script:Catalog = @(
 
     # ====================== ENERGIA ======================
@@ -23,7 +50,7 @@ $script:Catalog = @(
         Why_EN='Prevents CPU from downclocking between inputs (downclock = latency spike on response). On laptops, use plugged in; on battery it increases power draw and heat.'
         Apply={ param($id)
             $cur=(powercfg /getactivescheme) -replace '.*: ([0-9a-f-]+).*','$1'
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /setactive SCHEME_MIN' -RevertCmd "powercfg /setactive $cur"
+            Invoke-TweakCmd -TweakId $id -Action 'power.setactive' -ApplyParams @{ Scheme='SCHEME_MIN' } -RevertParams @{ Scheme=$cur }
         }
     }
     [pscustomobject]@{
@@ -32,10 +59,7 @@ $script:Catalog = @(
         Why_EN='Hidden Windows power plan with zero power saving. On LAPTOPS it overheats the device if used on battery -> thermal throttling -> WORSE latency. Plugged in only.'
         Apply={ param($id)
             $cur=(powercfg /getactivescheme) -replace '.*: ([0-9a-f-]+).*','$1'
-            $guid='e9a42b02-d5df-448d-aa00-03f14749eb61'
-            $have=((powercfg /list | Out-String) -match $guid)
-            $cmd=if($have){"powercfg /setactive $guid"}else{"powercfg -duplicatescheme $guid | Out-Null; powercfg /setactive $guid"}
-            Invoke-TweakCmd -TweakId $id -ApplyCmd $cmd -RevertCmd "powercfg /setactive $cur"
+            Invoke-TweakCmd -TweakId $id -Action 'power.ultimate' -ApplyParams @{} -RevertParams @{ Previous=$cur }
         }
     }
     [pscustomobject]@{
@@ -43,14 +67,26 @@ $script:Catalog = @(
         Why='Impide que Windows apague puertos USB para ahorrar -> evita micro-cortes del raton/teclado.'
         Why_EN='Prevents Windows from shutting down USB ports to save power -> avoids micro-stutters in mouse/keyboard inputs.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0; powercfg /setactive SCHEME_CURRENT' -RevertCmd 'powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1; powercfg /setactive SCHEME_CURRENT'
+            $orig=Get-PowerSettingIndex '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+            # Sin valor explicito en el registro, el estado real es el default de Windows (habilitado).
+            $ac=if($null -ne $orig.Ac){ [int]$orig.Ac } else { 1 }
+            $dc=if($null -ne $orig.Dc){ [int]$orig.Dc } else { 1 }
+            Invoke-TweakCmd -TweakId $id -Action 'power.usb-suspend' -ApplyParams @{} -RevertParams @{ Ac=$ac; Dc=$dc }
         }
     }
     [pscustomobject]@{
         Id='power-hibernate-off'; Name='Desactivar hibernacion (libera disco)'; Name_EN='Disable Hibernation (Frees space)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
         Why='Borra hiberfil.sys (libera ~RAM en GB de disco) y quita Fast Startup, que a veces causa estados raros. Contra: pierdes hibernacion e inicio rapido.'
         Why_EN='Deletes hiberfil.sys (frees GBs of space) and disables Fast Startup, which sometimes causes weird OS states. Con: you lose hibernation and fast startup.'
-        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /h off' -RevertCmd 'powercfg /h on' }
+        Apply={ param($id)
+            $h=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
+            if($null -eq $h){ $h=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabledDefault' }
+            # Sin valor explicito, el default de Windows es hibernacion habilitada.
+            $hEnabled=if($null -ne $h){ [int]$h } else { 1 }
+            $fs=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled'
+            $fsv=if($null -eq $fs){ -1 } else { [int]$fs }
+            Invoke-TweakCmd -TweakId $id -Action 'power.hibernate' -ApplyParams @{} -RevertParams @{ Enabled=$hEnabled; FastStartup=$fsv }
+        }
     }
 
     # ====================== CPU ======================
@@ -107,7 +143,11 @@ $script:Catalog = @(
         Why='Apaga tareas programadas de telemetria del driver. No rompe el driver (esto NO toca GeForce Experience). Privacidad + menos procesos.'
         Why_EN='Turns off scheduled telemetry tasks for the driver. Does not break GeForce Experience. Privacy + less background bloat.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'schtasks /Change /TN "NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Disable 2>$null; schtasks /Change /TN "NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Disable 2>$null' -RevertCmd 'schtasks /Change /TN "NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Enable 2>$null; schtasks /Change /TN "NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}" /Enable 2>$null'
+            $tasks=@(
+                '\NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}'
+                '\NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}'
+            )
+            Invoke-TweakCmd -TweakId $id -Action 'schtasks.state' -ApplyParams @{ Tasks=(Get-TaskEnableParams $tasks $false) } -RevertParams @{ Tasks=(Get-TaskOriginalParams $tasks) }
         }
     }
     [pscustomobject]@{
@@ -196,7 +236,13 @@ $script:Catalog = @(
         Why='Fuerza a la tarjeta de red a procesar sus interrupciones de forma estatica (NUMAStatic), evitando micro-stuttering provocado por el balanceo dinamico (RSS) que salta entre cores del juego. Puede causar perdida de conexion si el driver no es compatible.'
         Why_EN='Forces the network card to process interrupts statically (NUMAStatic), preventing micro-stuttering caused by dynamic balancing (RSS) jumping between game cores. May cause connection loss if driver is incompatible.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd "Set-NetAdapterRss -Name '*' -Profile NUMAStatic" -RevertCmd "Set-NetAdapterRss -Name '*' -Profile NUMA"
+            $map=@{}
+            foreach($a in (Get-NetAdapter | Where-Object Status -eq 'Up')){
+                $prof=(Get-NetAdapterRss -Name $a.Name -ErrorAction SilentlyContinue | Select-Object -First 1).Profile
+                if($prof){ $map[$a.Name]="$prof" }
+            }
+            if($map.Count -eq 0){ throw 'No se pudo leer el perfil RSS de los adaptadores activos' }
+            Invoke-TweakCmd -TweakId $id -Action 'net.rss' -ApplyParams @{} -RevertParams @{ Map=$map }
         }
     }
     [pscustomobject]@{
@@ -223,11 +269,13 @@ $script:Catalog = @(
         Why='Evita que Windows suspenda la tarjeta de red -> sin micro-cortes de conexion. Reversible.'
         Why_EN='Prevents Windows from suspending the Network Interface Card -> prevents random disconnects. Reversible.'
         Apply={ param($id)
-            Get-CimInstance -Namespace root\wmi -Class MSPower_DeviceEnable -ErrorAction SilentlyContinue | Out-Null
-            Get-NetAdapter -Physical -ErrorAction SilentlyContinue | ForEach-Object {
-                $n=$_.Name
-                Invoke-TweakCmd -TweakId $id -ApplyCmd "Disable-NetAdapterPowerManagement -Name '$n' -ErrorAction SilentlyContinue" -RevertCmd "Enable-NetAdapterPowerManagement -Name '$n' -ErrorAction SilentlyContinue"
+            $map=@{}
+            foreach($a in (Get-NetAdapter -Physical -ErrorAction SilentlyContinue)){
+                $pm=Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction SilentlyContinue
+                if($pm){ $map[$a.Name]= if("$($pm.AllowComputerToTurnOffDevice)" -eq 'Enabled'){ 'Enabled' } else { 'Disabled' } }
             }
+            if($map.Count -eq 0){ throw 'No se pudo leer la configuracion de energia de las NIC' }
+            Invoke-TweakCmd -TweakId $id -Action 'net.nic-powersave' -ApplyParams @{} -RevertParams @{ Map=$map }
         }
     }
 
@@ -253,11 +301,13 @@ $script:Catalog = @(
         Why='Ajusta el MTU a 1420 en adaptadores de red activos para evitar caidas de paquetes TLS/SSL con modems de fibra (Izzi, Totalplay, Megacable), resolviendo cortes en Riot Client, Discord y Claude.'
         Why_EN='Sets MTU to 1420 on active adapters to prevent TLS/SSL packet drop on fiber ISPs, fixing disconnects in Riot Client, Discord and Claude.'
         Apply={ param($id)
-            $adapters = Get-NetAdapter | Where-Object Status -eq 'Up'
-            foreach($a in $adapters) {
-                $n = $a.Name
-                Invoke-TweakCmd -TweakId $id -ApplyCmd "netsh interface ipv4 set subinterface `"$n`" mtu=1420 store=persistent" -RevertCmd "netsh interface ipv4 set subinterface `"$n`" mtu=1500 store=persistent"
+            $map=@{}
+            foreach($a in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
+                $ip=Get-NetIPInterface -InterfaceAlias $a.Name -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
+                if($ip){ $map[$a.Name]=[int]$ip.NlMtu }
             }
+            if($map.Count -eq 0){ throw 'No hay adaptadores IPv4 activos para calibrar MTU' }
+            Invoke-TweakCmd -TweakId $id -Action 'net.mtu' -ApplyParams @{} -RevertParams @{ Map=$map }
         }
     }
     [pscustomobject]@{
@@ -282,7 +332,10 @@ $script:Catalog = @(
         Why='Configura servidores NTP de alta precision (Google y Cloudflare) y fuerza la sincronizacion del reloj de Windows, previniendo fallos en handshakes TLS 1.3 / certificados SSL.'
         Why_EN='Configures high-precision NTP servers (Google and Cloudflare) and forces Windows clock resync, preventing TLS 1.3 / SSL certificate handshake failures.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'Set-Service -Name w32time -StartupType Automatic; Start-Service w32time -ErrorAction SilentlyContinue; w32tm /config /manualpeerlist:"time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1" /syncfromflags:manual /reliable:YES /update; Restart-Service w32time -Force; w32tm /resync /force' -RevertCmd 'w32tm /config /syncfromflags:domhier /update; Restart-Service w32time -Force'
+            $svc=Get-Service -Name w32time -ErrorAction Stop
+            $type=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'Type'
+            $ns=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'NtpServer'
+            Invoke-TweakCmd -TweakId $id -Action 'time.ntp' -ApplyParams @{} -RevertParams @{ StartType="$($svc.StartType)"; Type="$type"; NtpServer="$ns" }
         }
     }
     [pscustomobject]@{
@@ -290,7 +343,7 @@ $script:Catalog = @(
         Why='Descarga e instala el almacen oficial de certificados raiz actualizados de Microsoft, solucionando errores de certificado SSL no confiable en sistemas optimizados o Ameliorated.'
         Why_EN='Downloads and installs the official updated Microsoft root certificate store, resolving untrusted SSL certificate errors on optimized or Ameliorated Windows.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd '$s=Join-Path $env:TEMP "roots.sst"; certutil -generateSSTFromWU $s; if(Test-Path $s){ certutil -addstore -f Root $s; Remove-Item $s -Force }' -RevertCmd 'Write-Host "Certificados raiz preservados."'
+            Invoke-TweakCmd -TweakId $id -Action 'cert.rootsync' -ApplyParams @{} -RevertParams $null
         }
     }
 
@@ -402,13 +455,20 @@ $script:Catalog = @(
         Id='exp-bcd-dynamictick-off'; Name='[EXPERIMENTAL] BCD: disabledynamictick'; Name_EN='[EXPERIMENTAL] disabledynamictick'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
         Why='Cambia el timer del kernel. En hardware moderno suele causar DESYNC o peor latencia, no mejor. Solo para probar.'
         Why_EN='Changes kernel timer. On modern hardware it causes DESYNC or worse latency. Use only to test.'
-        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'bcdedit /set disabledynamictick yes' -RevertCmd 'bcdedit /set disabledynamictick no' }
+        Apply={ param($id)
+            $orig=Get-BcdValue 'disabledynamictick'
+            Invoke-TweakCmd -TweakId $id -Action 'bcd.setvalue' -ApplyParams @{ Name='disabledynamictick'; Value='yes' } -RevertParams @{ Name='disabledynamictick'; Value="$orig" }
+        }
     }
     [pscustomobject]@{
         Id='exp-hpet-off'; Name='[EXPERIMENTAL] Desactivar HPET'; Name_EN='[EXPERIMENTAL] Disable HPET'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
         Why='Quita el temporizador de alta precision via BCD. Puede ayudar o causar inestabilidad segun el equipo. Mide antes/despues con LatencyMon.'
         Why_EN='Removes High Precision Event Timer. Can help or cause system instability depending on hardware.'
-        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'bcdedit /set useplatformclock no; bcdedit /deletevalue useplatformclock 2>$null' -RevertCmd 'bcdedit /set useplatformclock true' }
+        Apply={ param($id)
+            $orig=Get-BcdValue 'useplatformclock'
+            if($null -eq $orig){ Write-Log 'useplatformclock ya esta ausente; no hay nada que cambiar.' 'INFO'; return }
+            Invoke-TweakCmd -TweakId $id -Action 'bcd.setvalue' -ApplyParams @{ Name='useplatformclock'; Value='' } -RevertParams @{ Name='useplatformclock'; Value="$orig" }
+        }
     }
     [pscustomobject]@{
         Id='exp-largesystemcache-WARN'; Name='[NO en 8GB] LargeSystemCache'; Name_EN='[NO on 8GB] LargeSystemCache'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
@@ -423,10 +483,9 @@ $script:Catalog = @(
         Why='Configura DNS de forma redundante (1.1.1.1 primario, 8.8.8.8 secundario) en todas las interfaces de red activas. Mejora la resolucion y previene superposicion.'
         Why_EN='Configures redundant DNS (1.1.1.1 primary, 8.8.8.8 secondary) on all active network interfaces. Improves resolution and prevents overlap.'
         Apply={ param($id)
-            $adapters = Get-NetAdapter | Where-Object Status -eq 'Up'
-            foreach($a in $adapters) {
-                Invoke-TweakCmd -TweakId $id -ApplyCmd "netsh interface ipv4 set dnsservers name=`"$($a.Name)`" source=static address=`"1.1.1.1`" register=primary; netsh interface ipv4 add dnsservers name=`"$($a.Name)`" address=`"8.8.8.8`" index=2" -RevertCmd "netsh interface ipv4 set dnsservers name=`"$($a.Name)`" source=dhcp"
-            }
+            $map=Get-DnsRevertMap
+            if($map.Count -eq 0){ throw 'No hay adaptadores activos para configurar DNS' }
+            Invoke-TweakCmd -TweakId $id -Action 'dns.set' -ApplyParams @{} -RevertParams @{ Map=$map }
         }
     }
     [pscustomobject]@{
@@ -487,7 +546,8 @@ public class Standby {
         Why_EN='Disables Virtualization-based Security and Core Isolation. Noticeably improves performance but lowers malware security. DANGEROUS.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard' -Name 'EnableVirtualizationBasedSecurity' -Value 0 -Type DWord
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'bcdedit /set hypervisorlaunchtype off' -RevertCmd 'bcdedit /set hypervisorlaunchtype auto'
+            $orig=Get-BcdValue 'hypervisorlaunchtype'
+            Invoke-TweakCmd -TweakId $id -Action 'bcd.setvalue' -ApplyParams @{ Name='hypervisorlaunchtype'; Value='off' } -RevertParams @{ Name='hypervisorlaunchtype'; Value="$orig" }
         }
     }
 
@@ -505,7 +565,9 @@ public class Standby {
         Why='Fija la ventana TCP. Útil en juegos competitivos para estabilizar la latencia, aunque puede limitar la velocidad de descargas muy grandes.'
         Why_EN='Fixes TCP window scaling. Useful in competitive games to stabilize latency, though it might limit peak download speeds.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'netsh int tcp set global autotuninglevel=disabled' -RevertCmd 'netsh int tcp set global autotuninglevel=normal'
+            $lvl=Get-TcpAutotuningLevel
+            if(-not $lvl){ throw 'No se pudo leer el nivel original de TCP autotuning' }
+            Invoke-TweakCmd -TweakId $id -Action 'tcp.autotuning' -ApplyParams @{} -RevertParams @{ Level=$lvl }
         }
     }
     [pscustomobject]@{
@@ -513,7 +575,8 @@ public class Standby {
         Why='Evita que la CPU gaste ciclos comprimiendo RAM. Ideal si tienes 16GB o más; si tienes poca RAM puede causar más paginación.'
         Why_EN='Prevents CPU from spending cycles compressing RAM. Ideal if you have 16GB+, on low RAM it might cause more paging.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'Disable-MMAgent -MemoryCompression' -RevertCmd 'Enable-MMAgent -MemoryCompression'
+            $enabled=(Get-MMAgent -ErrorAction Stop).MemoryCompression
+            Invoke-TweakCmd -TweakId $id -Action 'mmagent.memcompression' -ApplyParams @{} -RevertParams @{ Enabled=[bool]$enabled }
         }
     }
     [pscustomobject]@{
@@ -637,9 +700,7 @@ public class Standby {
                 '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip'
                 '\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector'
             )
-            $on =($tasks | ForEach-Object { "schtasks /Change /TN `"$_`" /Disable 2>`$null" }) -join '; '
-            $off=($tasks | ForEach-Object { "schtasks /Change /TN `"$_`" /Enable 2>`$null" }) -join '; '
-            Invoke-TweakCmd -TweakId $id -ApplyCmd $on -RevertCmd $off
+            Invoke-TweakCmd -TweakId $id -Action 'schtasks.state' -ApplyParams @{ Tasks=(Get-TaskEnableParams $tasks $false) } -RevertParams @{ Tasks=(Get-TaskOriginalParams $tasks) }
         }
     }
     [pscustomobject]@{
@@ -676,7 +737,13 @@ public class Standby {
         Id='sys-ntfs-lastaccess-off'; Name='NTFS: desactivar timestamp de ultimo acceso'; Name_EN='NTFS: Disable Last Access Timestamp'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Evita que NTFS escriba la fecha de ultimo acceso en cada lectura de archivo: menos escrituras de disco en segundo plano. Casi ninguna app lo usa.'
         Why_EN='Stops NTFS from writing the last-access date on every file read: fewer background disk writes. Almost no app relies on it.'
-        Apply={ param($id) Invoke-TweakCmd -TweakId $id -ApplyCmd 'fsutil behavior set disablelastaccess 1 | Out-Null' -RevertCmd 'fsutil behavior set disablelastaccess 2 | Out-Null' }
+        Apply={ param($id)
+            $base='HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
+            $v=Get-RegValue $base 'DisableLastAccess'
+            $had=($null -ne $v)
+            $val=if($had){ [int]$v } else { 0 }
+            Invoke-TweakCmd -TweakId $id -Action 'fsutil.lastaccess' -ApplyParams @{} -RevertParams @{ Value=$val; HadValue=$had }
+        }
     }
     [pscustomobject]@{
         Id='svc-edgeupdate-manual'; Name='Edge Update a Manual'; Name_EN='Edge Update to Manual'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
@@ -692,7 +759,11 @@ public class Standby {
         Why='Pone el modo boost del procesador en "Aggressive" para el perfil de corriente alterna (AC). Sube frecuencias mas rapido y las mantiene. Contra: mas calor en laptop; en bateria no se toca.'
         Why_EN='Sets the processor boost mode to "Aggressive" for the AC power profile. Ramps clocks faster and holds them. Con: more heat on laptops; battery profile untouched.'
         Apply={ param($id)
-            Invoke-TweakCmd -TweakId $id -ApplyCmd 'powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2; powercfg /setactive SCHEME_CURRENT' -RevertCmd 'powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 1; powercfg /setactive SCHEME_CURRENT'
+            $orig=Get-PowerSettingIndex 'SUB_PROCESSOR' 'PERFBOOSTMODE'
+            # Default de Windows cuando no hay valor explicito: boost "Enabled" (1).
+            $ac=if($null -ne $orig.Ac){ [int]$orig.Ac } else { 1 }
+            $dc=if($null -ne $orig.Dc){ [int]$orig.Dc } else { 1 }
+            Invoke-TweakCmd -TweakId $id -Action 'power.boostmode' -ApplyParams @{} -RevertParams @{ Ac=$ac; Dc=$dc }
         }
     }
     [pscustomobject]@{

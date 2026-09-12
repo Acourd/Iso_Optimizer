@@ -255,7 +255,28 @@ namespace IsometryProtocol
     }
 
     $size = (Get-Item $exePath).Length
+    $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash
     Write-BuildLog "Build complete: ISO_Optimizer.exe ($size bytes)." 'OK'
+    Write-BuildLog "SHA256: $hash"
+
+    # Firma Authenticode opcional. Para firmar:
+    #   $env:ISOMETRY_SIGN_PFX='C:\ruta\cert.pfx'; $env:ISOMETRY_SIGN_PASSWORD='...'
+    if ($env:ISOMETRY_SIGN_PFX) {
+        if (-not (Test-Path $env:ISOMETRY_SIGN_PFX)) {
+            throw "ISOMETRY_SIGN_PFX no existe: $($env:ISOMETRY_SIGN_PFX)"
+        }
+        $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
+        if (-not $signtool) { $signtool = (Get-Command 'C:\Program Files (x86)\Windows Kits\10\bin\x64\signtool.exe' -ErrorAction SilentlyContinue).Source }
+        if (-not $signtool) { throw 'signtool.exe no encontrado (instala Windows SDK o anade signtool al PATH).' }
+        $signArgs = @('sign', '/fd', 'sha256', '/td', 'sha256', '/tr', 'http://timestamp.digicert.com', '/f', $env:ISOMETRY_SIGN_PFX)
+        if ($env:ISOMETRY_SIGN_PASSWORD) { $signArgs += @('/p', $env:ISOMETRY_SIGN_PASSWORD) }
+        $signArgs += $exePath
+        & $signtool @signArgs
+        if ($LASTEXITCODE -ne 0) { throw "signtool fallo con codigo $LASTEXITCODE." }
+        Write-BuildLog 'ISO_Optimizer.exe firmado (Authenticode).' 'OK'
+    } else {
+        Write-BuildLog 'Sin firma Authenticode (define ISOMETRY_SIGN_PFX para firmar).' 'WARN'
+    }
 } catch {
     $buildFailed = $true
     $message = $_.Exception.Message

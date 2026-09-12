@@ -31,7 +31,12 @@ foreach ($d in @($script:LogDir, $script:BackupDir, $script:ProfDir)) {
 # ----------------------------------------------------------------------------
 #  Internacionalizacion (i18n)
 # ----------------------------------------------------------------------------
-$langConf = Join-Path $script:Root 'Engine\Lang.txt'
+# En modo consolidado (EXE) Engine\ no existe: la config vive junto al exe.
+$langConf = Join-Path $script:EngineDir 'Lang.txt'
+if (-not (Test-Path $langConf)) {
+    $langAlt = Join-Path $script:Root 'Engine\Lang.txt'
+    if (Test-Path $langAlt) { $langConf = $langAlt }
+}
 if (Test-Path $langConf) { $script:Lang = (Get-Content $langConf).Trim() } else { $script:Lang = 'EN' }
 
 $localesPath = Join-Path $script:Root 'Engine\Locales.json'
@@ -46,7 +51,13 @@ if (Test-Path $localesPath) {
 function Set-Language([string]$Lang) {
     if ($Lang -in @('ES','EN')) { 
         $script:Lang = $Lang
-        Set-Content $langConf -Value $Lang -Encoding ASCII 
+        try {
+            $dir = Split-Path $langConf -Parent
+            if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+            Set-Content -Path $langConf -Value $Lang -Encoding ASCII -ErrorAction Stop
+        } catch {
+            Write-Log "No se pudo guardar el idioma: $($_.Exception.Message)" 'WARN'
+        }
     }
 }
 
@@ -172,27 +183,135 @@ function Backup-RegistryHives {
 # Formato JSON-Lines: un objeto JSON compacto por linea. Evita el bug de
 # PS 5.1 (@(ConvertFrom-Json) colapsa arrays de objetos en uno solo con
 # propiedades-array) y es append-only / a prueba de fallos.
+#
+# SEGURIDAD: el journal es un dato NO CONFIABLE (puede venir de un ZIP
+# importado). Por eso cada entrada se valida contra un esquema estricto y la
+# lista de tweaks conocidos. Restore-Tweak NUNCA ejecuta texto del journal:
+# las entradas 'cmd' guardan { Action; Params } de un registro allowlist.
+
+# Ids que no viven en el catalogo visible (utilidades de la UI) pero que si
+# pueden journalizarse de forma segura.
+$script:ExtraTweakIds = @('util-dns-benchmark')
+
+function Get-KnownTweakIds {
+    if ($null -ne $script:KnownTweakIds) { return $script:KnownTweakIds }
+    $map = @{}
+    foreach ($id in $script:ExtraTweakIds) { $map[[string]$id] = $true }
+    if ($script:Catalog) {
+        foreach ($t in @($script:Catalog)) { if ($t.Id) { $map[[string]$t.Id] = $true } }
+    }
+    $script:KnownTweakIds = $map
+    return $map
+}
+
+function Test-SafeRegistryPath {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    if ($Path.Length -gt 512) { return $false }
+    $prefixes = @(
+        'HKLM:\SYSTEM\CurrentControlSet\',
+        'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\',
+        'HKLM:\SOFTWARE\Microsoft\Windows\Dwm',
+        'HKLM:\SOFTWARE\Policies\Microsoft\Windows\',
+        'HKCU:\Control Panel\',
+        'HKCU:\System\GameConfigStore',
+        'HKCU:\SOFTWARE\Microsoft\GameBar',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Search',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications',
+        'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
+    )
+    foreach ($p in $prefixes) { if ($Path -like "$p*") { return $true } }
+    return $false
+}
+
+function Test-SafeServiceName {
+    param([string]$Name)
+    if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
+    $safe = @('XboxGipSvc','XblAuthManager','XblGameSave','XboxNetApiSvc','w32time','DiagTrack','SysMain','WSearch','edgeupdate','edgeupdatem')
+    return ($safe -contains $Name)
+}
+
+# Esquema de una entrada individual del journal. Devuelve $true solo si la
+# entrada es estructuralmente valida, apunta a un tweak conocido y (si es
+# 'cmd') referencia una accion allowlist con parametros validados.
+function Test-JournalEntrySchema {
+    param($Entry)
+    if ($null -eq $Entry) { return $false }
+    $id = "$($Entry.TweakId)"
+    if ([string]::IsNullOrWhiteSpace($id)) { return $false }
+    $known = Get-KnownTweakIds
+    if ($known.Count -gt 0 -and -not $known.ContainsKey($id)) { return $false }
+    switch ("$($Entry.Kind)") {
+        'reg' {
+            if (-not (Test-SafeRegistryPath "$($Entry.Path)")) { return $false }
+            if ("$($Entry.Name)" -notmatch '^[A-Za-z0-9 _\.\-\(\)#]{1,255}$') { return $false }
+            $t = "$($Entry.OldType)"
+            if ($t -and $t -notin @('DWord','QWord','String','ExpandString','Binary','MultiString')) { return $false }
+            return $true
+        }
+        'service' {
+            if (-not (Test-SafeServiceName "$($Entry.Name)")) { return $false }
+            if ("$($Entry.OldValue)" -notin @('Boot','System','Auto','Automatic','Manual','Disabled','Unknown')) { return $false }
+            return $true
+        }
+        'cmd' {
+            if ("$($Entry.Reversible)" -eq 'False') { return $true }
+            $def = $script:CmdActions["$($Entry.Action)"]
+            if (-not $def) { return $false }
+            $parms = ConvertTo-ParamTable $Entry.Params
+            if ($def.Validate) { return [bool](& $def.Validate $parms) }
+            return $true
+        }
+        'cmd-norevert' { return $false }
+        default { return $false }
+    }
+}
+
 function Get-Journal {
     if (-not (Test-Path $script:Journal)) { return @() }
     $entries = New-Object System.Collections.ArrayList
+    $invalid = 0
     foreach ($line in [System.IO.File]::ReadAllLines($script:Journal)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        try { [void]$entries.Add(($line | ConvertFrom-Json)) } catch {}
+        $e = $null
+        try { $e = $line | ConvertFrom-Json } catch { $invalid++; continue }
+        if (Test-JournalEntrySchema $e) { [void]$entries.Add($e) } else { $invalid++ }
+    }
+    if ($invalid -gt 0 -and -not $script:JournalValidationWarned) {
+        $script:JournalValidationWarned = $true
+        Write-Log "Journal: $invalid entrada(s) descartada(s) por validacion de seguridad." 'WARN'
     }
     return $entries.ToArray()
 }
 
 function Save-Journal {
     param($Entries)
-    $lines = foreach ($e in @($Entries)) { $e | ConvertTo-Json -Depth 6 -Compress }
-    Set-Content -Path $script:Journal -Value $lines -Encoding UTF8
+    $valid = @(foreach ($e in @($Entries)) { if (Test-JournalEntrySchema $e) { $e } })
+    $lines = foreach ($e in $valid) { $e | ConvertTo-Json -Depth 8 -Compress }
+    if ($lines.Count -gt 0) {
+        Set-Content -Path $script:Journal -Value $lines -Encoding UTF8
+    } elseif (Test-Path $script:Journal) {
+        Set-Content -Path $script:Journal -Value @() -Encoding UTF8
+    }
 }
 
 function Add-JournalEntry {
     param([hashtable]$Entry)
+    if (-not $Entry.ContainsKey('Id')) { $Entry['Id'] = [guid]::NewGuid().ToString() }
     $Entry['Timestamp'] = (Get-Date).ToString('o')
-    $line = [pscustomobject]$Entry | ConvertTo-Json -Depth 6 -Compress
+    $line = [pscustomobject]$Entry | ConvertTo-Json -Depth 8 -Compress
     Add-Content -Path $script:Journal -Value $line -Encoding UTF8
+    return $Entry['Id']
+}
+
+function Remove-JournalEntryById {
+    param([string]$Id)
+    if ([string]::IsNullOrWhiteSpace($Id)) { return }
+    $j = @(Get-Journal)
+    $remaining = @($j | Where-Object { "$($_.Id)" -ne $Id })
+    Save-Journal $remaining
 }
 
 # Evita entradas duplicadas al re-aplicar un tweak: la primera entrada (el
@@ -201,6 +320,53 @@ function Add-JournalEntry {
 function Test-JournalEntryExists {
     param([scriptblock]$Match)
     return (@(Get-Journal | Where-Object $Match).Count -gt 0)
+}
+
+# Misma identidad que Test-JournalEntryExists pero para una entrada ya
+# parseada (se usa al importar, sin tocar el journal real).
+function Test-JournalEntryDuplicate {
+    param($Entry, $Existing)
+    foreach ($e in @($Existing)) {
+        if ("$($e.Kind)" -ne "$($Entry.Kind)") { continue }
+        if ("$($e.TweakId)" -ne "$($Entry.TweakId)") { continue }
+        switch ("$($Entry.Kind)") {
+            'reg'     { if ("$($e.Path)" -eq "$($Entry.Path)" -and "$($e.Name)" -eq "$($Entry.Name)") { return $true } }
+            'service' { if ("$($e.Name)" -eq "$($Entry.Name)") { return $true } }
+            'cmd'     { if ("$($e.Action)" -eq "$($Entry.Action)") { return $true } }
+        }
+    }
+    return $false
+}
+
+# Importa un Journal.json externo (p.ej. de un ZIP de configuracion). Solo
+# fusiona entradas que pasan el esquema; el resto se rechaza y NUNCA se
+# ejecuta. Devuelve el resumen para mostrar al usuario.
+function Import-Journal {
+    param([string]$Path)
+    $res = [pscustomobject]@{ Imported = 0; Rejected = 0; Duplicates = 0 }
+    if (-not (Test-Path $Path)) { return $res }
+    $fi = Get-Item -LiteralPath $Path
+    if ($fi.Length -gt 2097152) {
+        Write-Log 'Journal importado rechazado: supera 2 MB.' 'WARN'
+        $res.Rejected = -1
+        return $res
+    }
+    $lines = [System.IO.File]::ReadAllLines($Path)
+    if ($lines.Count -gt 20000) { $lines = $lines[0..19999] }
+    $existing = @(Get-Journal)
+    $new = New-Object System.Collections.ArrayList
+    foreach ($line in $lines) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $e = $null
+        try { $e = $line | ConvertFrom-Json } catch { $res.Rejected++; continue }
+        if (-not (Test-JournalEntrySchema $e)) { $res.Rejected++; continue }
+        if ((Test-JournalEntryDuplicate $e $existing) -or (Test-JournalEntryDuplicate $e $new.ToArray())) { $res.Duplicates++; continue }
+        [void]$new.Add($e)
+        $res.Imported++
+    }
+    if ($new.Count -gt 0) { Save-Journal (@($existing) + @($new)) }
+    Write-Log "Journal importado: $($res.Imported) aceptada(s), $($res.Rejected) rechazada(s), $($res.Duplicates) duplicada(s)." 'INFO'
+    return $res
 }
 
 # ----------------------------------------------------------------------------
@@ -212,10 +378,21 @@ function Get-RegValue {
     catch { return $null }
 }
 
+function Test-ValueEqual {
+    param($A, $B)
+    if ($null -eq $A -and $null -eq $B) { return $true }
+    if ($null -eq $A -or $null -eq $B) { return $false }
+    $sa = if ($A -is [System.Array]) { @($A) -join ',' } else { "$A" }
+    $sb = if ($B -is [System.Array]) { @($B) -join ',' } else { "$B" }
+    return ($sa -eq $sb)
+}
+
 function Set-RegValue {
     <#
       Escribe un valor de registro guardando antes el estado previo en el journal.
       Soporta DWord, QWord, String, ExpandString, Binary, MultiString.
+      Escribe con -ErrorAction Stop y verifica la lectura posterior; si algo
+      falla, revierte la entrada recien creada del journal y lanza el error.
     #>
     param(
         [string]$TweakId,
@@ -225,7 +402,7 @@ function Set-RegValue {
         [ValidateSet('DWord','QWord','String','ExpandString','Binary','MultiString')]
         [string]$Type = 'DWord'
     )
-    if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
+    if (-not (Test-Path $Path)) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
 
     $existed = $null -ne (Get-ItemProperty -Path $Path -Name $Name -ErrorAction SilentlyContinue)
     $old = if ($existed) { (Get-ItemProperty -Path $Path -Name $Name).$Name } else { $null }
@@ -239,8 +416,9 @@ function Set-RegValue {
         } catch {}
     }
 
+    $addedId = $null
     if (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'reg' -and $_.Path -eq $Path -and $_.Name -eq $Name })) {
-        Add-JournalEntry @{
+        $addedId = Add-JournalEntry @{
             TweakId  = $TweakId
             Kind     = 'reg'
             Path     = $Path
@@ -251,7 +429,14 @@ function Set-RegValue {
             NewValue = $Value      # permite el health check: detectar si algo lo sobrescribio
         }
     }
-    New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force | Out-Null
+    try {
+        New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
+        $now = (Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop).$Name
+        if (-not (Test-ValueEqual $now $Value)) { throw "verificacion fallida: quedo '$now'" }
+    } catch {
+        if ($addedId) { Remove-JournalEntryById $addedId }
+        throw "No se pudo escribir $Path\$Name : $($_.Exception.Message)"
+    }
     Write-Log "reg set [$TweakId] $Path\$Name = $Value" 'INFO'
 }
 
@@ -264,13 +449,15 @@ function Set-ServiceStartup {
         [string]$ServiceName,
         [ValidateSet('Automatic','Manual','Disabled')][string]$StartType
     )
+    if (-not (Test-SafeServiceName $ServiceName)) { throw "Servicio no permitido: $ServiceName" }
     $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
     if (-not $svc) { Write-Log "Servicio no existe: $ServiceName (omitido)" 'WARN'; return }
     $cfg = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
     $oldStart = if ($cfg) { $cfg.StartMode } else { 'Unknown' }
 
+    $addedId = $null
     if (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'service' -and $_.Name -eq $ServiceName })) {
-        Add-JournalEntry @{
+        $addedId = Add-JournalEntry @{
             TweakId   = $TweakId
             Kind      = 'service'
             Name      = $ServiceName
@@ -282,53 +469,108 @@ function Set-ServiceStartup {
     try {
         Set-Service -Name $ServiceName -StartupType $StartType -ErrorAction Stop
         if ($StartType -eq 'Disabled') { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue }
-        Write-Log "service [$TweakId] $ServiceName -> $StartType" 'INFO'
-    } catch { Write-Log "No se pudo cambiar ${ServiceName}: $($_.Exception.Message)" 'WARN' }
+        $mode = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction Stop).StartMode
+        if ("$mode" -ne "$StartType") { throw "verificacion fallida: quedo en '$mode'" }
+    } catch {
+        if ($addedId) { Remove-JournalEntryById $addedId }
+        throw "No se pudo cambiar ${ServiceName}: $($_.Exception.Message)"
+    }
+    Write-Log "service [$TweakId] $ServiceName -> $StartType" 'INFO'
 }
 
 # ----------------------------------------------------------------------------
 #  Revertir un tweak por su Id (usa el journal)
 # ----------------------------------------------------------------------------
+function Invoke-RegEntryRevert {
+    param($e)
+    try {
+        $t = "$($e.OldType)"
+        if ($t -notin @('DWord','QWord','String','ExpandString','Binary','MultiString')) { $t = 'DWord' }
+        if ([bool]$e.Existed) {
+            New-ItemProperty -Path "$($e.Path)" -Name "$($e.Name)" -Value $e.OldValue -PropertyType $t -Force -ErrorAction Stop | Out-Null
+            $now = Get-RegValue "$($e.Path)" "$($e.Name)"
+            if (-not (Test-ValueEqual $now $e.OldValue)) { return @{ Ok=$false; Message="quedo '$now'" } }
+        } else {
+            Remove-ItemProperty -Path "$($e.Path)" -Name "$($e.Name)" -ErrorAction Stop | Out-Null
+            if ($null -ne (Get-RegValue "$($e.Path)" "$($e.Name)")) { return @{ Ok=$false; Message='no se pudo eliminar' } }
+        }
+        return @{ Ok=$true; Message='' }
+    } catch {
+        return @{ Ok=$false; Message=$_.Exception.Message }
+    }
+}
+
+function Invoke-ServiceEntryRevert {
+    param($e)
+    try {
+        $map = @{ Auto='Automatic'; Manual='Manual'; Disabled='Disabled' }
+        $old = "$($e.OldValue)"
+        $st = if ($map.ContainsKey($old)) { $map[$old] } else { $old }
+        if ($st -in @('Automatic','Manual','Disabled')) {
+            Set-Service -Name "$($e.Name)" -StartupType $st -ErrorAction Stop
+        } elseif ($st -in @('Boot','System')) {
+            $r = Invoke-TweakCommand "sc.exe config `"$($e.Name)`" start= $($st.ToLower()); if (`$LASTEXITCODE -ne 0) { throw 'sc.exe config fallo' }"
+            if (-not $r.Ok) { return @{ Ok=$false; Message=$r.Message } }
+        } else {
+            return @{ Ok=$false; Message="estado original desconocido: $old" }
+        }
+        $mode = (Get-CimInstance Win32_Service -Filter "Name='$($e.Name)'" -ErrorAction Stop).StartMode
+        $exp = if ($st -eq 'Automatic') { 'Auto' } else { $st }
+        if ("$mode" -ne "$exp") { return @{ Ok=$false; Message="quedo en $mode" } }
+        return @{ Ok=$true; Message='' }
+    } catch {
+        return @{ Ok=$false; Message=$_.Exception.Message }
+    }
+}
+
+function Invoke-CmdEntryRevert {
+    param($e)
+    if ("$($e.Reversible)" -eq 'False') { return @{ Ok=$false; Message='sin reversion automatica' } }
+    $def = $script:CmdActions["$($e.Action)"]
+    if (-not $def) { return @{ Ok=$false; Message="accion no permitida: $($e.Action)" } }
+    $parms = ConvertTo-ParamTable $e.Params
+    if ($def.Validate -and -not (& $def.Validate $parms)) { return @{ Ok=$false; Message='parametros invalidos' } }
+    $cmd = & $def.BuildRevert $parms
+    if ($cmd -is [array]) { $cmd = $cmd -join '; ' }
+    if ([string]::IsNullOrWhiteSpace($cmd)) { return @{ Ok=$false; Message='comando de reversion vacio' } }
+    $r = Invoke-TweakCommand $cmd
+    if (-not $r.Ok) { return @{ Ok=$false; Message=$r.Message } }
+    return @{ Ok=$true; Message='' }
+}
+
 function Restore-Tweak {
     param([string]$TweakId)
     $j = @(Get-Journal)
     $mine = @($j | Where-Object { $_.TweakId -eq $TweakId })
-    if ($mine.Count -eq 0) { Write-Log "Nada que revertir para $TweakId" 'WARN'; return }
+    if ($mine.Count -eq 0) {
+        Write-Log "Nada que revertir para $TweakId" 'WARN'
+        return [pscustomobject]@{ TweakId = $TweakId; Ok = $false; Reverted = 0; Failed = 0; NotFound = $true }
+    }
 
     # Revertir en orden inverso
     [array]::Reverse($mine)
+    $done = @(); $failed = @()
     foreach ($e in $mine) {
-        switch ($e.Kind) {
-            'reg' {
-                try {
-                    if ($e.Existed) {
-                        New-ItemProperty -Path $e.Path -Name $e.Name -Value $e.OldValue -PropertyType $e.OldType -Force | Out-Null
-                    } else {
-                        Remove-ItemProperty -Path $e.Path -Name $e.Name -ErrorAction SilentlyContinue
-                    }
-                    Write-Log "revert reg $($e.Path)\$($e.Name)" 'OK'
-                } catch { Write-Log "Error revert reg $($e.Name): $($_.Exception.Message)" 'ERROR' }
-            }
-            'service' {
-                try {
-                    $map = @{ Auto='Automatic'; Manual='Manual'; Disabled='Disabled' }
-                    $st  = if ($map.ContainsKey($e.OldValue)) { $map[$e.OldValue] } else { $e.OldValue }
-                    Set-Service -Name $e.Name -StartupType $st -ErrorAction SilentlyContinue
-                    Write-Log "revert service $($e.Name) -> $st" 'OK'
-                } catch { Write-Log "Error revert service $($e.Name)" 'ERROR' }
-            }
-            'cmd' {
-                if ($e.RevertCmd) {
-                    try { Invoke-Expression $e.RevertCmd; Write-Log "revert cmd: $($e.RevertCmd)" 'OK' }
-                    catch { Write-Log "Error revert cmd: $($_.Exception.Message)" 'ERROR' }
-                }
-            }
+        $r = switch ("$($e.Kind)") {
+            'reg'     { Invoke-RegEntryRevert $e }
+            'service' { Invoke-ServiceEntryRevert $e }
+            'cmd'     { Invoke-CmdEntryRevert $e }
+            default   { @{ Ok=$false; Message="tipo no soportado: $($e.Kind)" } }
+        }
+        if ($r.Ok) {
+            $done += $e
+            Write-Log "revert $($e.Kind) [$TweakId] $($e.Path)\$($e.Name)" 'OK'
+        } else {
+            $failed += $e
+            Write-Log "Error revert $($e.Kind) [$TweakId]: $($r.Message)" 'ERROR'
         }
     }
-    # Quitar las entradas revertidas del journal
-    $remaining = @($j | Where-Object { $_.TweakId -ne $TweakId })
+    # Las entradas que fallaron SE RETIENEN para poder reintentar.
+    $remaining = @($j | Where-Object { $_.TweakId -ne $TweakId }) + @($failed)
     Save-Journal $remaining
-    Write-Log "Tweak revertido: $TweakId" 'OK'
+    if ($failed.Count -eq 0) { Write-Log "Tweak revertido: $TweakId" 'OK' }
+    else { Write-Log "Reversion incompleta: $TweakId ($($failed.Count) pendiente(s))" 'WARN' }
+    return [pscustomobject]@{ TweakId = $TweakId; Ok = ($failed.Count -eq 0); Reverted = $done.Count; Failed = $failed.Count; NotFound = $false }
 }
 
 function Test-TweakApplied {
@@ -375,26 +617,506 @@ function Get-TweakDrift {
 }
 
 # ----------------------------------------------------------------------------
-#  Helper para comandos arbitrarios (bcdedit, powercfg, nvidia) con revert manual
+#  REGISTRO DE ACCIONES NATIVAS (allowlist del journal)
+# ----------------------------------------------------------------------------
+# El journal NUNCA guarda comandos. Guarda { Action; Params } y la reversion
+# solo puede ejecutar comandos construidos aqui, a partir de parametros
+# validados. Un Journal.json manipulado no puede inyectar codigo.
+$script:CmdActions = @{}
+
+function Register-CmdAction {
+    param(
+        [Parameter(Mandatory)][string]$Key,
+        [Parameter(Mandatory)][scriptblock]$Build,   # apply: param($p) -> comando
+        [scriptblock]$BuildRevert,                    # revert (por defecto Build)
+        [scriptblock]$Validate,                       # param($p) -> bool
+        [scriptblock]$PreSnapshot,
+        [scriptblock]$PostSnapshot
+    )
+    $script:CmdActions[$Key] = [pscustomobject]@{
+        Build        = $Build
+        BuildRevert  = if ($BuildRevert) { $BuildRevert } else { $Build }
+        Validate     = $Validate
+        PreSnapshot  = $PreSnapshot
+        PostSnapshot = $PostSnapshot
+    }
+}
+
+function ConvertTo-ParamValue {
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [System.Collections.IDictionary]) {
+        $h = @{}
+        foreach ($k in $Value.Keys) { $h["$k"] = ConvertTo-ParamValue $Value[$k] }
+        return $h
+    }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) {
+        $h = @{}
+        foreach ($p in $Value.PSObject.Properties) { $h[$p.Name] = ConvertTo-ParamValue $p.Value }
+        return $h
+    }
+    if ($Value -is [string]) { return $Value }
+    if ($Value.GetType().IsPrimitive) { return $Value }
+    if ($Value -is [System.Collections.IEnumerable]) {
+        $arr = @(); foreach ($v in $Value) { $arr += ConvertTo-ParamValue $v }
+        return ,$arr
+    }
+    return $Value
+}
+
+function ConvertTo-ParamTable {
+    param($Value)
+    $v = ConvertTo-ParamValue $Value
+    if ($v -is [System.Collections.IDictionary]) { return $v }
+    return @{}
+}
+
+function Test-ParamInt { param($Value, [int]$Min, [int]$Max) $n = 0; if (-not [int]::TryParse("$Value", [ref]$n)) { return $false }; return ($n -ge $Min -and $n -le $Max) }
+function Test-ParamBool { param($Value) if ($Value -is [bool]) { return $Value }; return ("$Value" -in @('True','true','1')) }
+function Test-ParamBoolish { param($Value) if ($Value -is [bool]) { return $true }; return ("$Value" -in @('True','False','true','false','1','0')) }
+function Test-ParamMap { param($Map) return ($Map -is [System.Collections.IDictionary] -and $Map.Count -gt 0 -and $Map.Count -le 32) }
+function Test-AdapterName { param([string]$Name) return ($Name -match '^[A-Za-z0-9 _\-\.\(\)\[\]#]{1,128}$') }
+function Test-IPv4Address { param([string]$Text) $ip = $null; return ([System.Net.IPAddress]::TryParse($Text, [ref]$ip) -and $ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) }
+
+# --- Capturas de estado original (siempre ANTES de aplicar) ------------------
+function Get-ActivePowerSchemeGuid {
+    $out = (& powercfg /getactivescheme 2>$null | Out-String)
+    if ($out -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { return $matches[1].ToLower() }
+    return $null
+}
+
+# Lee AC/DC del plan activo. Powercfg usa etiquetas localizadas, pero los
+# valores "actuales" van en hex (0x...) y son los ultimos dos de la salida:
+# primero AC, luego DC. Si la clave no esta en el plan, respaldo por registro.
+function Get-PowerSettingIndex {
+    param([string]$SubGroup, [string]$Setting)
+    $raw = (& powercfg /q SCHEME_CURRENT $SubGroup $Setting 2>$null | Out-String)
+    $hex = [regex]::Matches($raw, '0x([0-9a-fA-F]+)')
+    if ($hex.Count -ge 2) {
+        return @{
+            Ac = [Convert]::ToInt32($hex[$hex.Count-2].Groups[1].Value, 16)
+            Dc = [Convert]::ToInt32($hex[$hex.Count-1].Groups[1].Value, 16)
+        }
+    }
+    $alias = @{
+        'SUB_PROCESSOR' = '54533251-82be-4824-96c1-47b60b740d00'
+        'PERFBOOSTMODE' = 'be337238-0d82-4146-a960-4f3749d470c7'
+    }
+    if ($alias.ContainsKey($SubGroup)) { $SubGroup = $alias[$SubGroup] }
+    if ($alias.ContainsKey($Setting)) { $Setting = $alias[$Setting] }
+    $guid = Get-ActivePowerSchemeGuid
+    if ($guid) {
+        $base = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$guid\$SubGroup\$Setting"
+        $ac = Get-RegValue $base 'ACSettingIndex'
+        $dc = Get-RegValue $base 'DCSettingIndex'
+        if ($null -ne $ac -or $null -ne $dc) { return @{ Ac = $ac; Dc = $dc } }
+    }
+    return @{ Ac = $null; Dc = $null }
+}
+
+# Enumeracion .NET (independiente del idioma de certutil).
+function Get-RootCertThumbprints {
+    try {
+        $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+        try {
+            return @($store.Certificates | ForEach-Object { "$($_.Thumbprint)".ToUpper() })
+        } finally { $store.Close() }
+    } catch {
+        Write-Log "No se pudieron enumerar los certificados raiz: $($_.Exception.Message)" 'WARN'
+        return @()
+    }
+}
+
+function Get-ScheduledTaskState {
+    param([string]$FullPath)
+    $leaf = Split-Path $FullPath -Leaf
+    $dir = Split-Path $FullPath -Parent
+    if ([string]::IsNullOrEmpty($dir)) { $dir = '\' }
+    if (-not $dir.EndsWith('\')) { $dir += '\' }
+    try {
+        $t = Get-ScheduledTask -TaskName $leaf -TaskPath $dir -ErrorAction Stop
+        return "$($t.State)"
+    } catch { return 'Unknown' }
+}
+
+function Get-BcdValue {
+    param([string]$Name)
+    $out = & bcdedit /enum '{current}' 2>$null
+    foreach ($line in @($out)) {
+        if ("$line" -match "^\s*$([regex]::Escape($Name))\s+(\S+)\s*$") { return "$($matches[1])".ToLower() }
+    }
+    return $null
+}
+
+function Get-TcpAutotuningLevel {
+    $out = & netsh int tcp show global 2>$null
+    foreach ($line in @($out)) {
+        if ("$line" -match ':\s*(disabled|highlyrestricted|restricted|normal|experimental)\s*$') { return $matches[1].ToLower() }
+    }
+    return $null
+}
+
+# --- Acciones permitidas ------------------------------------------------------
+$script:SafeScheduledTasks = @(
+    '\NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}'
+    '\NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}'
+    '\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser'
+    '\Microsoft\Windows\Application Experience\ProgramDataUpdater'
+    '\Microsoft\Windows\Customer Experience Improvement Program\Consolidator'
+    '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip'
+    '\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector'
+)
+function Test-SafeScheduledTask { param([string]$Path) return ($script:SafeScheduledTasks -contains $Path) }
+
+$script:SafeBcdValues = @{
+    'disabledynamictick'   = @('yes','no','')
+    'useplatformclock'     = @('yes','no','true','false','force','')
+    'hypervisorlaunchtype' = @('auto','off','')
+}
+
+Register-CmdAction -Key 'power.setactive' `
+    -Validate { param($p) return ("$($p.Scheme)" -match '^(SCHEME_(MIN|MAX|CURRENT)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$') } `
+    -Build { param($p) "powercfg /setactive $($p.Scheme); if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
+
+Register-CmdAction -Key 'power.ultimate' `
+    -Validate { param($p) return ("$($p.Previous)" -match '^(SCHEME_(MIN|MAX|CURRENT)|[0-9a-fA-F-]{36})$') } `
+    -Build { param($p)
+        $guid = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
+        $have = ((powercfg /list | Out-String) -match [regex]::Escape($guid))
+        if ($have) { "powercfg /setactive $guid; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
+        else { "powercfg -duplicatescheme $guid | Out-Null; powercfg /setactive $guid; if (`$LASTEXITCODE -ne 0) { throw 'powercfg ultimate fallo' }" }
+    } `
+    -BuildRevert { param($p) "powercfg /setactive $($p.Previous); if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
+
+Register-CmdAction -Key 'power.usb-suspend' `
+    -Validate { param($p) return ((Test-ParamInt $p.Ac 0 10) -and (Test-ParamInt $p.Dc 0 10)) } `
+    -Build { param($p)
+        $sub = '2a737441-1930-4402-8d77-b2bebba308a3'; $set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+        "powercfg /setacvalueindex SCHEME_CURRENT $sub $set 0; if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setdcvalueindex SCHEME_CURRENT $sub $set 0; if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }"
+    } `
+    -BuildRevert { param($p)
+        $sub = '2a737441-1930-4402-8d77-b2bebba308a3'; $set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+        "powercfg /setacvalueindex SCHEME_CURRENT $sub $set $($p.Ac); if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setdcvalueindex SCHEME_CURRENT $sub $set $($p.Dc); if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }"
+    }
+
+Register-CmdAction -Key 'power.hibernate' `
+    -Validate { param($p) return ((Test-ParamInt $p.Enabled 0 1) -and (Test-ParamInt $p.FastStartup -1 1)) } `
+    -Build { param($p) "powercfg /h off; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /h fallo' }" } `
+    -BuildRevert { param($p)
+        $cmd = if (Test-ParamInt $p.Enabled 1 1) { "powercfg /h on; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /h fallo' }" } else { "powercfg /h off; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /h fallo' }" }
+        if (Test-ParamInt $p.FastStartup 0 1) {
+            $cmd += "; Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -Value $($p.FastStartup) -Type DWord -ErrorAction Stop"
+        }
+        return $cmd
+    }
+
+Register-CmdAction -Key 'power.boostmode' `
+    -Validate { param($p) return ((Test-ParamInt $p.Ac 0 10) -and (Test-ParamInt $p.Dc 0 10)) } `
+    -Build { param($p) "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2; if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" } `
+    -BuildRevert { param($p) "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE $($p.Ac); if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE $($p.Dc); if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
+
+Register-CmdAction -Key 'schtasks.state' `
+    -Validate { param($p)
+        if ($null -eq $p.Tasks -or $p.Tasks -is [System.Collections.IDictionary]) { return $false }
+        $tasks = @($p.Tasks)
+        if ($tasks.Count -lt 1 -or $tasks.Count -gt 50) { return $false }
+        foreach ($t in $tasks) {
+            $h = ConvertTo-ParamTable $t
+            if ($h.Count -eq 0 -or -not $h.ContainsKey('Path') -or -not $h.ContainsKey('Enable')) { return $false }
+            if (-not (Test-SafeScheduledTask "$($h.Path)")) { return $false }
+            if (-not (Test-ParamBoolish $h.Enable)) { return $false }
+        }
+        return $true
+    } `
+    -Build { param($p)
+        $cmds = foreach ($t in @($p.Tasks)) {
+            $h = ConvertTo-ParamTable $t
+            $verb = if (Test-ParamBool $h.Enable) { '/Enable' } else { '/Disable' }
+            "schtasks /Change /TN `"$($h.Path)`" $verb | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'schtasks fallo: $($h.Path)' }"
+        }
+        return ($cmds -join '; ')
+    }
+
+Register-CmdAction -Key 'net.rss' `
+    -Validate { param($p)
+        if (-not (Test-ParamMap $p.Map)) { return $false }
+        foreach ($k in $p.Map.Keys) {
+            if (-not (Test-AdapterName "$k")) { return $false }
+            if ("$($p.Map[$k])" -notin @('NUMA','NUMAStatic','Closest','ClosestStatic','NoPreference','Conservative','Aggressive')) { return $false }
+        }
+        return $true
+    } `
+    -Build { param($p) "Set-NetAdapterRss -Name '*' -Profile NUMAStatic -ErrorAction Stop" } `
+    -BuildRevert { param($p)
+        $cmds = foreach ($k in $p.Map.Keys) { "Set-NetAdapterRss -Name '$k' -Profile $($p.Map[$k]) -ErrorAction Stop" }
+        return ($cmds -join '; ')
+    }
+
+Register-CmdAction -Key 'net.nic-powersave' `
+    -Validate { param($p)
+        if (-not (Test-ParamMap $p.Map)) { return $false }
+        foreach ($k in $p.Map.Keys) {
+            if (-not (Test-AdapterName "$k")) { return $false }
+            if ("$($p.Map[$k])" -notin @('Enabled','Disabled')) { return $false }
+        }
+        return $true
+    } `
+    -Build { param($p) "Get-NetAdapter -Physical -ErrorAction Stop | Disable-NetAdapterPowerManagement -ErrorAction Stop" } `
+    -BuildRevert { param($p)
+        $cmds = foreach ($k in $p.Map.Keys) {
+            if ("$($p.Map[$k])" -eq 'Enabled') { "Enable-NetAdapterPowerManagement -Name '$k' -ErrorAction Stop" }
+            else { "Disable-NetAdapterPowerManagement -Name '$k' -ErrorAction Stop" }
+        }
+        return ($cmds -join '; ')
+    }
+
+Register-CmdAction -Key 'net.mtu' `
+    -Validate { param($p)
+        if (-not (Test-ParamMap $p.Map)) { return $false }
+        foreach ($k in $p.Map.Keys) {
+            if (-not (Test-AdapterName "$k")) { return $false }
+            if (-not (Test-ParamInt $p.Map[$k] 576 9000)) { return $false }
+        }
+        return $true
+    } `
+    -Build { param($p)
+        $cmds = foreach ($a in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
+            "netsh interface ipv4 set subinterface `"$($a.Name)`" mtu=1420 store=persistent | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'netsh mtu fallo' }"
+        }
+        return ($cmds -join '; ')
+    } `
+    -BuildRevert { param($p)
+        $cmds = foreach ($k in $p.Map.Keys) {
+            "netsh interface ipv4 set subinterface `"$k`" mtu=$($p.Map[$k]) store=persistent | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'netsh mtu fallo' }"
+        }
+        return ($cmds -join '; ')
+    }
+
+# Helpers compartidos por las acciones DNS.
+function Test-DnsMapParams {
+    param($Map)
+    if (-not (Test-ParamMap $Map)) { return $false }
+    foreach ($k in $Map.Keys) {
+        if (-not (Test-AdapterName "$k")) { return $false }
+        $e = ConvertTo-ParamTable $Map[$k]
+        if ($e.Count -eq 0 -or -not $e.ContainsKey('Mode')) { return $false }
+        $mode = "$($e.Mode)"
+        if ($mode -notin @('dhcp','static')) { return $false }
+        $servers = @($e.Servers | Where-Object { $_ })
+        if ($mode -eq 'static') {
+            if ($servers.Count -lt 1 -or $servers.Count -gt 4) { return $false }
+            foreach ($s in $servers) { if (-not (Test-IPv4Address "$s")) { return $false } }
+        } elseif ($servers.Count -gt 4) { return $false }
+    }
+    return $true
+}
+
+function Build-DnsServersCommand {
+    param([string]$Adapter, [string[]]$Servers)
+    $parts = @(); $idx = 1
+    foreach ($s in $Servers) {
+        if ($idx -eq 1) { $parts += "netsh interface ipv4 set dnsservers name=`"$Adapter`" source=static address=`"$s`" register=primary validate=no | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'netsh dns fallo' }" }
+        else { $parts += "netsh interface ipv4 add dnsservers name=`"$Adapter`" address=`"$s`" index=$idx validate=no | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'netsh dns fallo' }" }
+        $idx++
+    }
+    return ($parts -join '; ')
+}
+
+function Build-DnsMapRevert {
+    param($Map)
+    $cmds = foreach ($k in $Map.Keys) {
+        $e = ConvertTo-ParamTable $Map[$k]
+        if ("$($e.Mode)" -eq 'dhcp') {
+            "netsh interface ipv4 set dnsservers name=`"$k`" source=dhcp | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'netsh dns fallo' }"
+        } else {
+            $servers = @($e.Servers | Where-Object { $_ })
+            Build-DnsServersCommand $k $servers
+        }
+    }
+    return ($cmds -join '; ')
+}
+
+Register-CmdAction -Key 'dns.set' `
+    -Validate { param($p) return (Test-DnsMapParams $p.Map) } `
+    -Build { param($p)
+        $cmds = foreach ($a in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
+            Build-DnsServersCommand $a.Name @('1.1.1.1','8.8.8.8')
+        }
+        return ($cmds -join '; ')
+    } `
+    -BuildRevert { param($p) return (Build-DnsMapRevert $p.Map) }
+
+Register-CmdAction -Key 'dns.set-servers' `
+    -Validate { param($p) return (Test-DnsMapParams $p.Map) } `
+    -Build { param($p)
+        $servers = @($p.Servers | Where-Object { $_ })
+        if ($servers.Count -lt 1 -or $servers.Count -gt 4) { throw 'servidores DNS invalidos' }
+        foreach ($s in $servers) { if (-not (Test-IPv4Address "$s")) { throw 'servidor DNS invalido' } }
+        $cmds = foreach ($a in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
+            Build-DnsServersCommand $a.Name $servers
+        }
+        return ($cmds -join '; ')
+    } `
+    -BuildRevert { param($p) return (Build-DnsMapRevert $p.Map) }
+
+Register-CmdAction -Key 'time.ntp' `
+    -Validate { param($p)
+        if ("$($p.StartType)" -notin @('Automatic','Manual','Disabled')) { return $false }
+        if ("$($p.Type)" -notin @('NT5DS','NTP','AllSync','')) { return $false }
+        if ("$($p.NtpServer)" -notmatch '^[A-Za-z0-9\.\-:, ]{0,256}$') { return $false }
+        return $true
+    } `
+    -Build { param($p) "Set-Service -Name w32time -StartupType Automatic -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; w32tm /config /manualpeerlist:`"time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1`" /syncfromflags:manual /reliable:YES /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; w32tm /resync /force | Out-Null" } `
+    -BuildRevert { param($p)
+        $type = "$($p.Type)"; $ns = "$($p.NtpServer)"
+        $flag = switch ($type) { 'NT5DS' { 'domhier' } 'NTP' { 'manual' } 'AllSync' { 'all' } default { 'domhier' } }
+        $cmd = "Set-Service -Name w32time -StartupType $($p.StartType) -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; "
+        if ($ns) { $cmd += "w32tm /config /manualpeerlist:`"$ns`" /syncfromflags:$flag /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; " }
+        else { $cmd += "w32tm /config /syncfromflags:$flag /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; " }
+        $cmd += "Restart-Service w32time -Force -ErrorAction Stop"
+        return $cmd
+    }
+
+Register-CmdAction -Key 'cert.rootsync' `
+    -Validate { param($p)
+        $thumbs = @($p.Thumbs)
+        if ($thumbs.Count -gt 2000) { return $false }
+        foreach ($t in $thumbs) { if ("$t" -notmatch '^[0-9A-Fa-f]{40}$') { return $false } }
+        return $true
+    } `
+    -PreSnapshot { param($ap) return @{ Before = @(Get-RootCertThumbprints) } } `
+    -PostSnapshot { param($snap, $ap)
+        $after = @(Get-RootCertThumbprints)
+        $added = @($after | Where-Object { $snap.Before -notcontains $_ })
+        return @{ Thumbs = $added }
+    } `
+    -Build { param($p) '$s=Join-Path $env:TEMP ("iso_roots_{0}.sst" -f ([guid]::NewGuid().ToString("N"))); certutil -generateSSTFromWU "$s" | Out-Null; if (-not (Test-Path $s)) { throw "No se pudo descargar el almacen raiz (sin Internet?)" }; certutil -addstore -f Root "$s" | Out-Null; $code=$LASTEXITCODE; Remove-Item $s -Force -ErrorAction SilentlyContinue; if ($code -ne 0) { throw "certutil addstore fallo ($code)" }' } `
+    -BuildRevert { param($p)
+        $cmds = foreach ($t in @($p.Thumbs)) { "certutil -delstore Root $t | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'certutil delstore fallo' }" }
+        return ($cmds -join '; ')
+    }
+
+Register-CmdAction -Key 'bcd.setvalue' `
+    -Validate { param($p)
+        $name = "$($p.Name)".ToLower()
+        if (-not $script:SafeBcdValues.ContainsKey($name)) { return $false }
+        if (-not ($script:SafeBcdValues[$name] -contains "$($p.Value)".ToLower())) { return $false }
+        return $true
+    } `
+    -Build { param($p)
+        $name = "$($p.Name)".ToLower(); $val = "$($p.Value)".ToLower()
+        if ($val -eq '') { "bcdedit /deletevalue $name; if (`$LASTEXITCODE -ne 0) { throw 'bcdedit deletevalue fallo' }" }
+        else { "bcdedit /set $name $val; if (`$LASTEXITCODE -ne 0) { throw 'bcdedit set fallo' }" }
+    }
+
+Register-CmdAction -Key 'tcp.autotuning' `
+    -Validate { param($p) return ("$($p.Level)" -in @('disabled','highlyrestricted','restricted','normal','experimental')) } `
+    -Build { param($p) "netsh int tcp set global autotuninglevel=disabled; if (`$LASTEXITCODE -ne 0) { throw 'netsh autotuning fallo' }" } `
+    -BuildRevert { param($p) "netsh int tcp set global autotuninglevel=$($p.Level); if (`$LASTEXITCODE -ne 0) { throw 'netsh autotuning fallo' }" }
+
+Register-CmdAction -Key 'mmagent.memcompression' `
+    -Validate { param($p) return (Test-ParamBoolish $p.Enabled) } `
+    -Build { param($p) "Disable-MMAgent -MemoryCompression -ErrorAction Stop" } `
+    -BuildRevert { param($p)
+        if (Test-ParamBool $p.Enabled) { "Enable-MMAgent -MemoryCompression -ErrorAction Stop" }
+        else { "Disable-MMAgent -MemoryCompression -ErrorAction Stop" }
+    }
+
+Register-CmdAction -Key 'fsutil.lastaccess' `
+    -Validate { param($p) return ((Test-ParamInt $p.Value 0 3) -and (Test-ParamBoolish $p.HadValue)) } `
+    -Build { param($p) "fsutil behavior set disablelastaccess 1 | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'fsutil fallo' }" } `
+    -BuildRevert { param($p)
+        if (Test-ParamBool $p.HadValue) { "fsutil behavior set disablelastaccess $($p.Value) | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'fsutil fallo' }" }
+        else { "Remove-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'DisableLastAccess' -ErrorAction SilentlyContinue" }
+    }
+
+# ----------------------------------------------------------------------------
+#  Ejecucion de comandos con verificacion real de errores
+# ----------------------------------------------------------------------------
+# Solo se invoca con comandos construidos internamente (catalogo o registro de
+# acciones), nunca con texto proveniente del journal importado.
+function Invoke-TweakCommand {
+    param([string]$Command)
+    if ([string]::IsNullOrWhiteSpace($Command)) { return @{ Ok = $false; Message = 'comando vacio' } }
+    $sb = [scriptblock]::Create($Command)
+    $oldPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Stop'
+    $global:LASTEXITCODE = 0
+    try {
+        & $sb | Out-Null
+        $code = $global:LASTEXITCODE
+        if ($null -ne $code -and $code -ne 0) { return @{ Ok = $false; Message = "codigo de salida $code" } }
+        return @{ Ok = $true; Message = '' }
+    } catch {
+        return @{ Ok = $false; Message = $_.Exception.Message }
+    } finally {
+        $ErrorActionPreference = $oldPref
+    }
+}
+
+# ----------------------------------------------------------------------------
+#  Aplicar acciones allowlist con journaling y verificacion
 # ----------------------------------------------------------------------------
 function Invoke-TweakCmd {
     param(
-        [string]$TweakId,
-        [string]$ApplyCmd,
-        [string]$RevertCmd
+        [Parameter(Mandatory)][string]$TweakId,
+        [Parameter(Mandatory)][string]$Action,
+        [hashtable]$ApplyParams = @{},
+        $RevertParams = $null,
+        [switch]$NoRevert
     )
-    # Ejecutar PRIMERO: si el comando falla no se journaliza, para que el
-    # toggle no aparezca como "aplicado" en el proximo arranque.
-    try {
-        Invoke-Expression $ApplyCmd
-        Write-Log "cmd [$TweakId]: $ApplyCmd" 'INFO'
-    } catch {
-        Write-Log "Error cmd [$TweakId]: $($_.Exception.Message)" 'ERROR'
+    $def = $script:CmdActions[$Action]
+    if (-not $def) { throw "Accion no permitida: $Action" }
+    $ap = ConvertTo-ParamTable $ApplyParams
+    $rp = if ($null -ne $RevertParams) { ConvertTo-ParamTable $RevertParams } else { $null }
+
+    # Validar la reversion ANTES de tocar el sistema: si no, el cambio podria
+    # quedar aplicado sin forma de deshacerse.
+    if ($null -ne $rp -and $def.Validate -and -not (& $def.Validate $rp)) {
+        throw "Parametros de reversion invalidos para $Action"
+    }
+    if (-not $NoRevert -and $null -eq $rp -and -not $def.PostSnapshot) {
+        throw "Faltan parametros de reversion para $Action"
+    }
+
+    $snap = $null
+    if ($def.PreSnapshot) { $snap = & $def.PreSnapshot $ap }
+    $cmd = & $def.Build $ap
+    if ($cmd -is [array]) { $cmd = $cmd -join '; ' }
+    if ([string]::IsNullOrWhiteSpace($cmd)) { throw "Accion sin comando: $Action" }
+
+    $r = Invoke-TweakCommand $cmd
+    if (-not $r.Ok) {
+        Write-Log "cmd [$TweakId] fallo: $($r.Message)" 'ERROR'
+        throw "No se pudo aplicar $TweakId : $($r.Message)"
+    }
+
+    if ($def.PostSnapshot) {
+        $rp = ConvertTo-ParamTable (& $def.PostSnapshot $snap $ap)
+        if ($def.Validate -and -not (& $def.Validate $rp)) {
+            Write-Log "cmd [$TweakId] aplicado pero el estado de reversion no valida" 'WARN'
+            $rp = $null
+        }
+    }
+
+    if ($NoRevert) {
+        Add-JournalEntry @{ TweakId = $TweakId; Kind = 'cmd'; Action = $Action; Params = @{}; Reversible = $false } | Out-Null
+        Write-Log "cmd [$TweakId] aplicado via $Action (sin reversion automatica)" 'WARN'
         return
     }
-    if (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'cmd' -and $_.RevertCmd -eq $RevertCmd })) {
-        Add-JournalEntry @{ TweakId = $TweakId; Kind = 'cmd'; RevertCmd = $RevertCmd }
+    if ($null -eq $rp) {
+        Write-Log "cmd [$TweakId] aplicado via $Action, sin estado de reversion (no journalizado)." 'WARN'
+        return
     }
+    if ($rp.ContainsKey('Thumbs') -and @($rp['Thumbs']).Count -eq 0) {
+        Write-Log "cmd [$TweakId] aplicado via $Action sin cambios netos que revertir." 'INFO'
+        return
+    }
+    if (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'cmd' -and $_.Action -eq $Action })) {
+        Add-JournalEntry @{ TweakId = $TweakId; Kind = 'cmd'; Action = $Action; Params = $rp; Reversible = $true } | Out-Null
+    }
+    Write-Log "cmd [$TweakId] aplicado via $Action" 'INFO'
 }
 
 # ----------------------------------------------------------------------------

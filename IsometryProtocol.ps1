@@ -467,14 +467,25 @@ function Use-CheckStyle($cb){
     try { $cb.Style = $win.FindResource([Windows.Controls.CheckBox]) } catch {}
 }
 
-$script:SelfPath = $PSCommandPath
+$script:SelfPath = if($PSCommandPath){ $PSCommandPath } else { $MyInvocation.MyCommand.Path }
 $langT=$win.FindName('LangToggle')
 $langT.Add_MouseLeftButtonDown({
     $newLang = if($script:Lang -eq 'ES') { 'EN' } else { 'ES' }
     Set-Language $newLang
-    # Ya estamos elevados: relanzar powershell directo hereda la elevacion
-    # (el .cmd dispararia un segundo prompt UAC innecesario).
-    Start-Process powershell -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$($script:SelfPath)`""
+    # Ya estamos elevados: relanzar hereda la elevacion (el .cmd dispararia un
+    # segundo UAC). En modo EXE hay que relanzar el propio ejecutable: no hay
+    # script en disco que powershell -File pueda abrir.
+    $relaunched=$false
+    try {
+        if ($script:IsConsolidated) {
+            $exe=[System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+            if ($exe -and (Test-Path $exe)) { Start-Process -FilePath $exe; $relaunched=$true }
+        } elseif ($script:SelfPath -and (Test-Path $script:SelfPath)) {
+            Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($script:SelfPath)`""
+            $relaunched=$true
+        }
+    } catch {}
+    if (-not $relaunched) { Write-Console (Get-Locale 'UI_LANG_RESTART_FAIL') }
     $win.Close()
     [Environment]::Exit(0)
 })
@@ -1147,7 +1158,8 @@ function Show-TweakDetail($t){
                     [void]$sp.Children.Add($p2)
                 }
                 'cmd' {
-                    $p2=New-Object Windows.Controls.TextBlock; $p2.Text="$(Get-Locale 'UI_BA_CMD') $($e.RevertCmd)"
+                    $p2=New-Object Windows.Controls.TextBlock
+                    $p2.Text= if($e.Reversible -eq $false){ "$(Get-Locale 'UI_BA_CMD') $($e.Action) ($(Get-Locale 'UI_BA_NOREVERT'))" } else { "$(Get-Locale 'UI_BA_CMD') $($e.Action)" }
                     $p2.Foreground=B $Palette.TextDim; $p2.FontSize=10; $p2.TextWrapping='Wrap'; $p2.Margin='0,4,0,0'
                     [void]$sp.Children.Add($p2)
                 }
@@ -1494,21 +1506,21 @@ $bDnsTest.Add_MouseLeftButtonUp({
 })
 $bDnsApply.Add_MouseLeftButtonUp({
     if(-not $script:DnsFastest){ Write-Console (Get-Locale 'UI_DNS_NORES'); return }
-    $sw=[Diagnostics.Stopwatch]::StartNew()
     $f=$script:DnsFastest
-    $adapters = Get-NetAdapter | Where-Object Status -eq 'Up'
+    if(-not $f.IP){ Write-Console (Get-Locale 'UI_DNS_CURRENT_NOOP'); return }
+    $sw=[Diagnostics.Stopwatch]::StartNew()
     try {
-        foreach($a in $adapters) {
-            Invoke-TweakCmd -TweakId 'util-dns-benchmark' -ApplyCmd "netsh interface ipv4 set dnsservers name=`"$($a.Name)`" source=static address=`"$($f.IP)`" register=primary" -RevertCmd "netsh interface ipv4 set dnsservers name=`"$($a.Name)`" source=dhcp"
-        }
+        $map=Get-DnsRevertMap
+        if($map.Count -eq 0){ throw 'No hay adaptadores activos' }
+        Invoke-TweakCmd -TweakId 'util-dns-benchmark' -Action 'dns.set-servers' -ApplyParams @{ Servers=@($f.IP) } -RevertParams @{ Map=$map }
         $sw.Stop()
-        Add-HistoryEntry 'dns-apply' 'OK' "$($f.Name) $($f.IP) | adapters $(@($adapters).Count)" ([int]$sw.ElapsedMilliseconds)
+        Add-HistoryEntry 'dns-apply' 'OK' "$($f.Name) $($f.IP) | adapters $(@($map.Keys).Count)" ([int]$sw.ElapsedMilliseconds)
+        Write-Console ((Get-Locale 'UI_DNS_APPLIED') -f $f.Name,$f.IP)
     } catch {
         $sw.Stop()
         Add-HistoryEntry 'dns-apply' 'ERROR' $_.Exception.Message ([int]$sw.ElapsedMilliseconds)
-        throw
+        Write-Console "DNS: $($_.Exception.Message)"
     }
-    Write-Console ((Get-Locale 'UI_DNS_APPLIED') -f $f.Name,$f.IP)
     Update-Status -RefreshJournal
 })
 
@@ -1752,23 +1764,40 @@ function Import-FullConfig {
     if(-not $dlg.ShowDialog()){ return }
     $sw=[Diagnostics.Stopwatch]::StartNew()
     $tmp=Join-Path $env:TEMP ("iso_import_{0}" -f (Get-Date -Format 'HHmmss'))
-    Expand-Archive -Path $dlg.FileName -DestinationPath $tmp -Force
-    $jp=Join-Path $tmp 'Journal.json'
-    if(Test-Path $jp){
-        $r=[Windows.MessageBox]::Show((Get-Locale 'UI_IMPORT_CONFIRM'),(Get-Locale 'UI_MENU_IMPORT'),'YesNo','Warning')
-        if($r -eq 'Yes'){ Copy-Item $jp $script:Journal -Force }
+    try {
+        Expand-Archive -Path $dlg.FileName -DestinationPath $tmp -Force
+        $jinfo=''
+        $jp=Join-Path $tmp 'Journal.json'
+        if(Test-Path $jp){
+            $r=[Windows.MessageBox]::Show((Get-Locale 'UI_IMPORT_CONFIRM'),(Get-Locale 'UI_MENU_IMPORT'),'YesNo','Warning')
+            if($r -eq 'Yes'){
+                # Import-Journal valida el esquema de cada entrada: las no
+                # confiables se rechazan y NUNCA se ejecutan.
+                $imp=Import-Journal -Path $jp
+                $jinfo=((Get-Locale 'UI_IMPORT_JOURNAL_RESULT') -f $imp.Imported,$imp.Rejected,$imp.Duplicates)
+                Write-Console $jinfo
+                Add-HistoryEntry 'config-import-journal' $(if($imp.Rejected -gt 0){'WARN'}else{'OK'}) $jinfo
+            }
+        }
+        $sp=Join-Path $tmp 'seleccion.json'; $n=0
+        if(Test-Path $sp){
+            $ids=Get-Content $sp -Raw | ConvertFrom-Json
+            $checkboxes.Values | ForEach-Object { $_.IsChecked=$false }
+            foreach($id in $ids){ if($checkboxes.ContainsKey($id)){ $checkboxes[$id].IsChecked=$true; $n++ } }
+        }
+        $sw.Stop()
+        Write-Console ((Get-Locale 'UI_IMPORT_OK') -f $n)
+        $detail="$($dlg.FileName) | $n tweaks"
+        if($jinfo){ $detail+=" | $jinfo" }
+        Add-HistoryEntry 'config-import' 'OK' $detail ([int]$sw.ElapsedMilliseconds)
+    } catch {
+        Write-Console ((Get-Locale 'UI_IMPORT_ERROR') -f $_.Exception.Message)
+        Write-Log "Error importando config: $($_.Exception.Message)" 'ERROR'
+        Add-HistoryEntry 'config-import' 'ERROR' $_.Exception.Message
+    } finally {
+        Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Update-Status -RefreshJournal
     }
-    $sp=Join-Path $tmp 'seleccion.json'; $n=0
-    if(Test-Path $sp){
-        $ids=Get-Content $sp -Raw | ConvertFrom-Json
-        $checkboxes.Values | ForEach-Object { $_.IsChecked=$false }
-        foreach($id in $ids){ if($checkboxes.ContainsKey($id)){ $checkboxes[$id].IsChecked=$true; $n++ } }
-    }
-    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    $sw.Stop()
-    Write-Console ((Get-Locale 'UI_IMPORT_OK') -f $n)
-    Add-HistoryEntry 'config-import' 'OK' "$($dlg.FileName) | $n tweaks" ([int]$sw.ElapsedMilliseconds)
-    Update-Status -RefreshJournal
 }
 [void]$menuSP.Children.Add((New-MenuSection 'CONFIGURACION'))
 [void]$menuSP.Children.Add((New-MenuItem (Get-Locale 'UI_MENU_EXPORT') { Export-FullConfig }))
@@ -1793,10 +1822,19 @@ $script:TrayMenuText=$miTray.Child
     if(-not (Show-ThemedConfirm (Get-Locale 'UI_MSG_TITLE_REV') (Get-Locale 'UI_MSG_REV_ALL') (Get-Locale 'UI_MSG_REVERT_SEL_CONFIRM') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') $true)){ return }
     $sw=[Diagnostics.Stopwatch]::StartNew()
     $ids=@(Get-Journal | Select-Object -ExpandProperty TweakId -Unique)
-    foreach($id in $ids){ Restore-Tweak -TweakId $id }
+    $okCount=0; $failCount=0
+    foreach($id in $ids){
+        $res=Restore-Tweak -TweakId $id
+        if($res.Failed -gt 0){ $failCount++; Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id  [$(Get-Locale 'UI_LOG_FAILED')]" }
+        else{ $okCount++ }
+    }
     $sw.Stop()
     Write-Console (Get-Locale 'UI_LOG_REVALL_DONE'); Update-Status -RefreshJournal
-    Add-HistoryEntry 'revert-all' 'OK' "$($ids.Count) tweaks" ([int]$sw.ElapsedMilliseconds)
+    $result=if($failCount -eq 0){'OK'}else{'WARN'}
+    Add-HistoryEntry 'revert-all' $result "ok $okCount | fail $failCount | total $($ids.Count)" ([int]$sw.ElapsedMilliseconds)
+    if($failCount -gt 0){
+        Show-ThemedMessage (Get-Locale 'UI_MSG_TITLE_REV') ((Get-Locale 'UI_REVERT_PARTIAL') -f $okCount,$failCount) "$([char]0xE7BA)" $true
+    }
 } $RiskColor.Danger))
 $bMore.Add_MouseLeftButtonUp({ $menuPopup.IsOpen=$true })
 
@@ -1846,13 +1884,18 @@ function Show-ApplySummary([array]$Ids){
     $msg=($lines -join [Environment]::NewLine)
     return (Show-ThemedConfirm (Get-Locale 'UI_APPLY_SUMMARY_TITLE') $msg (Get-Locale 'UI_BTN_APPLY') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') ($risky.Count -gt 0))
 }
-function Show-ApplyResultSummary([array]$Ids,[int]$OkCount,[int]$FailCount,[int]$DurationMs){
+function Show-ApplyResultSummary([array]$Ids,[int]$OkCount,[int]$FailCount,[int]$DurationMs,[array]$FailIds=@()){
     $selected=@($tweaks | Where-Object { $_.Id -in $Ids })
     $reboot=@($selected | Where-Object { Test-TweakNeedsRestart $_ })
     $lines=New-Object System.Collections.Generic.List[string]
     [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_OK') -f $OkCount))
     [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_FAIL') -f $FailCount))
     [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_TIME') -f $DurationMs))
+    if($FailCount -gt 0 -and $FailIds.Count -gt 0){
+        [void]$lines.Add('')
+        [void]$lines.Add((Get-Locale 'UI_APPLY_RESULT_FAILED_LIST'))
+        foreach($t in ($selected | Where-Object { $_.Id -in $FailIds } | Select-Object -First 8)){ [void]$lines.Add(" - $(Get-TweakLabel $t)") }
+    }
     if($reboot.Count -gt 0){
         [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_REBOOT') -f $reboot.Count))
         foreach($t in ($reboot | Select-Object -First 6)){ [void]$lines.Add(" - $(Get-TweakLabel $t)") }
@@ -1914,15 +1957,15 @@ $bApply.Add_MouseLeftButtonUp({
     Set-ConsoleOpen $true
     $Prog.Visibility='Visible'; $Prog.Maximum=$ids.Count; $Prog.Value=0
     Write-Console ((Get-Locale 'UI_LOG_APPLYING') -f $ids.Count)
-    $okCount=0; $failCount=0
+    $okCount=0; $failCount=0; $failIds=@()
     foreach($id in $ids){ $t=$tweaks | Where-Object Id -eq $id
-        try{ & $t.Apply $t.Id; $okCount++; Write-Console "  [OK]  $($t.Name)" }catch{ $failCount++; Write-Console "  [ERR] $($t.Name): $($_.Exception.Message)" }
+        try{ & $t.Apply $t.Id; $okCount++; Write-Console "  [OK]  $($t.Name)" }catch{ $failCount++; $failIds+=$id; Write-Console "  [ERR] $($t.Name): $($_.Exception.Message)" }
         $Prog.Value+=1; Flush-UI }
     $sw.Stop()
     Write-Console (Get-Locale 'UI_LOG_DONE'); Update-Status -RefreshJournal
     $result=if($failCount -eq 0){'OK'}else{'WARN'}
     Add-HistoryEntry 'apply-tweaks' $result "ok $okCount | fail $failCount | selected $($ids.Count)" ([int]$sw.ElapsedMilliseconds)
-    Show-ApplyResultSummary $ids $okCount $failCount ([int]$sw.ElapsedMilliseconds)
+    Show-ApplyResultSummary $ids $okCount $failCount ([int]$sw.ElapsedMilliseconds) $failIds
     Start-Sleep -Milliseconds 400; $Prog.Visibility='Collapsed'
 })
 $bRevert.Add_MouseLeftButtonUp({
@@ -1932,10 +1975,20 @@ $bRevert.Add_MouseLeftButtonUp({
     if(-not (Confirm-RevertSelection $ids.Count $records.Count)){ Write-Console (Get-Locale 'UI_LOG_CANCELLED'); return }
     $sw=[Diagnostics.Stopwatch]::StartNew()
     Set-ConsoleOpen $true
-    foreach($id in $ids){ Restore-Tweak -TweakId $id; Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id" }
+    $okCount=0; $failCount=0
+    foreach($id in $ids){
+        $res=Restore-Tweak -TweakId $id
+        if($res.Failed -gt 0){ $failCount++; Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id  [$(Get-Locale 'UI_LOG_FAILED')]" }
+        elseif($res.NotFound){ Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id  [$(Get-Locale 'UI_MSG_REVERT_SEL_NONE')]" }
+        else{ $okCount++; Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id" }
+    }
     $sw.Stop()
     Write-Console (Get-Locale 'UI_LOG_REVERT_DONE'); Update-Status -RefreshJournal
-    Add-HistoryEntry 'revert-selected' 'OK' "$($ids.Count) tweaks" ([int]$sw.ElapsedMilliseconds)
+    $result=if($failCount -eq 0){'OK'}else{'WARN'}
+    Add-HistoryEntry 'revert-selected' $result "ok $okCount | fail $failCount | selected $($ids.Count)" ([int]$sw.ElapsedMilliseconds)
+    if($failCount -gt 0){
+        Show-ThemedMessage (Get-Locale 'UI_MSG_REVERT_SEL_TITLE') ((Get-Locale 'UI_REVERT_PARTIAL') -f $okCount,$failCount) "$([char]0xE7BA)" $true
+    }
 })
 # Icono de bandeja (solo activo si el usuario lo enciende en el menu "···")
 try {
