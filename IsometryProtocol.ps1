@@ -1447,14 +1447,23 @@ $bRescue.Add_MouseLeftButtonUp({
     Write-Console (Get-Locale 'UI_NET_RESCUE_RUNNING')
     Flush-UI
     $rescueTweaks = @('net-ncsi-repair', 'net-mtu-1420', 'net-ntp-sync', 'net-root-ca-update')
+    $okCount=0; $failCount=0
     foreach($tid in $rescueTweaks){
         $twk = $tweaks | Where-Object Id -eq $tid
-        if($twk){ & $twk.Apply $tid }
+        if($twk){
+            # Cada ajuste del rescue es su propia transaccion: si falla a
+            # mitad, se compensan solo los cambios de esa llamada.
+            $res = Invoke-TweakTransaction -TweakId $tid -Apply $twk.Apply -ApplyArgs @($tid)
+            if($res.Ok){ $okCount++ } else { $failCount++; Write-Console "  [ERR] ${tid}: $($res.Error)" }
+        }
     }
-    netsh winsock reset | Out-Null
+    # Reseteo de red no reversible: queda registrado como tal en el journal.
+    try { Invoke-TweakCmd -TweakId 'util-network-rescue' -Action 'net.winsock-reset' -ApplyParams @{} -NoRevert }
+    catch { $failCount++; Write-Console "  [ERR] winsock reset: $($_.Exception.Message)" }
+    Add-HistoryEntry 'network-rescue' $(if($failCount -eq 0){'OK'}else{'WARN'}) "ok $okCount | fail $failCount"
     Write-Console (Get-Locale 'UI_NET_RESCUE_DONE')
     Update-Status -RefreshJournal
-    Show-ThemedMessage 'ISOMETRY Network Doctor' (Get-Locale 'UI_NET_RESCUE_DONE') "$([char]0xE704)"
+    Show-ThemedMessage 'ISOMETRY Network Doctor' (Get-Locale 'UI_NET_RESCUE_DONE') "$([char]0xE704)" ($failCount -gt 0)
 })
 [Windows.Controls.Grid]::SetColumn($bRescue, 1); [void]$rescueGrid.Children.Add($bRescue)
 $rescueCard.Child = $rescueGrid
@@ -1512,7 +1521,12 @@ $bDnsApply.Add_MouseLeftButtonUp({
     try {
         $map=Get-DnsRevertMap
         if($map.Count -eq 0){ throw 'No hay adaptadores activos' }
-        Invoke-TweakCmd -TweakId 'util-dns-benchmark' -Action 'dns.set-servers' -ApplyParams @{ Servers=@($f.IP); Adapters=@($map.Keys) } -RevertParams @{ Map=$map }
+        $dnsApply={
+            param($servers, $revert)
+            Invoke-TweakCmd -TweakId 'util-dns-benchmark' -Action 'dns.set-servers' -ApplyParams @{ Servers=@($servers); Adapters=@($revert.Map.Keys) } -RevertParams $revert
+        }
+        $tx=Invoke-TweakTransaction -TweakId 'util-dns-benchmark' -Apply $dnsApply -ApplyArgs @(@($f.IP), $map)
+        if(-not $tx.Ok){ throw $tx.Error }
         $sw.Stop()
         Add-HistoryEntry 'dns-apply' 'OK' "$($f.Name) $($f.IP) | adapters $(@($map.Keys).Count)" ([int]$sw.ElapsedMilliseconds)
         Write-Console ((Get-Locale 'UI_DNS_APPLIED') -f $f.Name,$f.IP)
@@ -1959,13 +1973,14 @@ $bApply.Add_MouseLeftButtonUp({
     Write-Console ((Get-Locale 'UI_LOG_APPLYING') -f $ids.Count)
     $okCount=0; $failCount=0; $failIds=@()
     foreach($id in $ids){ $t=$tweaks | Where-Object Id -eq $id
-        try{ & $t.Apply $t.Id; $okCount++; Write-Console "  [OK]  $($t.Name)" }
-        catch{
-            $failCount++; $failIds+=$id; Write-Console "  [ERR] $($t.Name): $($_.Exception.Message)"
-            # Compensacion: si un tweak multi-paso fallo a mitad, deshacer lo aplicado.
-            $rb=Restore-Tweak -TweakId $id
-            if($rb.Failed -gt 0){ Write-Console "  [WARN] $($t.Name): rollback incompleto; revisa el historial." }
-            elseif($rb.Reverted -gt 0){ Write-Console "  [ROLLBACK] $($t.Name): estado original restaurado." }
+        # Toda mutacion pasa por la transaccion por tweak: si un paso falla, se
+        # compensan los cambios creados en ESTA llamada.
+        $tx = Invoke-TweakTransaction -TweakId $id -Apply $t.Apply -ApplyArgs @($t.Id)
+        if($tx.Ok){ $okCount++; Write-Console "  [OK]  $($t.Name)" }
+        else {
+            $failCount++; $failIds+=$id; Write-Console "  [ERR] $($t.Name): $($tx.Error)"
+            if($tx.RollbackFailed -gt 0){ Write-Console "  [WARN] $($t.Name): rollback incompleto; revisa el historial." }
+            else { Write-Console "  [ROLLBACK] $($t.Name): cambios de esta ejecucion deshechos." }
         }
         $Prog.Value+=1; Flush-UI }
     $sw.Stop()

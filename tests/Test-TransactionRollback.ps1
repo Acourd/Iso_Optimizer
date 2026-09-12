@@ -57,15 +57,23 @@ $script:CmdActions['test.fail'] = [pscustomobject]@{
 # Accion con snapshot (simula cert.rootsync) para probar pending/recuperacion.
 $script:txSnapBefore = @('a')
 $script:txSnapAfter = @('a','b')
+$script:txSnapExpected = @('a','b')
 $script:txSnapCurrent = @('a')
 $script:txMarker = Join-Path $env:TEMP ("iso_tx_marker_{0}.txt" -f ([guid]::NewGuid().ToString('N')))
 $script:CmdActions['test.snap'] = [pscustomobject]@{
-    Build = { param($p) 'cmd /c exit 0' }
+    Build = { param($p, $snap) 'cmd /c exit 0' }
     BuildRevert = { param($p) "Set-Content -LiteralPath '$script:txMarker' -Value 'reverted'" }
     Validate = { param($p) return $p.ContainsKey('Thumbs') }
-    PreSnapshot = { param($ap) return @{ Before = @($script:txSnapBefore) } }
-    PostSnapshot = { param($snap, $ap) return @{ Thumbs = @($script:txSnapAfter) } }
-    Recover = { param($snap) return @{ Thumbs = @($script:txSnapCurrent | Where-Object { @($snap.Before) -notcontains $_ }) } }
+    PreSnapshot = { param($ap) return @{ Before = @($script:txSnapBefore); Expected = @($script:txSnapExpected) } }
+    PostSnapshot = { param($snap, $ap)
+        $added = @($script:txSnapAfter | Where-Object { @($snap.Before) -notcontains $_ -and @($snap.Expected) -contains $_ })
+        return @{ Thumbs = $added }
+    }
+    Recover = { param($snap)
+        # Igual que cert.rootsync: solo candidatos del snapshot esperado.
+        $cand = @($script:txSnapCurrent | Where-Object { @($snap.Before) -notcontains $_ -and @($snap.Expected) -contains $_ })
+        return @{ Thumbs = $cand }
+    }
 }
 
 function Remove-TestKey {
@@ -187,24 +195,50 @@ try {
         Bad "transaccion por tweak: ok=$($res.Ok) comp=$($res.Compensated) key=$(Test-Path $txKey) journal=$(@(Get-Journal).Count)"
     }
 
+    # 9b) El rollback NO toca entradas de ejecuciones anteriores ----------------
+    Remove-TestKey; Reset-Journal
+    Set-RegValue -TweakId 'V_TX' -Path $txKey -Name 'A' -Value 11 -Type DWord | Out-Null  # sesion previa
+    $oldEntryId = (@(Get-Journal)[0].Id)
+    $applyFail2 = {
+        Set-RegValue -TweakId 'V_TX' -Path $txKey -Name 'B' -Value 22 -Type DWord
+        throw 'fallo de la segunda sesion'
+    }
+    $res2 = Invoke-TweakTransaction -TweakId 'V_TX' -Apply $applyFail2
+    $j = @(Get-Journal)
+    $oldKept = @($j | Where-Object { "$($_.Id)" -eq "$oldEntryId" -and "$($_.Name)" -eq 'A' }).Count -eq 1
+    if ((-not $res2.Ok) -and $res2.Compensated -and $oldKept -and $j.Count -eq 1 -and (Get-RegValue $txKey 'A') -eq 11) {
+        Ok 'rollback acotado: conserva entradas previas del mismo tweak y revierte solo lo nuevo'
+    } else {
+        Bad "rollback acotado: ok=$($res2.Ok) comp=$($res2.Compensated) oldKept=$oldKept journal=$($j.Count) A=$(Get-RegValue $txKey 'A')"
+    }
+    Reset-Journal; Remove-TestKey
+
     # 10) PostSnapshot: entrada PENDING antes de mutar y final al terminar ------
     Reset-Journal; Remove-TestKey
     Invoke-TweakCmd -TweakId 'V_TX' -Action 'test.snap' -ApplyParams @{} -RevertParams $null
     $j = @(Get-Journal)
-    if ($j.Count -eq 1 -and -not [bool]$j[0].Pending -and @($j[0].Params.Thumbs).Count -eq 2) {
-        Ok 'accion con snapshot: journal final firmado con el delta real'
-    } else { Bad "snapshot: journal=$($j.Count) pending=$([bool]$j[0].Pending) thumbs=$(@($j[0].Params.Thumbs).Count)" }
+    if ($j.Count -eq 1 -and -not [bool]$j[0].Pending -and @($j[0].Params.Thumbs).Count -eq 1 -and @($j[0].Params.Thumbs)[0] -eq 'b') {
+        Ok 'accion con snapshot: journal final firmado con el delta real (acotado al SST)'
+    } else { Bad "snapshot: journal=$($j.Count) pending=$([bool]$j[0].Pending) thumbs=$(@($j[0].Params.Thumbs) -join ',')" }
     Reset-Journal
 
-    # 11) Crash simulado: entrada PENDING se recupera al revertir ---------------
-    Add-JournalEntry @{ TweakId='V_TX'; Kind='cmd'; Action='test.snap'; Pending=$true; Before=@{ Before=@('a') } } | Out-Null
-    $script:txSnapCurrent = @('a','x')   # 'x' se agrego antes del crash
+    # 11) Crash simulado: la recuperacion solo toca certificados del SST -------
+    Add-JournalEntry @{ TweakId='V_TX'; Kind='cmd'; Action='test.snap'; Pending=$true; Before=@{ Before=@('a'); Expected=@('a','b') } } | Out-Null
+    $script:txSnapCurrent = @('a','zzz')   # cambio ajeno al SST: NO debe tocarse
     Remove-Item $script:txMarker -Force -ErrorAction SilentlyContinue
     $rr = Restore-Tweak -TweakId 'V_TX'
+    if ($rr.Failed -eq 0 -and -not (Test-Path $script:txMarker) -and @(Get-Journal).Count -eq 0) {
+        Ok 'crash pending: no elimina certificados ajenos al snapshot esperado'
+    } else { Bad "crash ajeno: failed=$($rr.Failed) marker=$(Test-Path $script:txMarker) journal=$(@(Get-Journal).Count)" }
+
+    Add-JournalEntry @{ TweakId='V_TX'; Kind='cmd'; Action='test.snap'; Pending=$true; Before=@{ Before=@('a'); Expected=@('a','b') } } | Out-Null
+    $script:txSnapCurrent = @('a','b')     # certificado del SST agregado antes del crash
+    Remove-Item $script:txMarker -Force -ErrorAction SilentlyContinue
+    $rr2 = Restore-Tweak -TweakId 'V_TX'
     $markerOk = (Test-Path $script:txMarker) -and ((Get-Content $script:txMarker -Raw).Trim() -eq 'reverted')
-    if ($rr.Failed -eq 0 -and $markerOk -and @(Get-Journal).Count -eq 0) {
-        Ok 'crash a mitad de apply: la entrada pending dispara la recuperacion del delta'
-    } else { Bad "crash pending: failed=$($rr.Failed) marker=$markerOk journal=$(@(Get-Journal).Count)" }
+    if ($rr2.Failed -eq 0 -and $markerOk -and @(Get-Journal).Count -eq 0) {
+        Ok 'crash pending: recupera el certificado del SST agregado por la ejecucion'
+    } else { Bad "crash propio: failed=$($rr2.Failed) marker=$markerOk journal=$(@(Get-Journal).Count)" }
 
     Write-Host ""
     if ($script:fail -eq 0) { Write-Host "==> PASS  [OK]  Transacciones: $($script:pass) comprobaciones." -ForegroundColor Green }

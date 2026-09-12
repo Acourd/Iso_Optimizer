@@ -1406,6 +1406,17 @@
                                                              "dns.set-servers"
                                                          ]
                                           },
+                   "util-network-rescue":  {
+                                               "Reg":  [
+
+                                                       ],
+                                               "Service":  [
+
+                                                           ],
+                                               "Action":  [
+                                                              "net.winsock-reset"
+                                                          ]
+                                           },
                    "visual-menu-delay-0":  {
                                                "Reg":  [
                                                            {

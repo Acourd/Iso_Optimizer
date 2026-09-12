@@ -344,6 +344,7 @@ foreach ($h in $hashtables) {
 
 # Ids de utilidades de la UI que no viven en el catalogo visible.
 $contracts['util-dns-benchmark'] = [pscustomobject]@{ Reg = @(); Service = @(); Action = @('dns.set-servers') }
+$contracts['util-network-rescue'] = [pscustomobject]@{ Reg = @(); Service = @(); Action = @('net.winsock-reset') }
 
 # Orden determinista
 $ordered = [ordered]@{}

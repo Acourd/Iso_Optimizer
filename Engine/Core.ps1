@@ -191,7 +191,7 @@ function Backup-RegistryHives {
 
 # Ids que no viven en el catalogo visible (utilidades de la UI) pero que si
 # pueden journalizarse de forma segura.
-$script:ExtraTweakIds = @('util-dns-benchmark')
+$script:ExtraTweakIds = @('util-dns-benchmark', 'util-network-rescue')
 
 function Get-KnownTweakIds {
     if ($null -ne $script:KnownTweakIds) { return $script:KnownTweakIds }
@@ -379,6 +379,18 @@ function Get-JournalSigningKey {
             $prot = [System.IO.File]::ReadAllBytes($file)
             $script:JournalKey = [System.Security.Cryptography.ProtectedData]::Unprotect($prot, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
         } else {
+            # Nunca generar una clave nueva si ya existe un journal con
+            # entradas: invalidaria la recuperacion previa y dejaria entradas
+            # invisibles mientras se permiten mutaciones nuevas.
+            $journalHasContent = $false
+            if (Test-Path $script:Journal) {
+                try {
+                    $journalHasContent = (@([System.IO.File]::ReadAllLines($script:Journal) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -gt 0)
+                } catch {}
+            }
+            if ($journalHasContent) {
+                throw 'Clave de firma ausente con journal existente: se bloquean nuevas mutaciones para no invalidar la recuperacion previa.'
+            }
             $key = New-Object byte[] 32
             $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
             $rng.GetBytes($key); $rng.Dispose()
@@ -395,6 +407,20 @@ function Get-JournalSigningKey {
         Write-Log "Firma de journal no disponible (DPAPI): $($_.Exception.Message)" 'ERROR'
     }
     return $script:JournalKey
+}
+
+# Identidad de instalacion derivada de la clave: una entrada firmada por otra
+# instalacion (u otra clave) se rechaza aunque la firma sea valida.
+function Get-JournalInstallId {
+    if ($script:JournalInstallId) { return $script:JournalInstallId }
+    $key = Get-JournalSigningKey
+    if (-not $key) { return '' }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha.ComputeHash($key)
+        $script:JournalInstallId = ([System.BitConverter]::ToString($hash) -replace '-','').Substring(0, 16)
+    } finally { $sha.Dispose() }
+    return $script:JournalInstallId
 }
 
 function Get-JournalEntrySignature {
@@ -428,6 +454,12 @@ function Test-JournalEntrySchema {
     if ([string]::IsNullOrWhiteSpace($id)) { return $false }
     $known = Get-KnownTweakIds
     if ($known.Count -gt 0 -and -not $known.ContainsKey($id)) { return $false }
+    # Anti-replay: identidad + nonce + registro de entradas ya consumidas.
+    if ([string]::IsNullOrWhiteSpace("$($Entry.Id)")) { return $false }
+    if ([string]::IsNullOrWhiteSpace("$($Entry.Nonce)")) { return $false }
+    $inst = Get-JournalInstallId
+    if ($inst -and "$($Entry.Inst)" -ne "$inst") { return $false }
+    if (Test-ConsumedEntryId "$($Entry.Id)") { return $false }
     # AUTENTICACION OBLIGATORIA: toda entrada debe estar firmada por esta
     # maquina (HMAC). Sin firma valida no se acepta ninguna entrada, ni de
     # registro concreto ni de servicio ni de comando.
@@ -467,43 +499,147 @@ function Test-JournalEntrySchema {
     }
 }
 
+# ----------------------------------------------------------------------------
+#  DURABILIDAD DEL JOURNAL: lock exclusivo + escritura atomica + backup
+# ----------------------------------------------------------------------------
+# Varias instancias (script + EXE) pueden coexistir y un crash puede ocurrir a
+# mitad de una escritura: el journal usa un lock entre procesos y reemplazo
+# atomico, y conserva un .bak del ultimo estado bueno para recuperarse.
+function Enter-JournalLock {
+    param([int]$TimeoutMs = 10000)
+    if ($script:JournalLockDepth -gt 0) { $script:JournalLockDepth++; return $null }
+    $lockPath = "$($script:Journal).lock"
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            $fs = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            $script:JournalLockDepth = 1
+            return $fs
+        } catch {
+            if ($sw.ElapsedMilliseconds -gt $TimeoutMs) { throw "Journal bloqueado por otra instancia (>${TimeoutMs} ms)." }
+            Start-Sleep -Milliseconds 120
+        }
+    }
+}
+
+function Exit-JournalLock {
+    param($Handle)
+    if ($script:JournalLockDepth -gt 1) { $script:JournalLockDepth--; return }
+    $script:JournalLockDepth = 0
+    if ($Handle) { try { $Handle.Dispose() } catch {} }
+}
+
+function Test-ConsumedEntryId {
+    param([string]$Id)
+    if ([string]::IsNullOrWhiteSpace($Id)) { return $false }
+    if ($null -eq $script:ConsumedIds) {
+        $set = @{}
+        $path = "$($script:Journal).consumed"
+        if (Test-Path $path) {
+            foreach ($line in [System.IO.File]::ReadAllLines($path)) {
+                $v = "$line".Trim()
+                if ($v) { $set[$v] = $true }
+            }
+        }
+        $script:ConsumedIds = $set
+    }
+    return $script:ConsumedIds.ContainsKey($Id)
+}
+
+function Add-ConsumedEntryId {
+    param([string]$Id)
+    if ([string]::IsNullOrWhiteSpace($Id)) { return }
+    if ($null -eq $script:ConsumedIds) { [void](Test-ConsumedEntryId $Id) }
+    if ($script:ConsumedIds.ContainsKey($Id)) { return }
+    $script:ConsumedIds[$Id] = $true
+    $path = "$($script:Journal).consumed"
+    $lock = Enter-JournalLock
+    try {
+        [System.IO.File]::AppendAllText($path, "$Id" + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+    } finally { Exit-JournalLock $lock }
+}
+
 function Get-Journal {
     if (-not (Test-Path $script:Journal)) { return @() }
-    $entries = New-Object System.Collections.ArrayList
-    $invalid = 0
-    foreach ($line in [System.IO.File]::ReadAllLines($script:Journal)) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        $e = $null
-        try { $e = $line | ConvertFrom-Json } catch { $invalid++; continue }
-        if (Test-JournalEntrySchema $e) { [void]$entries.Add($e) } else { $invalid++ }
-    }
-    if ($invalid -gt 0 -and -not $script:JournalValidationWarned) {
-        $script:JournalValidationWarned = $true
-        Write-Log "Journal: $invalid entrada(s) descartada(s) por validacion de seguridad." 'WARN'
-    }
-    return $entries.ToArray()
+    $lock = Enter-JournalLock
+    try {
+        $entries = New-Object System.Collections.ArrayList
+        $invalid = 0; $parseErrors = 0
+        $raw = @()
+        try { $raw = [System.IO.File]::ReadAllLines($script:Journal) } catch { $parseErrors++ }
+        foreach ($line in $raw) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            $e = $null
+            try { $e = $line | ConvertFrom-Json } catch { $invalid++; $parseErrors++; continue }
+            if (Test-JournalEntrySchema $e) { [void]$entries.Add($e) } else { $invalid++ }
+        }
+        # Si el archivo principal esta corrupto (lineas ilegibles), recuperar
+        # el ultimo estado bueno del .bak.
+        if ($entries.Count -eq 0 -and $parseErrors -gt 0) {
+            $bak = "$($script:Journal).bak"
+            $recovered = New-Object System.Collections.ArrayList
+            if (Test-Path $bak) {
+                foreach ($line in [System.IO.File]::ReadAllLines($bak)) {
+                    if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                    $e = $null
+                    try { $e = $line | ConvertFrom-Json } catch { continue }
+                    if (Test-JournalEntrySchema $e) { [void]$recovered.Add($e) }
+                }
+            }
+            if ($recovered.Count -gt 0) {
+                Write-Log "Journal corrupto: restaurado desde '$bak' ($($recovered.Count) entradas)." 'WARN'
+                return $recovered.ToArray()
+            }
+        }
+        if ($invalid -gt 0 -and -not $script:JournalValidationWarned) {
+            $script:JournalValidationWarned = $true
+            Write-Log "Journal: $invalid entrada(s) descartada(s) por validacion de seguridad." 'WARN'
+        }
+        return $entries.ToArray()
+    } finally { Exit-JournalLock $lock }
 }
 
 function Save-Journal {
     param($Entries)
-    $valid = @(foreach ($e in @($Entries)) { if (Test-JournalEntrySchema $e) { $e } })
-    $lines = foreach ($e in $valid) { $e | ConvertTo-Json -Depth 8 -Compress }
-    if ($lines.Count -gt 0) {
-        Set-Content -Path $script:Journal -Value $lines -Encoding UTF8
-    } elseif (Test-Path $script:Journal) {
-        Set-Content -Path $script:Journal -Value @() -Encoding UTF8
-    }
+    $lock = Enter-JournalLock
+    try {
+        $valid = @(foreach ($e in @($Entries)) { if (Test-JournalEntrySchema $e) { $e } })
+        if ($valid.Count -gt 0) {
+            $text = (@(foreach ($e in $valid) { $e | ConvertTo-Json -Depth 8 -Compress }) -join [Environment]::NewLine) + [Environment]::NewLine
+        } else { $text = '' }
+        $tmp = "$($script:Journal).tmp"
+        $bak = "$($script:Journal).bak"
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($tmp, $text, $utf8)
+        if (Test-Path $script:Journal) {
+            try { [System.IO.File]::Replace($tmp, $script:Journal, $bak) }
+            catch {
+                # Fallback si el filesystem no soporta Replace.
+                [System.IO.File]::Copy($tmp, $script:Journal, $true)
+                Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+            }
+        } else {
+            [System.IO.File]::Move($tmp, $script:Journal)
+        }
+    } finally { Exit-JournalLock $lock }
 }
 
 function Add-JournalEntry {
     param([hashtable]$Entry)
     if (-not $Entry.ContainsKey('Id')) { $Entry['Id'] = [guid]::NewGuid().ToString() }
+    if (-not $Entry.ContainsKey('Nonce')) { $Entry['Nonce'] = [guid]::NewGuid().ToString() }
+    if (-not $Entry.ContainsKey('Inst')) { $Entry['Inst'] = Get-JournalInstallId }
     $Entry['Timestamp'] = (Get-Date).ToString('o')
     $sig = Get-JournalEntrySignature (Get-JournalEntryPayload ([pscustomobject]$Entry))
     if (-not $sig) { throw 'No se puede firmar el journal (clave no disponible): mutacion bloqueada.' }
     $Entry['Sig'] = $sig
     $line = [pscustomobject]$Entry | ConvertTo-Json -Depth 8 -Compress
-    Add-Content -Path $script:Journal -Value $line -Encoding UTF8
+    $lock = Enter-JournalLock
+    try {
+        $dir = Split-Path $script:Journal -Parent
+        if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        [System.IO.File]::AppendAllText($script:Journal, $line + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+    } finally { Exit-JournalLock $lock }
     return $Entry['Id']
 }
 
@@ -511,8 +647,10 @@ function Remove-JournalEntryById {
     param([string]$Id)
     if ([string]::IsNullOrWhiteSpace($Id)) { return }
     $j = @(Get-Journal)
-    $remaining = @($j | Where-Object { "$($_.Id)" -ne $Id })
-    Save-Journal $remaining
+    $target = @($j | Where-Object { "$($_.Id)" -eq $Id })
+    if ($target.Count -eq 0) { return }
+    Save-Journal @($j | Where-Object { "$($_.Id)" -ne $Id })
+    Add-ConsumedEntryId $Id
 }
 
 # Actualiza una entrada existente (p.ej. pending -> final) y la re-firma.
@@ -563,8 +701,8 @@ function Test-JournalEntryDuplicate {
 }
 
 # Importa un Journal.json externo (p.ej. de un ZIP de configuracion). Solo
-# fusiona entradas que pasan el esquema; el resto se rechaza y NUNCA se
-# ejecuta. Devuelve el resumen para mostrar al usuario.
+# fusiona entradas que pasan el esquema (firma, instalacion, nonce no
+# consumido); el resto se rechaza y NUNCA se ejecuta.
 function Import-Journal {
     param([string]$Path)
     $res = [pscustomobject]@{ Imported = 0; Rejected = 0; Duplicates = 0 }
@@ -864,19 +1002,18 @@ function Invoke-CmdEntryRevert {
     return @{ Ok=$true; Message='' }
 }
 
-function Restore-Tweak {
-    param([string]$TweakId)
-    $j = @(Get-Journal)
-    $mine = @($j | Where-Object { $_.TweakId -eq $TweakId })
-    if ($mine.Count -eq 0) {
-        Write-Log "Nada que revertir para $TweakId" 'WARN'
-        return [pscustomobject]@{ TweakId = $TweakId; Ok = $false; Reverted = 0; Failed = 0; NotFound = $true }
+# Revierte una lista concreta de entradas (en orden inverso), retiene las
+# fallidas, marca las revertidas como consumidas (anti-replay) y actualiza el
+# journal. Base comun de Restore-Tweak y de la compensacion transaccional.
+function Restore-JournalEntries {
+    param([string]$TweakId, [object[]]$Entries)
+    $list = @($Entries)
+    if ($list.Count -eq 0) {
+        return [pscustomobject]@{ TweakId = $TweakId; Ok = $true; Reverted = 0; Failed = 0; NotFound = $true }
     }
-
-    # Revertir en orden inverso
-    [array]::Reverse($mine)
+    [array]::Reverse($list)
     $done = @(); $failed = @()
-    foreach ($e in $mine) {
+    foreach ($e in $list) {
         $r = switch ("$($e.Kind)") {
             'reg'     { Invoke-RegEntryRevert $e }
             'service' { Invoke-ServiceEntryRevert $e }
@@ -885,6 +1022,7 @@ function Restore-Tweak {
         }
         if ($r.Ok) {
             $done += $e
+            Add-ConsumedEntryId "$($e.Id)"
             Write-Log "revert $($e.Kind) [$TweakId] $($e.Path)\$($e.Name)" 'OK'
         } else {
             $failed += $e
@@ -892,17 +1030,29 @@ function Restore-Tweak {
         }
     }
     # Las entradas que fallaron SE RETIENEN para poder reintentar.
-    $remaining = @($j | Where-Object { $_.TweakId -ne $TweakId }) + @($failed)
+    $doneIds = @($done | ForEach-Object { "$($_.Id)" })
+    $j = @(Get-Journal)
+    $remaining = @($j | Where-Object { $doneIds -notcontains "$($_.Id)" })
     Save-Journal $remaining
     if ($failed.Count -eq 0) { Write-Log "Tweak revertido: $TweakId" 'OK' }
     else { Write-Log "Reversion incompleta: $TweakId ($($failed.Count) pendiente(s))" 'WARN' }
     return [pscustomobject]@{ TweakId = $TweakId; Ok = ($failed.Count -eq 0); Reverted = $done.Count; Failed = $failed.Count; NotFound = $false }
 }
 
+function Restore-Tweak {
+    param([string]$TweakId)
+    $mine = @(Get-Journal | Where-Object { $_.TweakId -eq $TweakId })
+    if ($mine.Count -eq 0) {
+        Write-Log "Nada que revertir para $TweakId" 'WARN'
+        return [pscustomobject]@{ TweakId = $TweakId; Ok = $false; Reverted = 0; Failed = 0; NotFound = $true }
+    }
+    return Restore-JournalEntries -TweakId $TweakId -Entries $mine
+}
+
 # ----------------------------------------------------------------------------
-#  Transaccion POR TWEAK: si un paso del apply falla, se deshace TODO lo
-#  aplicado por ese tweak (incluidas mutaciones anteriores de la misma
-#  ejecucion) y se informa si la compensacion quedo verificada.
+#  Transaccion POR TWEAK: si un paso del apply falla, se deshacen UNICAMENTE
+#  las entradas creadas por esta llamada (no el estado previo del mismo
+#  tweak) y se informa si la compensacion quedo verificada.
 # ----------------------------------------------------------------------------
 function Invoke-TweakTransaction {
     param(
@@ -910,13 +1060,18 @@ function Invoke-TweakTransaction {
         [Parameter(Mandatory)][scriptblock]$Apply,
         [object[]]$ApplyArgs = @()
     )
+    $beforeIds = @{}
+    foreach ($e in @(Get-Journal | Where-Object { $_.TweakId -eq $TweakId })) {
+        if ($e.Id) { $beforeIds["$($e.Id)"] = $true }
+    }
     try {
         & $Apply @ApplyArgs
         return [pscustomobject]@{ Ok = $true; Error = ''; Compensated = $false; RollbackFailed = 0 }
     } catch {
         $err = $_.Exception.Message
         Write-Log "tweak [$TweakId] fallo: $err; compensando..." 'WARN'
-        $rb = Restore-Tweak -TweakId $TweakId
+        $newEntries = @(Get-Journal | Where-Object { $_.TweakId -eq $TweakId -and -not $beforeIds.ContainsKey("$($_.Id)") })
+        $rb = Restore-JournalEntries -TweakId $TweakId -Entries $newEntries
         if ($rb.Failed -gt 0) { Write-Log "tweak [$TweakId] rollback incompleto: $($rb.Failed) entrada(s) pendiente(s)." 'ERROR' }
         elseif ($rb.Reverted -gt 0) { Write-Log "tweak [$TweakId] rollback completado ($($rb.Reverted) cambio(s) deshecho(s))." 'OK' }
         return [pscustomobject]@{ Ok = $false; Error = $err; Compensated = ($rb.Failed -eq 0); RollbackFailed = [int]$rb.Failed }
@@ -1078,6 +1233,15 @@ function Get-RootCertThumbprints {
         Write-Log "No se pudieron enumerar los certificados raiz: $($_.Exception.Message)" 'WARN'
         return @()
     }
+}
+
+# Thumbprints del SST oficial descargado: acota la reversion a los certificados
+# que ESTA ejecucion podia instalar (no a cambios de Windows u otros procesos).
+function Get-SstThumbprints {
+    param([string]$Path)
+    $col = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+    $col.Import($Path)
+    return @($col | ForEach-Object { "$($_.Thumbprint)".ToUpper() })
 }
 
 function Get-ScheduledTaskState {
@@ -1361,19 +1525,36 @@ Register-CmdAction -Key 'cert.rootsync' `
         foreach ($t in $thumbs) { if ("$t" -notmatch '^[0-9A-Fa-f]{40}$') { return $false } }
         return $true
     } `
-    -PreSnapshot { param($ap) return @{ Before = @(Get-RootCertThumbprints) } } `
+    -PreSnapshot { param($ap)
+        # Descarga el SST ANTES de mutar y registra los certificados esperados:
+        # la reversion solo podra tocar los que estaban en ESE almacen.
+        $sst = Join-Path $env:TEMP ("iso_roots_{0}.sst" -f ([guid]::NewGuid().ToString('N')))
+        & certutil -generateSSTFromWU $sst 2>$null | Out-Null
+        if (-not (Test-Path $sst)) { throw 'No se pudo descargar el almacen raiz (sin Internet?)' }
+        $expected = @()
+        try { $expected = @(Get-SstThumbprints $sst) }
+        catch { Remove-Item $sst -Force -ErrorAction SilentlyContinue; throw "No se pudo leer el SST descargado: $($_.Exception.Message)" }
+        if ($expected.Count -eq 0) { Remove-Item $sst -Force -ErrorAction SilentlyContinue; throw 'El SST descargado no contiene certificados.' }
+        return @{ Before = @(Get-RootCertThumbprints); Expected = $expected; SstPath = $sst }
+    } `
     -PostSnapshot { param($snap, $ap)
+        $before = @($snap.Before); $expected = @($snap.Expected)
         $after = @(Get-RootCertThumbprints)
-        $added = @($after | Where-Object { $snap.Before -notcontains $_ })
+        $added = @($after | Where-Object { $before -notcontains $_ -and $expected -contains $_ })
         return @{ Thumbs = $added }
     } `
     -Recover { param($snap)
-        # Tras un crash a mitad del apply: deshacer lo que se haya agregado.
-        $beforeThumbs = @($snap.Before)
+        # Crash a mitad: solo se consideran candidatos los certificados del SST
+        # descargado que no estaban antes de la ejecucion.
+        $before = @($snap.Before); $expected = @($snap.Expected)
         $cur = @(Get-RootCertThumbprints)
-        return @{ Thumbs = @($cur | Where-Object { $beforeThumbs -notcontains $_ }) }
+        return @{ Thumbs = @($cur | Where-Object { $before -notcontains $_ -and $expected -contains $_ }) }
     } `
-    -Build { param($p) '$s=Join-Path $env:TEMP ("iso_roots_{0}.sst" -f ([guid]::NewGuid().ToString("N"))); certutil -generateSSTFromWU "$s" | Out-Null; if (-not (Test-Path $s)) { throw "No se pudo descargar el almacen raiz (sin Internet?)" }; certutil -addstore -f Root "$s" | Out-Null; $code=$LASTEXITCODE; Remove-Item $s -Force -ErrorAction SilentlyContinue; if ($code -ne 0) { throw "certutil addstore fallo ($code)" }' } `
+    -Build { param($p, $snap)
+        $sst = "$($snap.SstPath)"
+        if ([string]::IsNullOrWhiteSpace($sst)) { throw 'Sin SST para instalar.' }
+        return "certutil -addstore -f Root `"$sst`" | Out-Null; `$code=`$LASTEXITCODE; Remove-Item -LiteralPath `"$sst`" -Force -ErrorAction SilentlyContinue; if (`$code -ne 0) { throw 'certutil addstore fallo' }"
+    } `
     -BuildRevert { param($p)
         $cmds = foreach ($t in @($p.Thumbs)) { "certutil -delstore Root $t | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'certutil delstore fallo' }" }
         return ($cmds -join '; ')
@@ -1412,6 +1593,12 @@ Register-CmdAction -Key 'fsutil.lastaccess' `
         if (Test-ParamBool $p.HadValue) { "fsutil behavior set disablelastaccess $($p.Value) | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'fsutil fallo' }" }
         else { "Remove-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'DisableLastAccess' -ErrorAction SilentlyContinue" }
     }
+
+# Reset de red del Network Rescue: no es reversible (queda journalizado como
+# no reversible para que la UI nunca lo presente como tal).
+Register-CmdAction -Key 'net.winsock-reset' `
+    -Validate { param($p) return $true } `
+    -Build { param($p) "netsh winsock reset | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'netsh winsock reset fallo' }" }
 
 # ----------------------------------------------------------------------------
 #  Ejecucion de comandos con verificacion real de errores
@@ -1465,7 +1652,7 @@ function Invoke-TweakCmd {
 
     $snap = $null
     if ($def.PreSnapshot) { $snap = & $def.PreSnapshot $ap }
-    $cmd = & $def.Build $ap
+    $cmd = & $def.Build $ap $snap
     if ($cmd -is [array]) { $cmd = $cmd -join '; ' }
     if ([string]::IsNullOrWhiteSpace($cmd)) { throw "Accion sin comando: $Action" }
 

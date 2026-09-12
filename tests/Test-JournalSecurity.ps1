@@ -54,6 +54,13 @@ $script:Journal = Join-Path $env:TEMP ("iso_sec_journal_{0}.jsonl" -f ([guid]::N
 $script:LogFile = Join-Path $env:TEMP ("iso_sec_log_{0}.log" -f ([guid]::NewGuid().ToString('N')))
 $script:LogDir = $env:TEMP
 $canary = Join-Path $env:TEMP ("iso_canary_{0}.txt" -f ([guid]::NewGuid().ToString('N')))
+$script:ExtraTweakIds += 'V_SEC'
+$script:TestContracts = @{
+    'V_SEC' = [pscustomobject]@{
+        Reg = @([pscustomobject]@{ Path = 'HKCU:\Control Panel\IsoSecTest'; Name = 'N'; Type = 'DWord' })
+        Service = @(); Action = @()
+    }
+}
 
 try {
     Write-Host "`n=== ISOMETRY :: test de seguridad del journal ===`n" -ForegroundColor Cyan
@@ -150,10 +157,13 @@ Write-Output ('COUNT=' + @(Get-Journal).Count)
 . '$root\Engine\Catalog.ps1'
 `$script:Journal = '$($script:Journal)'
 `$script:LogDir = '$($env:TEMP)'; `$script:LogFile = Join-Path '$($env:TEMP)' 'iso_child_b.log'
-Write-Output ('COUNT=' + @(Get-Journal).Count)
+`$count = @(Get-Journal).Count
+`$blocked = 0
+try { Set-RegValue -TweakId 'game-mode-on' -Path 'HKCU:\SOFTWARE\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -Type DWord } catch { `$blocked = 1 }
+Write-Output ('COUNT=' + `$count + ' BLOCKED=' + `$blocked)
 "@
     $rB = Invoke-IsolatedPowerShell $childB
-    if ($rB.Output -match 'COUNT=0') { Ok 'perdida de clave: con otra clave las entradas firmadas se rechazan' } else { Bad "perdida de clave: hijo B devolvio '$($rB.Output)'" }
+    if ($rB.Output -match 'COUNT=0 BLOCKED=1') { Ok 'perdida de clave: entradas invisibles y NUEVAS mutaciones bloqueadas' } else { Bad "perdida de clave: hijo B devolvio '$($rB.Output)'" }
     Remove-Item $otherLocal -Recurse -Force -ErrorAction SilentlyContinue
 
     # 9) API de mutacion ---------------------------------------------------------
@@ -178,14 +188,52 @@ Write-Output ('COUNT=' + @(Get-Journal).Count)
     if ($r.Failed -eq 1 -and @(Get-Journal).Count -eq 1) { Ok 'reversion fallida conserva la entrada para reintento' }
     else { Bad "reversion fallida: failed=$($r.Failed) journal=$(@(Get-Journal).Count) (esperado 1 y 1)" }
 
+    # 11) Anti-replay: una entrada ya consumida no puede reimportarse ----------
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).consumed", "$($script:Journal).lock", "$($script:Journal).tmp")) {
+        Remove-Item $f -Force -ErrorAction SilentlyContinue
+    }
+    Set-RegValue -TweakId 'V_SEC' -Path 'HKCU:\Control Panel\IsoSecTest' -Name 'N' -Value 5 -Type DWord | Out-Null
+    $replayLine = (Get-Content $script:Journal -TotalCount 1)
+    $rv = Restore-Tweak -TweakId 'V_SEC'
+    reg delete 'HKCU\Control Panel\IsoSecTest' /f *> $null
+    [System.IO.File]::WriteAllLines($script:Journal, @($replayLine))
+    if ($rv.Failed -eq 0 -and @(Get-Journal).Count -eq 0) { Ok 'replay directo: entrada ya consumida rechazada' }
+    else { Bad "replay directo: failed=$($rv.Failed) journal=$(@(Get-Journal).Count)" }
+    $replayFile = Join-Path $env:TEMP ("iso_replay_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
+    [System.IO.File]::WriteAllLines($replayFile, @($replayLine))
+    $impReplay = Import-Journal -Path $replayFile
+    if ($impReplay.Imported -eq 0 -and $impReplay.Rejected -eq 1) { Ok 'replay por importacion: entrada consumida rechazada' }
+    else { Bad "replay import: imported=$($impReplay.Imported) rejected=$($impReplay.Rejected)" }
+    Remove-Item $replayFile -Force -ErrorAction SilentlyContinue
+
+    # 12) Recuperacion ante journal corrupto (.bak) ------------------------------
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).consumed", "$($script:Journal).tmp")) {
+        Remove-Item $f -Force -ErrorAction SilentlyContinue
+    }
+    Add-JournalEntry @{ TweakId = 'V_SEC'; Kind = 'reg'; Path = 'HKCU:\Control Panel\IsoSecTest'; Name = 'N'; OldValue = 0; OldType = 'DWord'; Existed = $false } | Out-Null
+    Save-Journal @(Get-Journal)   # genera el .bak del ultimo estado bueno
+    [System.IO.File]::WriteAllText($script:Journal, 'basura{no es json')
+    if (@(Get-Journal).Count -eq 1) { Ok 'journal corrupto: recuperado desde el backup .bak' }
+    else { Bad "journal corrupto: no se recupero (count=$(@(Get-Journal).Count))" }
+
+    # 13) Lock liberado tras operar ---------------------------------------------
+    try {
+        $lockProbe = [System.IO.File]::Open("$($script:Journal).lock", [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        $lockProbe.Dispose()
+        Ok 'lock del journal liberado al terminar cada operacion'
+    } catch { Bad 'el lock del journal quedo retenido' }
+
     Write-Host ""
     if ($script:fail -eq 0) { Write-Host "==> PASS  [OK]  Journal seguro: $($script:pass) comprobaciones." -ForegroundColor Green }
     else { Write-Host "==> FAIL  [X]  $($script:fail) fallo(s) de seguridad." -ForegroundColor Red }
 } finally {
-    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force -ErrorAction SilentlyContinue }
+    foreach ($f in @("$($script:Journal)", "$($script:Journal).bak", "$($script:Journal).consumed", "$($script:Journal).lock", "$($script:Journal).tmp")) {
+        Remove-Item $f -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path $canary) { Remove-Item $canary -Force -ErrorAction SilentlyContinue }
     if (Test-Path $importPath) { Remove-Item $importPath -Force -ErrorAction SilentlyContinue }
     if (Test-Path $script:LogFile) { Remove-Item $script:LogFile -Force -ErrorAction SilentlyContinue }
+    reg delete 'HKCU\Control Panel\IsoSecTest' /f *> $null
 }
 
 if ($script:fail -gt 0) { exit 1 }

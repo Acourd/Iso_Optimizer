@@ -1,5 +1,9 @@
 # Runtime state and local user data
 Journal.json
+Journal.json.lock
+Journal.json.tmp
+Journal.json.bak
+Journal.json.consumed
 Backups/
 Logs/
 Engine/journal.key
