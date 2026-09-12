@@ -242,7 +242,7 @@ $script:Catalog = @(
                 if($prof){ $map[$a.Name]="$prof" }
             }
             if($map.Count -eq 0){ throw 'No se pudo leer el perfil RSS de los adaptadores activos' }
-            Invoke-TweakCmd -TweakId $id -Action 'net.rss' -ApplyParams @{} -RevertParams @{ Map=$map }
+            Invoke-TweakCmd -TweakId $id -Action 'net.rss' -ApplyParams @{ Map=$map } -RevertParams @{ Map=$map }
         }
     }
     [pscustomobject]@{
@@ -275,7 +275,7 @@ $script:Catalog = @(
                 if($pm){ $map[$a.Name]= if("$($pm.AllowComputerToTurnOffDevice)" -eq 'Enabled'){ 'Enabled' } else { 'Disabled' } }
             }
             if($map.Count -eq 0){ throw 'No se pudo leer la configuracion de energia de las NIC' }
-            Invoke-TweakCmd -TweakId $id -Action 'net.nic-powersave' -ApplyParams @{} -RevertParams @{ Map=$map }
+            Invoke-TweakCmd -TweakId $id -Action 'net.nic-powersave' -ApplyParams @{ Map=$map } -RevertParams @{ Map=$map }
         }
     }
 
@@ -307,7 +307,7 @@ $script:Catalog = @(
                 if($ip){ $map[$a.Name]=[int]$ip.NlMtu }
             }
             if($map.Count -eq 0){ throw 'No hay adaptadores IPv4 activos para calibrar MTU' }
-            Invoke-TweakCmd -TweakId $id -Action 'net.mtu' -ApplyParams @{} -RevertParams @{ Map=$map }
+            Invoke-TweakCmd -TweakId $id -Action 'net.mtu' -ApplyParams @{ Map=$map } -RevertParams @{ Map=$map }
         }
     }
     [pscustomobject]@{
@@ -335,7 +335,8 @@ $script:Catalog = @(
             $svc=Get-Service -Name w32time -ErrorAction Stop
             $type=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'Type'
             $ns=Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'NtpServer'
-            Invoke-TweakCmd -TweakId $id -Action 'time.ntp' -ApplyParams @{} -RevertParams @{ StartType="$($svc.StartType)"; Type="$type"; NtpServer="$ns" }
+            $had=($null -ne $ns)
+            Invoke-TweakCmd -TweakId $id -Action 'time.ntp' -ApplyParams @{} -RevertParams @{ StartType="$($svc.StartType)"; Type="$type"; NtpServer="$ns"; HadNtpServer=$had }
         }
     }
     [pscustomobject]@{
@@ -485,7 +486,7 @@ $script:Catalog = @(
         Apply={ param($id)
             $map=Get-DnsRevertMap
             if($map.Count -eq 0){ throw 'No hay adaptadores activos para configurar DNS' }
-            Invoke-TweakCmd -TweakId $id -Action 'dns.set' -ApplyParams @{} -RevertParams @{ Map=$map }
+            Invoke-TweakCmd -TweakId $id -Action 'dns.set' -ApplyParams @{ Map=$map } -RevertParams @{ Map=$map }
         }
     }
     [pscustomobject]@{

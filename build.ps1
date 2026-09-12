@@ -111,6 +111,10 @@ try {
     if (-not (Test-Path $localesPath)) { throw 'Engine\Locales.json was not found.' }
     $localesEscaped = (Get-Content $localesPath -Raw -Encoding UTF8).Replace("'", "''")
 
+    $contractsPath = Join-Path $root 'Engine\Contracts.json'
+    if (-not (Test-Path $contractsPath)) { throw 'Engine\Contracts.json was not found (run tools\New-JournalContracts.ps1).' }
+    $contractsEscaped = (Get-Content $contractsPath -Raw -Encoding UTF8).Replace("'", "''")
+
     $presets = @('uso_general.json','gaming_competitivo.json','streaming.json','avanzado.json')
     $presetsHash = '@{'
     foreach ($preset in $presets) {
@@ -129,6 +133,7 @@ try {
 `$script:IsConsolidated = `$true
 `$script:EmbeddedIconBase64 = '$iconBase64'
 `$script:EmbeddedLocalesJson = '$localesEscaped'
+`$script:EmbeddedContractsJson = '$contractsEscaped'
 `$script:EmbeddedPresets = $presetsHash
 
 "@
@@ -255,9 +260,7 @@ namespace IsometryProtocol
     }
 
     $size = (Get-Item $exePath).Length
-    $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash
     Write-BuildLog "Build complete: ISO_Optimizer.exe ($size bytes)." 'OK'
-    Write-BuildLog "SHA256: $hash"
 
     # Firma Authenticode opcional. Para firmar:
     #   $env:ISOMETRY_SIGN_PFX='C:\ruta\cert.pfx'; $env:ISOMETRY_SIGN_PASSWORD='...'
@@ -273,10 +276,18 @@ namespace IsometryProtocol
         $signArgs += $exePath
         & $signtool @signArgs
         if ($LASTEXITCODE -ne 0) { throw "signtool fallo con codigo $LASTEXITCODE." }
-        Write-BuildLog 'ISO_Optimizer.exe firmado (Authenticode).' 'OK'
+        $sig = Get-AuthenticodeSignature -FilePath $exePath
+        if ($sig.Status -ne 'Valid') { throw "La firma no es valida: $($sig.Status) $($sig.StatusMessage)" }
+        Write-BuildLog "ISO_Optimizer.exe firmado (Authenticode, $($sig.SignerCertificate.Subject))." 'OK'
     } else {
         Write-BuildLog 'Sin firma Authenticode (define ISOMETRY_SIGN_PFX para firmar).' 'WARN'
     }
+
+    # Hash del artefacto FINAL (despues de firmar): lo que se publica es lo que se hashea.
+    $hash = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash
+    $size = (Get-Item $exePath).Length
+    Write-BuildLog "Final artifact: ISO_Optimizer.exe ($size bytes)."
+    Write-BuildLog "SHA256: $hash"
 } catch {
     $buildFailed = $true
     $message = $_.Exception.Message

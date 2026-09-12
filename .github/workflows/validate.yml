@@ -3,18 +3,64 @@ name: validate
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  build-and-validate:
+  # 1) Auditoria del artefacto COMPROMETIDO, antes de reconstruir: detecta un
+  #    EXE desactualizado o manipulado respecto a las fuentes del commit.
+  audit-committed:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Build ISO_Optimizer.exe
-        shell: powershell
-        run: .\build.ps1
-
-      - name: Validate sources, GUI, journal engine, security, EXE parity and profiles
+      - name: Validate committed sources, journal security, contracts and EXE parity
         shell: powershell
         run: .\validate.ps1
+
+  # 2) Rebuild reproducible y validacion del artefacto recien construido.
+  build-and-validate:
+    needs: audit-committed
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild ISO_Optimizer.exe
+        shell: powershell
+        run: .\build.ps1
+      - name: Publish build log and SHA256
+        shell: powershell
+        run: Get-Content .\build.log
+      - name: Validate rebuilt artifact
+        shell: powershell
+        run: .\validate.ps1
+
+  # 3) Releases (tags v*): la firma Authenticode es obligatoria. Requiere los
+  #    secretos ISOMETRY_SIGN_PFX_BASE64 e ISOMETRY_SIGN_PASSWORD.
+  release-signed:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: audit-committed
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require signing secrets
+        shell: powershell
+        run: |
+          if (-not $env:ISOMETRY_SIGN_PFX_BASE64) { throw 'Falta el secreto ISOMETRY_SIGN_PFX_BASE64: los releases exigen firma.' }
+        env:
+          ISOMETRY_SIGN_PFX_BASE64: ${{ secrets.ISOMETRY_SIGN_PFX_BASE64 }}
+      - name: Import signing certificate
+        shell: powershell
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'isometry_signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:ISOMETRY_SIGN_PFX_BASE64))
+          "ISOMETRY_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        env:
+          ISOMETRY_SIGN_PFX_BASE64: ${{ secrets.ISOMETRY_SIGN_PFX_BASE64 }}
+      - name: Sign and build
+        shell: powershell
+        run: .\build.ps1
+        env:
+          ISOMETRY_SIGN_PASSWORD: ${{ secrets.ISOMETRY_SIGN_PASSWORD }}
+      - name: Validate signed artifact (signature required)
+        shell: powershell
+        run: .\validate.ps1 -RequireSignature

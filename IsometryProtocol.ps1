@@ -1512,7 +1512,7 @@ $bDnsApply.Add_MouseLeftButtonUp({
     try {
         $map=Get-DnsRevertMap
         if($map.Count -eq 0){ throw 'No hay adaptadores activos' }
-        Invoke-TweakCmd -TweakId 'util-dns-benchmark' -Action 'dns.set-servers' -ApplyParams @{ Servers=@($f.IP) } -RevertParams @{ Map=$map }
+        Invoke-TweakCmd -TweakId 'util-dns-benchmark' -Action 'dns.set-servers' -ApplyParams @{ Servers=@($f.IP); Adapters=@($map.Keys) } -RevertParams @{ Map=$map }
         $sw.Stop()
         Add-HistoryEntry 'dns-apply' 'OK' "$($f.Name) $($f.IP) | adapters $(@($map.Keys).Count)" ([int]$sw.ElapsedMilliseconds)
         Write-Console ((Get-Locale 'UI_DNS_APPLIED') -f $f.Name,$f.IP)
@@ -1959,7 +1959,14 @@ $bApply.Add_MouseLeftButtonUp({
     Write-Console ((Get-Locale 'UI_LOG_APPLYING') -f $ids.Count)
     $okCount=0; $failCount=0; $failIds=@()
     foreach($id in $ids){ $t=$tweaks | Where-Object Id -eq $id
-        try{ & $t.Apply $t.Id; $okCount++; Write-Console "  [OK]  $($t.Name)" }catch{ $failCount++; $failIds+=$id; Write-Console "  [ERR] $($t.Name): $($_.Exception.Message)" }
+        try{ & $t.Apply $t.Id; $okCount++; Write-Console "  [OK]  $($t.Name)" }
+        catch{
+            $failCount++; $failIds+=$id; Write-Console "  [ERR] $($t.Name): $($_.Exception.Message)"
+            # Compensacion: si un tweak multi-paso fallo a mitad, deshacer lo aplicado.
+            $rb=Restore-Tweak -TweakId $id
+            if($rb.Failed -gt 0){ Write-Console "  [WARN] $($t.Name): rollback incompleto; revisa el historial." }
+            elseif($rb.Reverted -gt 0){ Write-Console "  [ROLLBACK] $($t.Name): estado original restaurado." }
+        }
         $Prog.Value+=1; Flush-UI }
     $sw.Stop()
     Write-Console (Get-Locale 'UI_LOG_DONE'); Update-Status -RefreshJournal

@@ -4,9 +4,8 @@
   Prueba de seguridad del journal de reversion.
 
   Objetivo: demostrar que NINGUN contenido de un Journal.json importado o
-  manipulado puede ejecutar comandos. El journal solo debe aceptar entradas
-  con esquema valido, tweak conocido y (para Kind='cmd') una accion del
-  registro allowlist con parametros validados.
+  manipulado puede ejecutar comandos NI escribir en rutas/servicios/acciones
+  que su tweak no declara (contratos exactos de Engine\Contracts.json).
 
   No requiere admin y no toca el journal real del usuario.
 #>
@@ -22,6 +21,18 @@ function New-TestJournalLine {
     return ($Object | ConvertTo-Json -Depth 8 -Compress)
 }
 
+function Test-EntryRejected {
+    param($Entry, [string]$Message)
+    [System.IO.File]::WriteAllLines($script:Journal, @(New-TestJournalLine $Entry))
+    if (@(Get-Journal).Count -eq 0) { Ok $Message } else { Bad "$Message (la entrada fue aceptada)" }
+}
+
+function Test-EntryAccepted {
+    param($Entry, [string]$Message)
+    [System.IO.File]::WriteAllLines($script:Journal, @(New-TestJournalLine $Entry))
+    if (@(Get-Journal).Count -eq 1) { Ok $Message } else { Bad "$Message (la entrada fue rechazada)" }
+}
+
 # --- Entorno aislado ---------------------------------------------------------
 . "$root\Engine\Core.ps1"
 . "$root\Engine\Catalog.ps1"
@@ -35,67 +46,97 @@ $canary = Join-Path $env:TEMP ("iso_canary_{0}.txt" -f ([guid]::NewGuid().ToStri
 try {
     Write-Host "`n=== ISOMETRY :: test de seguridad del journal ===`n" -ForegroundColor Cyan
 
-    # 1) Entrada maliciosa con RevertCmd (formato antiguo) ---------------------
+    # 1) Ejecucion arbitraria con RevertCmd (formato antiguo) ------------------
     $evil = New-TestJournalLine @{
-        TweakId = 'game-mode-on'; Kind = 'cmd'
+        TweakId = 'net-mtu-1420'; Kind = 'cmd'
         RevertCmd = "New-Item -Path '$canary' -Force | Out-Null"
     }
-    $legit = New-TestJournalLine @{
-        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\Control Panel\IsoSecTest'
-        Name = 'N'; OldValue = 1; OldType = 'DWord'; Existed = $true; NewValue = 5
-    }
-    [System.IO.File]::WriteAllLines($script:Journal, @($evil, $legit))
+    # Entrada valida de contrato que falla sin tocar el sistema (adaptador inexistente).
+    $legit = @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } } }
+    [System.IO.File]::WriteAllLines($script:Journal, @($evil, (New-TestJournalLine $legit)))
 
     $loaded = @(Get-Journal)
-    if ($loaded.Count -eq 1 -and "$($loaded[0].Kind)" -eq 'reg') { Ok 'entrada con RevertCmd crudo rechazada; entrada valida conservada' }
-    else { Bad "Get-Journal devolvio $($loaded.Count) entradas (esperado 1 reg)" }
+    if ($loaded.Count -eq 1 -and "$($loaded[0].Kind)" -eq 'cmd') { Ok 'entrada con RevertCmd crudo rechazada; contrato valido conservado' }
+    else { Bad "Get-Journal devolvio $($loaded.Count) entradas (esperado 1 cmd)" }
 
-    $res = Restore-Tweak -TweakId 'game-mode-on'
+    $res = Restore-Tweak -TweakId 'net-mtu-1420'
     if (-not (Test-Path $canary)) { Ok 'Restore-Tweak no ejecuto el RevertCmd malicioso (canary ausente)' }
     else { Bad 'EJECUCION ARBITRARIA: el canary fue creado por el journal' }
 
     # 2) Accion no allowlist ---------------------------------------------------
-    $evil2 = New-TestJournalLine @{
+    Test-EntryRejected @{
         TweakId = 'game-mode-on'; Kind = 'cmd'; Action = 'evil.action'; Params = @{}; Reversible = $true
-    }
-    [System.IO.File]::WriteAllLines($script:Journal, @($evil2))
-    if (@(Get-Journal).Count -eq 0) { Ok 'accion fuera del allowlist rechazada' } else { Bad 'accion desconocida aceptada' }
+    } 'accion fuera del allowlist rechazada'
 
     # 3) Tweak desconocido -----------------------------------------------------
-    $evil3 = New-TestJournalLine @{
+    Test-EntryRejected @{
         TweakId = 'tweak-inexistente'; Kind = 'reg'; Path = 'HKCU:\Control Panel\X'
         Name = 'N'; OldValue = 0; OldType = 'DWord'; Existed = $false
-    }
-    [System.IO.File]::WriteAllLines($script:Journal, @($evil3))
-    if (@(Get-Journal).Count -eq 0) { Ok 'tweak desconocido rechazado' } else { Bad 'tweak desconocido aceptado' }
+    } 'tweak desconocido rechazado'
 
     # 4) Parametros maliciosos en accion valida --------------------------------
-    $evil4 = New-TestJournalLine @{
+    Test-EntryRejected @{
         TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true
         Params = @{ Map = @{ "Ethernet'; Start-Process calc #" = 1500 } }
-    }
-    [System.IO.File]::WriteAllLines($script:Journal, @($evil4))
-    if (@(Get-Journal).Count -eq 0) { Ok 'parametros con inyeccion rechazados' } else { Bad 'parametros maliciosos aceptados' }
+    } 'parametros con inyeccion rechazados'
 
-    # 5) Import-Journal solo fusiona lo valido ---------------------------------
+    # 5) PERSISTENCIA: tweak conocido + ruta Run -------------------------------
+    Test-EntryRejected @{
+        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        Name = 'Evil'; OldValue = 'C:\evil.exe'; OldType = 'String'; Existed = $true
+    } 'ruta Run (HKCU) rechazada por contrato'
+
+    Test-EntryRejected @{
+        TweakId = 'cpu-systemresponsiveness'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\EvilSvc'
+        Name = 'ImagePath'; OldValue = 'C:\evil.exe'; OldType = 'String'; Existed = $true
+    } 'ImagePath de servicio falso en HKLM rechazado por contrato'
+
+    # 6) Ruta valida pero de OTRO tweak (acciones cruzadas) ---------------------
+    Test-EntryRejected @{
+        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR'
+        Name = 'AllowGameDVR'; OldValue = 1; OldType = 'DWord'; Existed = $true
+    } 'ruta de otro tweak rechazada'
+
+    Test-EntryRejected @{
+        TweakId = 'game-mode-on'; Kind = 'cmd'; Action = 'power.setactive'; Reversible = $true
+        Params = @{ Scheme = 'SCHEME_MIN' }
+    } 'accion cruzada (game-mode-on no declara power.setactive) rechazada'
+
+    Test-EntryRejected @{
+        TweakId = 'svc-sysmain-manual'; Kind = 'service'; Name = 'DiagTrack'; OldValue = 'Auto'
+    } 'servicio no declarado por el tweak rechazado'
+
+    # 7) Campo extra no salta el contrato --------------------------------------
+    Test-EntryRejected @{
+        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        Name = 'Evil'; OldValue = 'x'; OldType = 'String'; Existed = $true; Extra = 'ignorame'; RevertCmd = 'calc'
+    } 'campos extra no saltan la validacion de contrato'
+
+    # 8) Entrada legitima de contrato aceptada ---------------------------------
+    Test-EntryAccepted @{
+        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'
+        Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true; NewValue = 1
+    } 'entrada valida segun contrato aceptada'
+
+    # 9) Import-Journal solo fusiona lo valido ---------------------------------
     $importPath = Join-Path $env:TEMP ("iso_sec_import_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
     $garbage = 'esto no es json'
     $evil5 = New-TestJournalLine @{
         TweakId = 'game-mode-on'; Kind = 'cmd'
         RevertCmd = "New-Item -Path '$canary' -Force | Out-Null"
     }
-    [System.IO.File]::WriteAllLines($script:Journal, @($legit))
-    [System.IO.File]::WriteAllLines($importPath, @($evil5, $legit, $garbage))
+    [System.IO.File]::WriteAllLines($script:Journal, @((New-TestJournalLine $legit)))
+    [System.IO.File]::WriteAllLines($importPath, @($evil5, (New-TestJournalLine $legit), $garbage))
     $imp = Import-Journal -Path $importPath
     if ($imp.Imported -eq 0 -and $imp.Rejected -eq 2) { Ok 'Import-Journal rechazo todo lo no confiable' }
     else { Bad "Import-Journal: imported=$($imp.Imported) rejected=$($imp.Rejected) duplicate=$($imp.Duplicates) (esperado 0/2/1)" }
 
-    # 6) Invoke-TweakCmd rechaza acciones desconocidas -------------------------
+    # 10) Invoke-TweakCmd rechaza acciones desconocidas ------------------------
     $threw = $false
     try { Invoke-TweakCmd -TweakId 'game-mode-on' -Action 'evil' -ApplyParams @{} -RevertParams @{} } catch { $threw = $true }
     if ($threw) { Ok 'Invoke-TweakCmd rechaza acciones fuera del allowlist' } else { Bad 'Invoke-TweakCmd acepto una accion desconocida' }
 
-    # 7) Parametros de reversion invalidos se detectan ANTES de aplicar --------
+    # 11) Parametros de reversion invalidos se detectan ANTES de aplicar -------
     $jBefore = @(Get-Journal).Count
     $threw = $false
     try {
@@ -104,17 +145,17 @@ try {
     if ($threw -and @(Get-Journal).Count -eq $jBefore) { Ok 'reversion invalida detectada antes de aplicar (nada journalizado)' }
     else { Bad 'se aplico un cambio con reversion invalida' }
 
-    # 8) Codigos de salida reales ----------------------------------------------
+    # 12) Codigos de salida reales ---------------------------------------------
     $bad = Invoke-TweakCommand 'cmd /c exit 3'
     $good = Invoke-TweakCommand 'cmd /c exit 0'
     if (-not $bad.Ok -and $good.Ok) { Ok 'Invoke-TweakCommand detecta exit codes no cero' } else { Bad "exit codes: bad.Ok=$($bad.Ok) good.Ok=$($good.Ok)" }
 
-    # 9) Entradas fallidas se retienen en el journal ---------------------------
-    $failing = New-TestJournalLine @{
+    # 13) Entradas fallidas se retienen en el journal --------------------------
+    $failing = @{
         TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true
         Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } }
     }
-    [System.IO.File]::WriteAllLines($script:Journal, @($failing))
+    [System.IO.File]::WriteAllLines($script:Journal, @(New-TestJournalLine $failing))
     $r = Restore-Tweak -TweakId 'net-mtu-1420'
     if ($r.Failed -eq 1 -and @(Get-Journal).Count -eq 1) { Ok 'reversion fallida conserva la entrada para reintento' }
     else { Bad "reversion fallida: failed=$($r.Failed) journal=$(@(Get-Journal).Count) (esperado 1 y 1)" }

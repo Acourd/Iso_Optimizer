@@ -1,0 +1,1425 @@
+{
+    "Version":  1,
+    "Tweaks":  {
+                   "adv-irq-spread":  {
+                                          "Reg":  [
+                                                      {
+                                                          "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\*\\Device Parameters\\Interrupt Management\\Affinity Policy",
+                                                          "Name":  "DevicePolicy",
+                                                          "Type":  "DWord"
+                                                      }
+                                                  ],
+                                          "Service":  [
+
+                                                      ],
+                                          "Action":  [
+
+                                                     ]
+                                      },
+                   "amd-mpo-off":  {
+                                       "Reg":  [
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm",
+                                                       "Name":  "OverlayTestMode",
+                                                       "Type":  "DWord"
+                                                   }
+                                               ],
+                                       "Service":  [
+
+                                                   ],
+                                       "Action":  [
+
+                                                  ]
+                                   },
+                   "amd-ulps-off":  {
+                                        "Reg":  [
+                                                    {
+                                                        "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\*",
+                                                        "Name":  "EnableUlps",
+                                                        "Type":  "DWord"
+                                                    }
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+
+                                                   ]
+                                    },
+                   "audio-msi-mode":  {
+                                          "Reg":  [
+                                                      {
+                                                          "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\*\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties",
+                                                          "Name":  "MSISupported",
+                                                          "Type":  "DWord"
+                                                      }
+                                                  ],
+                                          "Service":  [
+
+                                                      ],
+                                          "Action":  [
+
+                                                     ]
+                                      },
+                   "cpu-games-task":  {
+                                          "Reg":  [
+                                                      {
+                                                          "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+                                                          "Name":  "GPU Priority",
+                                                          "Type":  "DWord"
+                                                      },
+                                                      {
+                                                          "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+                                                          "Name":  "Priority",
+                                                          "Type":  "DWord"
+                                                      },
+                                                      {
+                                                          "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+                                                          "Name":  "Scheduling Category",
+                                                          "Type":  "String"
+                                                      },
+                                                      {
+                                                          "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+                                                          "Name":  "SFIO Priority",
+                                                          "Type":  "String"
+                                                      }
+                                                  ],
+                                          "Service":  [
+
+                                                      ],
+                                          "Action":  [
+
+                                                     ]
+                                      },
+                   "cpu-interrupt-affinity":  {
+                                                  "Reg":  [
+
+                                                          ],
+                                                  "Service":  [
+
+                                                              ],
+                                                  "Action":  [
+                                                                 "net.rss"
+                                                             ]
+                                              },
+                   "cpu-power-throttling-off":  {
+                                                    "Reg":  [
+                                                                {
+                                                                    "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling",
+                                                                    "Name":  "PowerThrottlingOff",
+                                                                    "Type":  "DWord"
+                                                                }
+                                                            ],
+                                                    "Service":  [
+
+                                                                ],
+                                                    "Action":  [
+
+                                                               ]
+                                                },
+                   "cpu-priorityseparation":  {
+                                                  "Reg":  [
+                                                              {
+                                                                  "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+                                                                  "Name":  "Win32PrioritySeparation",
+                                                                  "Type":  "DWord"
+                                                              }
+                                                          ],
+                                                  "Service":  [
+
+                                                              ],
+                                                  "Action":  [
+
+                                                             ]
+                                              },
+                   "cpu-svchost-split":  {
+                                             "Reg":  [
+                                                         {
+                                                             "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control",
+                                                             "Name":  "SvcHostSplitThresholdInKB",
+                                                             "Type":  "DWord"
+                                                         }
+                                                     ],
+                                             "Service":  [
+
+                                                         ],
+                                             "Action":  [
+
+                                                        ]
+                                         },
+                   "cpu-systemresponsiveness":  {
+                                                    "Reg":  [
+                                                                {
+                                                                    "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+                                                                    "Name":  "SystemResponsiveness",
+                                                                    "Type":  "DWord"
+                                                                }
+                                                            ],
+                                                    "Service":  [
+
+                                                                ],
+                                                    "Action":  [
+
+                                                               ]
+                                                },
+                   "cpu-unpark":  {
+                                      "Reg":  [
+                                                  {
+                                                      "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings\\54533251-82be-4824-96c1-47b60b740d00\\0cc5b647-c1df-4637-891a-dec35c318583",
+                                                      "Name":  "ValueMax",
+                                                      "Type":  "DWord"
+                                                  }
+                                              ],
+                                      "Service":  [
+
+                                                  ],
+                                      "Action":  [
+
+                                                 ]
+                                  },
+                   "exp-bcd-dynamictick-off":  {
+                                                   "Reg":  [
+
+                                                           ],
+                                                   "Service":  [
+
+                                                               ],
+                                                   "Action":  [
+                                                                  "bcd.setvalue"
+                                                              ]
+                                               },
+                   "exp-hpet-off":  {
+                                        "Reg":  [
+
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+                                                       "bcd.setvalue"
+                                                   ]
+                                    },
+                   "exp-largesystemcache-WARN":  {
+                                                     "Reg":  [
+
+                                                             ],
+                                                     "Service":  [
+
+                                                                 ],
+                                                     "Action":  [
+
+                                                                ]
+                                                 },
+                   "game-apex-priority":  {
+                                              "Reg":  [
+                                                          {
+                                                              "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\r5apex.exe\\PerfOptions",
+                                                              "Name":  "CpuPriorityClass",
+                                                              "Type":  "DWord"
+                                                          },
+                                                          {
+                                                              "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\r5apex.exe\\PerfOptions",
+                                                              "Name":  "IoPriority",
+                                                              "Type":  "DWord"
+                                                          }
+                                                      ],
+                                              "Service":  [
+
+                                                          ],
+                                              "Action":  [
+
+                                                         ]
+                                          },
+                   "game-cs2-priority":  {
+                                             "Reg":  [
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cs2.exe\\PerfOptions",
+                                                             "Name":  "CpuPriorityClass",
+                                                             "Type":  "DWord"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cs2.exe\\PerfOptions",
+                                                             "Name":  "IoPriority",
+                                                             "Type":  "DWord"
+                                                         }
+                                                     ],
+                                             "Service":  [
+
+                                                         ],
+                                             "Action":  [
+
+                                                        ]
+                                         },
+                   "game-dvr-off":  {
+                                        "Reg":  [
+                                                    {
+                                                        "Path":  "HKCU:\\System\\GameConfigStore",
+                                                        "Name":  "GameDVR_Enabled",
+                                                        "Type":  "DWord"
+                                                    },
+                                                    {
+                                                        "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR",
+                                                        "Name":  "AllowGameDVR",
+                                                        "Type":  "DWord"
+                                                    }
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+
+                                                   ]
+                                    },
+                   "game-fc24-priority":  {
+                                              "Reg":  [
+                                                          {
+                                                              "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FC24.exe\\PerfOptions",
+                                                              "Name":  "CpuPriorityClass",
+                                                              "Type":  "DWord"
+                                                          },
+                                                          {
+                                                              "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FC24.exe\\PerfOptions",
+                                                              "Name":  "IoPriority",
+                                                              "Type":  "DWord"
+                                                          }
+                                                      ],
+                                              "Service":  [
+
+                                                          ],
+                                              "Action":  [
+
+                                                         ]
+                                          },
+                   "game-fivem-priority":  {
+                                               "Reg":  [
+                                                           {
+                                                               "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FiveM_b2699_GTAProcess.exe\\PerfOptions",
+                                                               "Name":  "CpuPriorityClass",
+                                                               "Type":  "DWord"
+                                                           },
+                                                           {
+                                                               "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FiveM_b2699_GTAProcess.exe\\PerfOptions",
+                                                               "Name":  "IoPriority",
+                                                               "Type":  "DWord"
+                                                           }
+                                                       ],
+                                               "Service":  [
+
+                                                           ],
+                                               "Action":  [
+
+                                                          ]
+                                           },
+                   "game-fortnite-priority":  {
+                                                  "Reg":  [
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FortniteClient-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FortniteClient-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              }
+                                                          ],
+                                                  "Service":  [
+
+                                                              ],
+                                                  "Action":  [
+
+                                                             ]
+                                              },
+                   "game-fso-global":  {
+                                           "Reg":  [
+                                                       {
+                                                           "Path":  "HKCU:\\System\\GameConfigStore",
+                                                           "Name":  "GameDVR_DXGIHonorFSEWindowsCompatible",
+                                                           "Type":  "DWord"
+                                                       },
+                                                       {
+                                                           "Path":  "HKCU:\\System\\GameConfigStore",
+                                                           "Name":  "GameDVR_FSEBehavior",
+                                                           "Type":  "DWord"
+                                                       },
+                                                       {
+                                                           "Path":  "HKCU:\\System\\GameConfigStore",
+                                                           "Name":  "GameDVR_FSEBehaviorMode",
+                                                           "Type":  "DWord"
+                                                       },
+                                                       {
+                                                           "Path":  "HKCU:\\System\\GameConfigStore",
+                                                           "Name":  "GameDVR_HonorUserFSEBehaviorMode",
+                                                           "Type":  "DWord"
+                                                       }
+                                                   ],
+                                           "Service":  [
+
+                                                       ],
+                                           "Action":  [
+
+                                                      ]
+                                       },
+                   "game-mode-on":  {
+                                        "Reg":  [
+                                                    {
+                                                        "Path":  "HKCU:\\SOFTWARE\\Microsoft\\GameBar",
+                                                        "Name":  "AutoGameModeEnabled",
+                                                        "Type":  "DWord"
+                                                    }
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+
+                                                   ]
+                                    },
+                   "game-thefinals-priority":  {
+                                                   "Reg":  [
+                                                               {
+                                                                   "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\Discovery.exe\\PerfOptions",
+                                                                   "Name":  "CpuPriorityClass",
+                                                                   "Type":  "DWord"
+                                                               },
+                                                               {
+                                                                   "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\Discovery.exe\\PerfOptions",
+                                                                   "Name":  "IoPriority",
+                                                                   "Type":  "DWord"
+                                                               }
+                                                           ],
+                                                   "Service":  [
+
+                                                               ],
+                                                   "Action":  [
+
+                                                              ]
+                                               },
+                   "game-valorant-iopriority":  {
+                                                    "Reg":  [
+                                                                {
+                                                                    "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\VALORANT-Win64-Shipping.exe\\PerfOptions",
+                                                                    "Name":  "IoPriority",
+                                                                    "Type":  "DWord"
+                                                                }
+                                                            ],
+                                                    "Service":  [
+
+                                                                ],
+                                                    "Action":  [
+
+                                                               ]
+                                                },
+                   "game-valorant-priority":  {
+                                                  "Reg":  [
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\VALORANT-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              }
+                                                          ],
+                                                  "Service":  [
+
+                                                              ],
+                                                  "Action":  [
+
+                                                             ]
+                                              },
+                   "game-warzone-priority":  {
+                                                 "Reg":  [
+                                                             {
+                                                                 "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cod.exe\\PerfOptions",
+                                                                 "Name":  "CpuPriorityClass",
+                                                                 "Type":  "DWord"
+                                                             },
+                                                             {
+                                                                 "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cod.exe\\PerfOptions",
+                                                                 "Name":  "IoPriority",
+                                                                 "Type":  "DWord"
+                                                             }
+                                                         ],
+                                                 "Service":  [
+
+                                                             ],
+                                                 "Action":  [
+
+                                                            ]
+                                             },
+                   "input-data-queue-16":  {
+                                               "Reg":  [
+                                                           {
+                                                               "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\kbdclass\\Parameters",
+                                                               "Name":  "KeyboardDataQueueSize",
+                                                               "Type":  "DWord"
+                                                           },
+                                                           {
+                                                               "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters",
+                                                               "Name":  "MouseDataQueueSize",
+                                                               "Type":  "DWord"
+                                                           }
+                                                       ],
+                                               "Service":  [
+
+                                                           ],
+                                               "Action":  [
+
+                                                          ]
+                                           },
+                   "input-pointer-precision-off":  {
+                                                       "Reg":  [
+                                                                   {
+                                                                       "Path":  "HKCU:\\Control Panel\\Mouse",
+                                                                       "Name":  "MouseSpeed",
+                                                                       "Type":  "String"
+                                                                   },
+                                                                   {
+                                                                       "Path":  "HKCU:\\Control Panel\\Mouse",
+                                                                       "Name":  "MouseThreshold1",
+                                                                       "Type":  "String"
+                                                                   },
+                                                                   {
+                                                                       "Path":  "HKCU:\\Control Panel\\Mouse",
+                                                                       "Name":  "MouseThreshold2",
+                                                                       "Type":  "String"
+                                                                   }
+                                                               ],
+                                                       "Service":  [
+
+                                                                   ],
+                                                       "Action":  [
+
+                                                                  ]
+                                                   },
+                   "input-usb-power-off":  {
+                                               "Reg":  [
+                                                           {
+                                                               "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\*\\Device Parameters",
+                                                               "Name":  "EnhancedPowerManagementEnabled",
+                                                               "Type":  "DWord"
+                                                           }
+                                                       ],
+                                               "Service":  [
+
+                                                           ],
+                                               "Action":  [
+
+                                                          ]
+                                           },
+                   "mem-clear-standby":  {
+                                             "Reg":  [
+
+                                                     ],
+                                             "Service":  [
+
+                                                         ],
+                                             "Action":  [
+
+                                                        ]
+                                         },
+                   "net-autotuning-off":  {
+                                              "Reg":  [
+
+                                                      ],
+                                              "Service":  [
+
+                                                          ],
+                                              "Action":  [
+                                                             "tcp.autotuning"
+                                                         ]
+                                          },
+                   "net-ipv6-off":  {
+                                        "Reg":  [
+                                                    {
+                                                        "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\TCPIP6\\Parameters",
+                                                        "Name":  "DisabledComponents",
+                                                        "Type":  "DWord"
+                                                    }
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+
+                                                   ]
+                                    },
+                   "net-msi-mode":  {
+                                        "Reg":  [
+                                                    {
+                                                        "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\*\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties",
+                                                        "Name":  "MSISupported",
+                                                        "Type":  "DWord"
+                                                    }
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+
+                                                   ]
+                                    },
+                   "net-mtu-1420":  {
+                                        "Reg":  [
+
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+                                                       "net.mtu"
+                                                   ]
+                                    },
+                   "net-nagle-off":  {
+                                         "Reg":  [
+                                                     {
+                                                         "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\*",
+                                                         "Name":  "TcpAckFrequency",
+                                                         "Type":  "DWord"
+                                                     },
+                                                     {
+                                                         "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\*",
+                                                         "Name":  "TCPNoDelay",
+                                                         "Type":  "DWord"
+                                                     }
+                                                 ],
+                                         "Service":  [
+
+                                                     ],
+                                         "Action":  [
+
+                                                    ]
+                                     },
+                   "net-ncsi-repair":  {
+                                           "Reg":  [
+                                                       {
+                                                           "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\NetworkConnectivityStatusIndicator",
+                                                           "Name":  "NoActiveProbe",
+                                                           "Type":  "DWord"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NlaSvc\\Parameters\\Internet",
+                                                           "Name":  "ActiveDnsProbeContent",
+                                                           "Type":  "String"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NlaSvc\\Parameters\\Internet",
+                                                           "Name":  "ActiveDnsProbeHost",
+                                                           "Type":  "String"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NlaSvc\\Parameters\\Internet",
+                                                           "Name":  "ActiveWebProbeContent",
+                                                           "Type":  "String"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NlaSvc\\Parameters\\Internet",
+                                                           "Name":  "ActiveWebProbeHost",
+                                                           "Type":  "String"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NlaSvc\\Parameters\\Internet",
+                                                           "Name":  "EnableActiveProbing",
+                                                           "Type":  "DWord"
+                                                       }
+                                                   ],
+                                           "Service":  [
+
+                                                       ],
+                                           "Action":  [
+
+                                                      ]
+                                       },
+                   "net-ndu-off":  {
+                                       "Reg":  [
+                                                   {
+                                                       "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Ndu",
+                                                       "Name":  "Start",
+                                                       "Type":  "DWord"
+                                                   }
+                                               ],
+                                       "Service":  [
+
+                                                   ],
+                                       "Action":  [
+
+                                                  ]
+                                   },
+                   "net-nic-powersave-off":  {
+                                                 "Reg":  [
+
+                                                         ],
+                                                 "Service":  [
+
+                                                             ],
+                                                 "Action":  [
+                                                                "net.nic-powersave"
+                                                            ]
+                                             },
+                   "net-nonbesteffort":  {
+                                             "Reg":  [
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Psched",
+                                                             "Name":  "NonBestEffortLimit",
+                                                             "Type":  "DWord"
+                                                         }
+                                                     ],
+                                             "Service":  [
+
+                                                         ],
+                                             "Action":  [
+
+                                                        ]
+                                         },
+                   "net-ntp-sync":  {
+                                        "Reg":  [
+
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+                                                       "time.ntp"
+                                                   ]
+                                    },
+                   "net-qos-cs2":  {
+                                       "Reg":  [
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Application Name",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "DSCP Value",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Local IP",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Local IP Prefix Length",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Local Port",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Protocol",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Remote IP",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Remote IP Prefix Length",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Remote Port",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Throttle Rate",
+                                                       "Type":  "String"
+                                                   },
+                                                   {
+                                                       "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\CS2",
+                                                       "Name":  "Version",
+                                                       "Type":  "String"
+                                                   }
+                                               ],
+                                       "Service":  [
+
+                                                   ],
+                                       "Action":  [
+
+                                                  ]
+                                   },
+                   "net-qos-fortnite":  {
+                                            "Reg":  [
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Application Name",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "DSCP Value",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Local Port",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Protocol",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Remote Port",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Throttle Rate",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Version",
+                                                            "Type":  "String"
+                                                        }
+                                                    ],
+                                            "Service":  [
+
+                                                        ],
+                                            "Action":  [
+
+                                                       ]
+                                        },
+                   "net-qos-thefinals":  {
+                                             "Reg":  [
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Application Name",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "DSCP Value",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Local Port",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Protocol",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Remote Port",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Throttle Rate",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Version",
+                                                             "Type":  "String"
+                                                         }
+                                                     ],
+                                             "Service":  [
+
+                                                         ],
+                                             "Action":  [
+
+                                                        ]
+                                         },
+                   "net-qos-valorant":  {
+                                            "Reg":  [
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Application Name",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "DSCP Value",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Local IP",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Local IP Prefix Length",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Local Port",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Protocol",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Remote IP",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Remote IP Prefix Length",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Remote Port",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Throttle Rate",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Valorant",
+                                                            "Name":  "Version",
+                                                            "Type":  "String"
+                                                        }
+                                                    ],
+                                            "Service":  [
+
+                                                        ],
+                                            "Action":  [
+
+                                                       ]
+                                        },
+                   "net-root-ca-update":  {
+                                              "Reg":  [
+
+                                                      ],
+                                              "Service":  [
+
+                                                          ],
+                                              "Action":  [
+                                                             "cert.rootsync"
+                                                         ]
+                                          },
+                   "net-tcp-latency":  {
+                                           "Reg":  [
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\*",
+                                                           "Name":  "TcpAckFrequency",
+                                                           "Type":  "DWord"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\*",
+                                                           "Name":  "TCPNoDelay",
+                                                           "Type":  "DWord"
+                                                       }
+                                                   ],
+                                           "Service":  [
+
+                                                       ],
+                                           "Action":  [
+
+                                                      ]
+                                       },
+                   "net-tcp-ports":  {
+                                         "Reg":  [
+                                                     {
+                                                         "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
+                                                         "Name":  "MaxUserPort",
+                                                         "Type":  "DWord"
+                                                     },
+                                                     {
+                                                         "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
+                                                         "Name":  "TcpTimedWaitDelay",
+                                                         "Type":  "DWord"
+                                                     }
+                                                 ],
+                                         "Service":  [
+
+                                                     ],
+                                         "Action":  [
+
+                                                    ]
+                                     },
+                   "net-throttling-off":  {
+                                              "Reg":  [
+                                                          {
+                                                              "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+                                                              "Name":  "NetworkThrottlingIndex",
+                                                              "Type":  "DWord"
+                                                          }
+                                                      ],
+                                              "Service":  [
+
+                                                          ],
+                                              "Action":  [
+
+                                                         ]
+                                          },
+                   "nv-hags":  {
+                                   "Reg":  [
+                                               {
+                                                   "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+                                                   "Name":  "HwSchMode",
+                                                   "Type":  "DWord"
+                                               }
+                                           ],
+                                   "Service":  [
+
+                                               ],
+                                   "Action":  [
+
+                                              ]
+                               },
+                   "nv-msi-mode":  {
+                                       "Reg":  [
+                                                   {
+                                                       "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\*\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties",
+                                                       "Name":  "MSISupported",
+                                                       "Type":  "DWord"
+                                                   }
+                                               ],
+                                       "Service":  [
+
+                                                   ],
+                                       "Action":  [
+
+                                                  ]
+                                   },
+                   "nv-pstate-laptop-skip":  {
+                                                 "Reg":  [
+
+                                                         ],
+                                                 "Service":  [
+
+                                                             ],
+                                                 "Action":  [
+
+                                                            ]
+                                             },
+                   "nv-telemetry-off":  {
+                                            "Reg":  [
+
+                                                    ],
+                                            "Service":  [
+
+                                                        ],
+                                            "Action":  [
+                                                           "schtasks.state"
+                                                       ]
+                                        },
+                   "pack-allgames-priority":  {
+                                                  "Reg":  [
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cod.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cod.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cs2.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\cs2.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\Discovery.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\Discovery.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FC24.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FC24.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FiveM_b2699_GTAProcess.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FiveM_b2699_GTAProcess.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FortniteClient-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\FortniteClient-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\r5apex.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\r5apex.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\VALORANT-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\VALORANT-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
+                                                                  "Type":  "DWord"
+                                                              }
+                                                          ],
+                                                  "Service":  [
+
+                                                              ],
+                                                  "Action":  [
+
+                                                             ]
+                                              },
+                   "pack-bloatware-xbox":  {
+                                               "Reg":  [
+                                                           {
+                                                               "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\GameDVR",
+                                                               "Name":  "AllowGameDVR",
+                                                               "Type":  "DWord"
+                                                           },
+                                                           {
+                                                               "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\OneDrive",
+                                                               "Name":  "DisableFileSyncNGSC",
+                                                               "Type":  "DWord"
+                                                           }
+                                                       ],
+                                               "Service":  [
+                                                               "XblAuthManager",
+                                                               "XblGameSave",
+                                                               "XboxGipSvc",
+                                                               "XboxNetApiSvc"
+                                                           ],
+                                               "Action":  [
+
+                                                          ]
+                                           },
+                   "pack-privacy-advanced":  {
+                                                 "Reg":  [
+                                                             {
+                                                                 "Path":  "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+                                                                 "Name":  "SilentInstalledAppsEnabled",
+                                                                 "Type":  "DWord"
+                                                             },
+                                                             {
+                                                                 "Path":  "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                                                                 "Name":  "ShowSyncProviderNotifications",
+                                                                 "Type":  "DWord"
+                                                             },
+                                                             {
+                                                                 "Path":  "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Search",
+                                                                 "Name":  "BingSearchEnabled",
+                                                                 "Type":  "DWord"
+                                                             },
+                                                             {
+                                                                 "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+                                                                 "Name":  "DisableLocalUserSecurityQuestions",
+                                                                 "Type":  "DWord"
+                                                             }
+                                                         ],
+                                                 "Service":  [
+
+                                                             ],
+                                                 "Action":  [
+
+                                                            ]
+                                             },
+                   "pack-qol-privacy":  {
+                                            "Reg":  [
+                                                        {
+                                                            "Path":  "HKCU:\\Control Panel\\Accessibility\\StickyKeys",
+                                                            "Name":  "Flags",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects",
+                                                            "Name":  "VisualFXSetting",
+                                                            "Type":  "DWord"
+                                                        },
+                                                        {
+                                                            "Path":  "HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer",
+                                                            "Name":  "DisableNotificationCenter",
+                                                            "Type":  "DWord"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+                                                            "Name":  "AllowTelemetry",
+                                                            "Type":  "DWord"
+                                                        }
+                                                    ],
+                                            "Service":  [
+
+                                                        ],
+                                            "Action":  [
+
+                                                       ]
+                                        },
+                   "pack-telemetry-tasks":  {
+                                                "Reg":  [
+
+                                                        ],
+                                                "Service":  [
+
+                                                            ],
+                                                "Action":  [
+                                                               "schtasks.state"
+                                                           ]
+                                            },
+                   "power-boost-aggressive":  {
+                                                  "Reg":  [
+
+                                                          ],
+                                                  "Service":  [
+
+                                                              ],
+                                                  "Action":  [
+                                                                 "power.boostmode"
+                                                             ]
+                                              },
+                   "power-hibernate-off":  {
+                                               "Reg":  [
+
+                                                       ],
+                                               "Service":  [
+
+                                                           ],
+                                               "Action":  [
+                                                              "power.hibernate"
+                                                          ]
+                                           },
+                   "power-highperf":  {
+                                          "Reg":  [
+
+                                                  ],
+                                          "Service":  [
+
+                                                      ],
+                                          "Action":  [
+                                                         "power.setactive"
+                                                     ]
+                                      },
+                   "power-plan-ultimate":  {
+                                               "Reg":  [
+
+                                                       ],
+                                               "Service":  [
+
+                                                           ],
+                                               "Action":  [
+                                                              "power.ultimate"
+                                                          ]
+                                           },
+                   "power-usb-suspend-off":  {
+                                                 "Reg":  [
+
+                                                         ],
+                                                 "Service":  [
+
+                                                             ],
+                                                 "Action":  [
+                                                                "power.usb-suspend"
+                                                            ]
+                                             },
+                   "priv-background-apps-off":  {
+                                                    "Reg":  [
+                                                                {
+                                                                    "Path":  "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications",
+                                                                    "Name":  "GlobalUserDisabled",
+                                                                    "Type":  "DWord"
+                                                                }
+                                                            ],
+                                                    "Service":  [
+
+                                                                ],
+                                                    "Action":  [
+
+                                                               ]
+                                                },
+                   "svc-diagtrack-off":  {
+                                             "Reg":  [
+
+                                                     ],
+                                             "Service":  [
+                                                             "DiagTrack"
+                                                         ],
+                                             "Action":  [
+
+                                                        ]
+                                         },
+                   "svc-edgeupdate-manual":  {
+                                                 "Reg":  [
+
+                                                         ],
+                                                 "Service":  [
+                                                                 "edgeupdate",
+                                                                 "edgeupdatem"
+                                                             ],
+                                                 "Action":  [
+
+                                                            ]
+                                             },
+                   "svc-sysmain-manual":  {
+                                              "Reg":  [
+
+                                                      ],
+                                              "Service":  [
+                                                              "SysMain"
+                                                          ],
+                                              "Action":  [
+
+                                                         ]
+                                          },
+                   "svc-wsearch-manual":  {
+                                              "Reg":  [
+
+                                                      ],
+                                              "Service":  [
+                                                              "WSearch"
+                                                          ],
+                                              "Action":  [
+
+                                                         ]
+                                          },
+                   "sys-global-timer-res":  {
+                                                "Reg":  [
+                                                            {
+                                                                "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+                                                                "Name":  "GlobalTimerResolutionRequests",
+                                                                "Type":  "DWord"
+                                                            }
+                                                        ],
+                                                "Service":  [
+
+                                                            ],
+                                                "Action":  [
+
+                                                           ]
+                                            },
+                   "sys-memcompression-off":  {
+                                                  "Reg":  [
+
+                                                          ],
+                                                  "Service":  [
+
+                                                              ],
+                                                  "Action":  [
+                                                                 "mmagent.memcompression"
+                                                             ]
+                                              },
+                   "sys-ntfs-lastaccess-off":  {
+                                                   "Reg":  [
+
+                                                           ],
+                                                   "Service":  [
+
+                                                               ],
+                                                   "Action":  [
+                                                                  "fsutil.lastaccess"
+                                                              ]
+                                               },
+                   "sys-startup-delay-off":  {
+                                                 "Reg":  [
+                                                             {
+                                                                 "Path":  "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize",
+                                                                 "Name":  "StartupDelayInMSec",
+                                                                 "Type":  "DWord"
+                                                             }
+                                                         ],
+                                                 "Service":  [
+
+                                                             ],
+                                                 "Action":  [
+
+                                                            ]
+                                             },
+                   "sys-vbs-off":  {
+                                       "Reg":  [
+                                                   {
+                                                       "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard",
+                                                       "Name":  "EnableVirtualizationBasedSecurity",
+                                                       "Type":  "DWord"
+                                                   }
+                                               ],
+                                       "Service":  [
+
+                                                   ],
+                                       "Action":  [
+                                                      "bcd.setvalue"
+                                                  ]
+                                   },
+                   "tool-dns-gaming":  {
+                                           "Reg":  [
+
+                                                   ],
+                                           "Service":  [
+
+                                                       ],
+                                           "Action":  [
+                                                          "dns.set"
+                                                      ]
+                                       },
+                   "util-dns-benchmark":  {
+                                              "Reg":  [
+
+                                                      ],
+                                              "Service":  [
+
+                                                          ],
+                                              "Action":  [
+                                                             "dns.set-servers"
+                                                         ]
+                                          },
+                   "visual-menu-delay-0":  {
+                                               "Reg":  [
+                                                           {
+                                                               "Path":  "HKCU:\\Control Panel\\Desktop",
+                                                               "Name":  "MenuShowDelay",
+                                                               "Type":  "String"
+                                                           }
+                                                       ],
+                                               "Service":  [
+
+                                                           ],
+                                               "Action":  [
+
+                                                          ]
+                                           }
+               }
+}

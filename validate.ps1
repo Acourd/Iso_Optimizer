@@ -1,7 +1,7 @@
 <#
   validate.ps1 — Red de seguridad del proyecto.
   Ejecutar DESPUES de que cualquier herramienta (Claude / Gemini / Antigravity) edite el codigo.
-  Comprueba 7 cosas y arregla el problema mas comun (BOM) automaticamente:
+  Comprueba 9 cosas y arregla el problema mas comun (BOM) automaticamente:
     1. Encoding UTF-8 con BOM en los .ps1   (auto-fix)
     2. Parseo sin errores de sintaxis
     3. La GUI se construye sin excepciones   (selftest headless)
@@ -9,8 +9,13 @@
     5. Seguridad del journal: ningun contenido importado puede ejecutar comandos
     6. Paridad fuentes <-> ISO_Optimizer.exe
     7. Perfiles: existen, apuntan a tweaks reales y respetan riesgo esperado
+    8. Contratos del journal: Engine\Contracts.json coincide con Catalog.ps1
+    9. Firma Authenticode del EXE (-RequireSignature la exige; sin el flag informa)
   No requiere admin. Salida clara PASS / FAIL.
 #>
+param(
+    [switch]$RequireSignature
+)
 $root = $PSScriptRoot
 # Archivos a validar
 $files = @(
@@ -72,21 +77,42 @@ if ($line) { Ok ($line -replace '.*SELFTEST:\s*','') }
 else { Bad "la GUI no se construyo"; $out | Select-Object -Last 6 | ForEach-Object { Write-Host "         $_" -ForegroundColor Red } }
 
 # 4) Motor de reversion (journal) en sandbox HKCU ---------------------------
-Write-Host "`n[4/7] Motor de reversion (journal)"
+Write-Host "`n[4/9] Motor de reversion (journal)"
 try {
     . "$root\Engine\Core.ps1"
     . "$root\Engine\Catalog.ps1"
     $script:Journal = Join-Path $env:TEMP 'iso_validate.jsonl'      # journal aislado, NO el real
     $script:JournalValidationWarned = $true
     if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
+    # Contrato sintetico solo para este test (sumado a los reales del catalogo).
+    $script:ExtraTweakIds += 'V_TEST'
+    $script:TestContracts = @{
+        'V_TEST' = [pscustomobject]@{
+            Reg     = @(
+                [pscustomobject]@{ Path = 'HKCU:\Control Panel\IsometriaTunerValidate'; Name = 'N'; Type = 'DWord' },
+                [pscustomobject]@{ Path = 'HKCU:\Control Panel\IsometriaTunerValidate'; Name = 'E'; Type = 'DWord' }
+            )
+            Service = @(); Action = @()
+        }
+    }
     $tp = 'HKCU:\Control Panel\IsometriaTunerValidate'
-    Set-RegValue -TweakId 'game-mode-on' -Path $tp -Name 'N' -Value 7 -Type DWord | Out-Null
+    reg delete 'HKCU\Control Panel\IsometriaTunerValidate' /f *> $null
+    Set-RegValue -TweakId 'V_TEST' -Path $tp -Name 'N' -Value 7 -Type DWord | Out-Null
     New-ItemProperty -Path $tp -Name 'E' -Value 99 -PropertyType DWord -Force | Out-Null
-    Set-RegValue -TweakId 'game-mode-on' -Path $tp -Name 'E' -Value 1 -Type DWord | Out-Null
-    Restore-Tweak -TweakId 'game-mode-on' | Out-Null
+    Set-RegValue -TweakId 'V_TEST' -Path $tp -Name 'E' -Value 1 -Type DWord | Out-Null
+    Restore-Tweak -TweakId 'V_TEST' | Out-Null
     $n = Get-RegValue $tp 'N'; $e = Get-RegValue $tp 'E'; $j = @(Get-Journal).Count
     if (($null -eq $n) -and ($e -eq 99) -and ($j -eq 0)) { Ok "reversion correcta (nuevo->borrado, previo->restaurado, journal limpio)" }
     else { Bad "reversion incorrecta: N=$n (esp <null>)  E=$e (esp 99)  journal=$j (esp 0)" }
+    if (Test-Path $tp) { Ok "clave conservada porque contenia un valor preexistente (E)" }
+    else { Bad "la clave fue eliminada aunque contenia el valor preexistente E" }
+
+    # Clave creada por el tweak y vacia tras revertir: debe eliminarse.
+    reg delete 'HKCU\Control Panel\IsometriaTunerValidate' /f *> $null
+    Set-RegValue -TweakId 'V_TEST' -Path $tp -Name 'N' -Value 5 -Type DWord | Out-Null
+    Restore-Tweak -TweakId 'V_TEST' | Out-Null
+    if (-not (Test-Path $tp)) { Ok "clave de registro creada por el tweak eliminada al revertir" }
+    else { Bad "la clave $tp sigue existiendo tras revertir" }
 
     # Una reversion que falla debe conservar la entrada (no perder recuperacion)
     $badEntry = '{"TweakId":"net-mtu-1420","Kind":"cmd","Action":"net.mtu","Reversible":true,"Params":{"Map":{"AdaptadorInexistenteXYZ":1500}}}'
@@ -100,13 +126,13 @@ try {
 } catch { Bad "excepcion en el motor: $($_.Exception.Message)" }
 
 # 5) Seguridad del journal ---------------------------------------------------
-Write-Host "`n[5/7] Seguridad del journal (sin ejecucion de contenido importado)"
+Write-Host "`n[5/9] Seguridad del journal (sin ejecucion de contenido importado)"
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-JournalSecurity.ps1"
-if ($LASTEXITCODE -eq 0) { Ok "journal blindado (allowlist + esquema estricto)" }
+if ($LASTEXITCODE -eq 0) { Ok "journal blindado (contratos exactos + allowlist + esquema)" }
 else { Bad "fallaron las pruebas de seguridad del journal" }
 
 # 6) Paridad fuentes <-> EXE -------------------------------------------------
-Write-Host "`n[6/7] Paridad fuentes <-> ISO_Optimizer.exe"
+Write-Host "`n[6/9] Paridad fuentes <-> ISO_Optimizer.exe"
 try {
     $exe = Join-Path $root 'ISO_Optimizer.exe'
     if (-not (Test-Path $exe)) { Bad "no existe ISO_Optimizer.exe (ejecuta build.ps1)" }
@@ -137,7 +163,7 @@ try {
 } catch { Bad "no se pudo verificar el EXE: $($_.Exception.Message)" }
 
 # 7) Perfiles ---------------------------------------------------------------
-Write-Host "`n[7/7] Perfiles"
+Write-Host "`n[7/9] Perfiles"
 try {
     if (-not $script:Catalog) {
         . "$root\Engine\Catalog.ps1"
@@ -179,6 +205,40 @@ try {
 
     if ($script:fail -eq $f0) { Ok "perfiles validos (ids y riesgos)" }
 } catch { Bad "excepcion validando perfiles: $($_.Exception.Message)" }
+
+# 8) Contratos del journal vs catalogo ---------------------------------------
+Write-Host "`n[8/9] Contratos del journal (Engine\Contracts.json)"
+try {
+    $tmpContracts = Join-Path $env:TEMP 'iso_contracts_check.json'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\New-JournalContracts.ps1" -OutPath $tmpContracts | Out-Null
+    if (-not (Test-Path $tmpContracts)) { Bad "no se pudo regenerar Contracts.json" }
+    else {
+        $expected = (Get-Content $tmpContracts -Raw -Encoding UTF8) | ConvertFrom-Json
+        $actualPath = Join-Path $root 'Engine\Contracts.json'
+        if (-not (Test-Path $actualPath)) { Bad "falta Engine\Contracts.json (genera con tools\New-JournalContracts.ps1)" }
+        else {
+            $actual = (Get-Content $actualPath -Raw -Encoding UTF8) | ConvertFrom-Json
+            $exp = $expected | ConvertTo-Json -Depth 8 -Compress
+            $act = $actual | ConvertTo-Json -Depth 8 -Compress
+            if ($exp -eq $act) { Ok "contratos sincronizados con Catalog.ps1" }
+            else { Bad "Engine\Contracts.json esta desactualizado: regenera con tools\New-JournalContracts.ps1" }
+        }
+        Remove-Item $tmpContracts -Force -ErrorAction SilentlyContinue
+    }
+} catch { Bad "no se pudieron verificar los contratos: $($_.Exception.Message)" }
+
+# 9) Firma Authenticode ------------------------------------------------------
+Write-Host "`n[9/9] Firma Authenticode del EXE"
+try {
+    $exePath = Join-Path $root 'ISO_Optimizer.exe'
+    if (-not (Test-Path $exePath)) { Bad "no existe ISO_Optimizer.exe" }
+    else {
+        $sig = Get-AuthenticodeSignature -FilePath $exePath
+        if ($sig.Status -eq 'Valid') { Ok "firma valida: $($sig.SignerCertificate.Subject)" }
+        elseif ($RequireSignature) { Bad "se requiere firma valida y el EXE esta en estado '$($sig.Status)'" }
+        else { Write-Host "  [WARN] EXE sin firma valida ('$($sig.Status)'); usa -RequireSignature en releases." -ForegroundColor Yellow }
+    }
+} catch { Bad "no se pudo verificar la firma: $($_.Exception.Message)" }
 
 # Resultado ------------------------------------------------------------------
 Write-Host ""
