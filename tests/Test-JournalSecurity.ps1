@@ -3,34 +3,46 @@
   ------------------------
   Prueba de seguridad del journal de reversion.
 
-  Objetivo: demostrar que NINGUN contenido de un Journal.json importado o
-  manipulado puede ejecutar comandos NI escribir en rutas/servicios/acciones
-  que su tweak no declara (contratos exactos de Engine\Contracts.json).
+  Objetivo: demostrar que NINGUNA entrada importada o manipulada puede
+  ejecutar comandos ni tocar recursos que su tweak no declara:
+    - TODA entrada del journal exige firma HMAC de esta maquina (no solo las
+      rutas con comodines).
+    - Firma falsificada / payload manipulado -> rechazado.
+    - Rutas Run / ImagePath / cruzadas / campos extra -> rechazado.
+    - Reinicio (misma clave) acepta; perdida de clave (otra clave) rechaza.
 
-  No requiere admin y no toca el journal real del usuario.
+  No requiere admin. Usa journal y clave aislados por LOCALAPPDATA temporal
+  para las pruebas de reinicio/pérdida.
 #>
 $root = Split-Path $PSScriptRoot -Parent
 $script:fail = 0
 $script:pass = 0
-
 function Ok ($m){ Write-Host "  [OK ] $m" -ForegroundColor Green; $script:pass++ }
 function Bad($m){ Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fail++ }
 
-function New-TestJournalLine {
-    param($Object)
-    return ($Object | ConvertTo-Json -Depth 8 -Compress)
-}
+function New-TestJournalLine { param($Object) return ($Object | ConvertTo-Json -Depth 8 -Compress) }
 
-function Test-EntryRejected {
+function Test-UnsignedRejected {
     param($Entry, [string]$Message)
     [System.IO.File]::WriteAllLines($script:Journal, @(New-TestJournalLine $Entry))
-    if (@(Get-Journal).Count -eq 0) { Ok $Message } else { Bad "$Message (la entrada fue aceptada)" }
+    if (@(Get-Journal).Count -eq 0) { Ok $Message } else { Bad "$Message (la entrada sin firma fue aceptada)" }
 }
 
-function Test-EntryAccepted {
-    param($Entry, [string]$Message)
-    [System.IO.File]::WriteAllLines($script:Journal, @(New-TestJournalLine $Entry))
-    if (@(Get-Journal).Count -eq 1) { Ok $Message } else { Bad "$Message (la entrada fue rechazada)" }
+function Test-SignedAccepted {
+    param([hashtable]$Entry, [string]$Message)
+    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Add-JournalEntry $Entry | Out-Null
+    if (@(Get-Journal).Count -eq 1) { Ok $Message } else { Bad "$Message (la entrada firmada fue rechazada)" }
+}
+
+function Invoke-IsolatedPowerShell {
+    param([string]$ScriptText)
+    $f = Join-Path $env:TEMP ("iso_child_{0}.ps1" -f ([guid]::NewGuid().ToString('N')))
+    Set-Content -Path $f -Value $ScriptText -Encoding UTF8
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $f 2>&1
+    $code = $LASTEXITCODE
+    Remove-Item $f -Force -ErrorAction SilentlyContinue
+    return @{ Output = (($out | Out-String).Trim()); Exit = $code }
 }
 
 # --- Entorno aislado ---------------------------------------------------------
@@ -47,141 +59,121 @@ try {
     Write-Host "`n=== ISOMETRY :: test de seguridad del journal ===`n" -ForegroundColor Cyan
 
     # 1) Ejecucion arbitraria con RevertCmd (formato antiguo) ------------------
-    $evil = New-TestJournalLine @{
+    $legit = @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } } }
+    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Add-JournalEntry $legit | Out-Null   # entrada firmada y valida (falla al revertir, sin tocar el sistema)
+    Add-Content -Path $script:Journal -Value (New-TestJournalLine @{
         TweakId = 'net-mtu-1420'; Kind = 'cmd'
         RevertCmd = "New-Item -Path '$canary' -Force | Out-Null"
-    }
-    # Entrada valida de contrato que falla sin tocar el sistema (adaptador inexistente).
-    $legit = @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } } }
-    [System.IO.File]::WriteAllLines($script:Journal, @($evil, (New-TestJournalLine $legit)))
-
+    })
     $loaded = @(Get-Journal)
-    if ($loaded.Count -eq 1 -and "$($loaded[0].Kind)" -eq 'cmd') { Ok 'entrada con RevertCmd crudo rechazada; contrato valido conservado' }
-    else { Bad "Get-Journal devolvio $($loaded.Count) entradas (esperado 1 cmd)" }
+    if ($loaded.Count -eq 1 -and -not (Test-Path $canary)) { Ok 'entrada sin firma con RevertCmd crudo rechazada' }
+    else { Bad "Get-Journal devolvio $($loaded.Count) entradas (esperado 1)" }
+    Restore-Tweak -TweakId 'net-mtu-1420' | Out-Null
+    if (-not (Test-Path $canary)) { Ok 'Restore-Tweak no ejecuto el RevertCmd no firmado' }
+    else { Bad 'EJECUCION ARBITRARIA: el canary fue creado' }
 
-    $res = Restore-Tweak -TweakId 'net-mtu-1420'
-    if (-not (Test-Path $canary)) { Ok 'Restore-Tweak no ejecuto el RevertCmd malicioso (canary ausente)' }
-    else { Bad 'EJECUCION ARBITRARIA: el canary fue creado por el journal' }
+    # 2) Entradas SIN firma rechazadas en TODOS los tipos -----------------------
+    Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'registro concreto sin firma rechazado'
+    Test-UnsignedRejected @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'Ethernet' = 1500 } } } 'comando sin firma rechazado'
+    Test-UnsignedRejected @{ TweakId = 'svc-sysmain-manual'; Kind = 'service'; Name = 'SysMain'; OldValue = 'Auto' } 'servicio sin firma rechazado'
+    Test-UnsignedRejected @{ TweakId = 'net-root-ca-update'; Kind = 'cmd'; Action = 'cert.rootsync'; Reversible = $true; Params = @{ Thumbs = @('AB12CD34EF567890AB12CD34EF567890AB12CD34') } } 'cmd forjado (cert.rootsync) sin firma rechazado'
 
-    # 2) Accion no allowlist ---------------------------------------------------
-    Test-EntryRejected @{
-        TweakId = 'game-mode-on'; Kind = 'cmd'; Action = 'evil.action'; Params = @{}; Reversible = $true
-    } 'accion fuera del allowlist rechazada'
+    # 3) Acciones/tweaks/rutas no permitidas ------------------------------------
+    Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'cmd'; Action = 'evil.action'; Params = @{}; Reversible = $true } 'accion fuera del allowlist rechazada'
+    Test-UnsignedRejected @{ TweakId = 'tweak-inexistente'; Kind = 'reg'; Path = 'HKCU:\Control Panel\X'; Name = 'N'; OldValue = 0; OldType = 'DWord'; Existed = $false } 'tweak desconocido rechazado'
+    Test-UnsignedRejected @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ "Ethernet'; Start-Process calc #" = 1500 } } } 'parametros con inyeccion rechazados'
+    Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; Name = 'Evil'; OldValue = 'C:\evil.exe'; OldType = 'String'; Existed = $true } 'ruta Run (HKCU) rechazada'
+    Test-UnsignedRejected @{ TweakId = 'cpu-systemresponsiveness'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\EvilSvc'; Name = 'ImagePath'; OldValue = 'C:\evil.exe'; OldType = 'String'; Existed = $true } 'ImagePath falso en HKLM rechazado'
+    Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR'; Name = 'AllowGameDVR'; OldValue = 1; OldType = 'DWord'; Existed = $true } 'ruta de otro tweak rechazada'
+    Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'cmd'; Action = 'power.setactive'; Reversible = $true; Params = @{ Scheme = 'SCHEME_MIN' } } 'accion cruzada rechazada'
+    Test-UnsignedRejected @{ TweakId = 'svc-sysmain-manual'; Kind = 'service'; Name = 'DiagTrack'; OldValue = 'Auto' } 'servicio no declarado por el tweak rechazado'
+    Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; Name = 'Evil'; OldValue = 'x'; OldType = 'String'; Existed = $true; Extra = 'ignorame'; RevertCmd = 'calc' } 'campos extra no saltan la validacion'
 
-    # 3) Tweak desconocido -----------------------------------------------------
-    Test-EntryRejected @{
-        TweakId = 'tweak-inexistente'; Kind = 'reg'; Path = 'HKCU:\Control Panel\X'
-        Name = 'N'; OldValue = 0; OldType = 'DWord'; Existed = $false
-    } 'tweak desconocido rechazado'
-
-    # 4) Parametros maliciosos en accion valida --------------------------------
-    Test-EntryRejected @{
-        TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true
-        Params = @{ Map = @{ "Ethernet'; Start-Process calc #" = 1500 } }
-    } 'parametros con inyeccion rechazados'
-
-    # 5) PERSISTENCIA: tweak conocido + ruta Run -------------------------------
-    Test-EntryRejected @{
-        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-        Name = 'Evil'; OldValue = 'C:\evil.exe'; OldType = 'String'; Existed = $true
-    } 'ruta Run (HKCU) rechazada por contrato'
-
-    Test-EntryRejected @{
-        TweakId = 'cpu-systemresponsiveness'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\EvilSvc'
-        Name = 'ImagePath'; OldValue = 'C:\evil.exe'; OldType = 'String'; Existed = $true
-    } 'ImagePath de servicio falso en HKLM rechazado por contrato'
-
-    # 6) Ruta valida pero de OTRO tweak (acciones cruzadas) ---------------------
-    Test-EntryRejected @{
-        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR'
-        Name = 'AllowGameDVR'; OldValue = 1; OldType = 'DWord'; Existed = $true
-    } 'ruta de otro tweak rechazada'
-
-    Test-EntryRejected @{
-        TweakId = 'game-mode-on'; Kind = 'cmd'; Action = 'power.setactive'; Reversible = $true
-        Params = @{ Scheme = 'SCHEME_MIN' }
-    } 'accion cruzada (game-mode-on no declara power.setactive) rechazada'
-
-    Test-EntryRejected @{
-        TweakId = 'svc-sysmain-manual'; Kind = 'service'; Name = 'DiagTrack'; OldValue = 'Auto'
-    } 'servicio no declarado por el tweak rechazado'
-
-    # 7) Campo extra no salta el contrato --------------------------------------
-    Test-EntryRejected @{
-        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-        Name = 'Evil'; OldValue = 'x'; OldType = 'String'; Existed = $true; Extra = 'ignorame'; RevertCmd = 'calc'
-    } 'campos extra no saltan la validacion de contrato'
-
-    # 8) Entrada legitima de contrato aceptada ---------------------------------
-    Test-EntryAccepted @{
-        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'
-        Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true; NewValue = 1
-    } 'entrada valida segun contrato aceptada'
-
-    # 8b) Rutas dinamicas SIN firma local: rechazadas --------------------------
+    # 4) Rutas dinamicas: sin firma rechazadas; firmadas aceptadas ---------------
     $wildPath = 'HKLM:\SYSTEM\CurrentControlSet\Enum\PCI\VEN_10DE&DEV_9999\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties'
-    Test-EntryRejected @{
-        TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath
-        Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true
-    } 'ruta dinamica (Enum\*) sin firma HMAC rechazada (no abarca dispositivos no capturados)'
-
-    Test-EntryRejected @{
-        TweakId = 'net-tcp-latency'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{fake-guid}'
-        Name = 'TcpAckFrequency'; OldValue = 0; OldType = 'DWord'; Existed = $true
-    } 'ruta dinamica (Interfaces\*) sin firma HMAC rechazada'
-
-    Test-EntryRejected @{
-        TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Enum\*\Device Parameters'
-        Name = 'X'; OldValue = 0; OldType = 'DWord'; Existed = $false
-    } 'ruta con comodin literal (*) en el journal rechazada'
-
-    # 8c) La misma ruta dinamica FIRMADA por la maquina si se acepta -----------
+    Test-UnsignedRejected @{ TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath; Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'ruta dinamica (Enum\*) sin firma rechazada'
+    Test-UnsignedRejected @{ TweakId = 'net-tcp-latency'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{fake-guid}'; Name = 'TcpAckFrequency'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'ruta dinamica (Interfaces\*) sin firma rechazada'
+    Test-UnsignedRejected @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKLM:\SYSTEM\CurrentControlSet\Enum\*\Device Parameters'; Name = 'X'; OldValue = 0; OldType = 'DWord'; Existed = $false } 'comodin literal (*) en el journal rechazado'
     if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
-    $sigId = Add-JournalEntry @{
-        TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath
-        Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true
-    }
-    if (@(Get-Journal).Count -eq 1) { Ok 'ruta dinamica firmada localmente aceptada (proveniencia verificada)' }
-    else { Bad 'una entrada firmada localmente fue rechazada' }
+    Add-JournalEntry @{ TweakId = 'net-msi-mode'; Kind = 'reg'; Path = $wildPath; Name = 'MSISupported'; OldValue = 0; OldType = 'DWord'; Existed = $true } | Out-Null
+    if (@(Get-Journal).Count -eq 1) { Ok 'ruta dinamica firmada localmente aceptada (proveniencia verificada)' } else { Bad 'una entrada firmada localmente fue rechazada' }
 
-    # 9) Import-Journal solo fusiona lo valido ---------------------------------
+    # 5) Entradas firmadas validas aceptadas ------------------------------------
+    Test-SignedAccepted @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true; NewValue = 1 } 'registro concreto firmado aceptado'
+    Test-SignedAccepted @{ TweakId = 'svc-sysmain-manual'; Kind = 'service'; Name = 'SysMain'; OldValue = 'Auto'; WasRunning = $true; NewValue = 'Manual' } 'servicio firmado aceptado'
+    Test-SignedAccepted @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'Ethernet' = 1500 } } } 'comando firmado aceptado'
+
+    # 6) Firma falsificada / payload manipulado ---------------------------------
+    Test-SignedAccepted @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'entrada firmada para prueba de firma falsificada' | Out-Null
+    $line = (Get-Content $script:Journal -TotalCount 1)
+    $obj = $line | ConvertFrom-Json
+    $obj.Sig = 'AAAA' + $obj.Sig.Substring(4)
+    [System.IO.File]::WriteAllLines($script:Journal, @(($obj | ConvertTo-Json -Depth 8 -Compress)))
+    if (@(Get-Journal).Count -eq 0) { Ok 'firma falsificada rechazada' } else { Bad 'se acepto una firma falsificada' }
+
+    Test-SignedAccepted @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true } 'entrada firmada para prueba de payload manipulado' | Out-Null
+    $obj = (Get-Content $script:Journal -TotalCount 1) | ConvertFrom-Json
+    $obj.OldValue = 1   # payload manipulado, firma intacta
+    [System.IO.File]::WriteAllLines($script:Journal, @(($obj | ConvertTo-Json -Depth 8 -Compress)))
+    if (@(Get-Journal).Count -eq 0) { Ok 'payload manipulado con firma original rechazado' } else { Bad 'se acepto un payload manipulado' }
+
+    # 7) Import-Journal ----------------------------------------------------------
     $importPath = Join-Path $env:TEMP ("iso_sec_import_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
-    $garbage = 'esto no es json'
-    $evil5 = New-TestJournalLine @{
-        TweakId = 'game-mode-on'; Kind = 'cmd'
-        RevertCmd = "New-Item -Path '$canary' -Force | Out-Null"
-    }
-    [System.IO.File]::WriteAllLines($script:Journal, @((New-TestJournalLine $legit)))
-    [System.IO.File]::WriteAllLines($importPath, @($evil5, (New-TestJournalLine $legit), $garbage))
+    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Add-JournalEntry @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true } | Out-Null
+    $signedLine = (Get-Content $script:Journal -TotalCount 1)
+    $evil5 = New-TestJournalLine @{ TweakId = 'game-mode-on'; Kind = 'cmd'; RevertCmd = "New-Item -Path '$canary' -Force | Out-Null" }
+    [System.IO.File]::WriteAllLines($importPath, @($evil5, $signedLine, 'esto no es json'))
     $imp = Import-Journal -Path $importPath
     if ($imp.Imported -eq 0 -and $imp.Rejected -eq 2) { Ok 'Import-Journal rechazo todo lo no confiable' }
     else { Bad "Import-Journal: imported=$($imp.Imported) rejected=$($imp.Rejected) duplicate=$($imp.Duplicates) (esperado 0/2/1)" }
 
-    # 10) Invoke-TweakCmd rechaza acciones desconocidas ------------------------
+    # 8) Reinicio (misma clave) y perdida de clave (otra clave) ------------------
+    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    $childA = @"
+. '$root\Engine\Core.ps1'
+. '$root\Engine\Catalog.ps1'
+`$script:Journal = '$($script:Journal)'
+`$script:LogDir = '$($env:TEMP)'; `$script:LogFile = Join-Path '$($env:TEMP)' 'iso_child_a.log'
+Add-JournalEntry @{ TweakId='game-mode-on'; Kind='reg'; Path='HKCU:\SOFTWARE\Microsoft\GameBar'; Name='AutoGameModeEnabled'; OldValue=0; OldType='DWord'; Existed=`$true } | Out-Null
+Write-Output ('COUNT=' + @(Get-Journal).Count)
+"@
+    $rA = Invoke-IsolatedPowerShell $childA
+    if ($rA.Output -match 'COUNT=1') { Ok 'reinicio: la entrada firmada se valida en un proceso nuevo (misma clave)' } else { Bad "reinicio: hijo A devolvio '$($rA.Output)'" }
+
+    $otherLocal = Join-Path $env:TEMP ("iso_localkey_{0}" -f ([guid]::NewGuid().ToString('N')))
+    New-Item -ItemType Directory -Path $otherLocal -Force | Out-Null
+    $childB = @"
+`$env:LOCALAPPDATA = '$otherLocal'
+. '$root\Engine\Core.ps1'
+. '$root\Engine\Catalog.ps1'
+`$script:Journal = '$($script:Journal)'
+`$script:LogDir = '$($env:TEMP)'; `$script:LogFile = Join-Path '$($env:TEMP)' 'iso_child_b.log'
+Write-Output ('COUNT=' + @(Get-Journal).Count)
+"@
+    $rB = Invoke-IsolatedPowerShell $childB
+    if ($rB.Output -match 'COUNT=0') { Ok 'perdida de clave: con otra clave las entradas firmadas se rechazan' } else { Bad "perdida de clave: hijo B devolvio '$($rB.Output)'" }
+    Remove-Item $otherLocal -Recurse -Force -ErrorAction SilentlyContinue
+
+    # 9) API de mutacion ---------------------------------------------------------
+    [System.IO.File]::WriteAllLines($script:Journal, @(''))
     $threw = $false
     try { Invoke-TweakCmd -TweakId 'game-mode-on' -Action 'evil' -ApplyParams @{} -RevertParams @{} } catch { $threw = $true }
     if ($threw) { Ok 'Invoke-TweakCmd rechaza acciones fuera del allowlist' } else { Bad 'Invoke-TweakCmd acepto una accion desconocida' }
 
-    # 11) Parametros de reversion invalidos se detectan ANTES de aplicar -------
     $jBefore = @(Get-Journal).Count
     $threw = $false
-    try {
-        Invoke-TweakCmd -TweakId 'net-mtu-1420' -Action 'net.mtu' -ApplyParams @{} -RevertParams @{ Map = @{ "bad'name" = 1500 } }
-    } catch { $threw = $true }
-    if ($threw -and @(Get-Journal).Count -eq $jBefore) { Ok 'reversion invalida detectada antes de aplicar (nada journalizado)' }
-    else { Bad 'se aplico un cambio con reversion invalida' }
+    try { Invoke-TweakCmd -TweakId 'net-mtu-1420' -Action 'net.mtu' -ApplyParams @{} -RevertParams @{ Map = @{ "bad'name" = 1500 } } } catch { $threw = $true }
+    if ($threw -and @(Get-Journal).Count -eq $jBefore) { Ok 'reversion invalida detectada antes de aplicar (nada journalizado)' } else { Bad 'se aplico un cambio con reversion invalida' }
 
-    # 12) Codigos de salida reales ---------------------------------------------
     $bad = Invoke-TweakCommand 'cmd /c exit 3'
     $good = Invoke-TweakCommand 'cmd /c exit 0'
     if (-not $bad.Ok -and $good.Ok) { Ok 'Invoke-TweakCommand detecta exit codes no cero' } else { Bad "exit codes: bad.Ok=$($bad.Ok) good.Ok=$($good.Ok)" }
 
-    # 13) Entradas fallidas se retienen en el journal --------------------------
-    $failing = @{
-        TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true
-        Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } }
-    }
-    [System.IO.File]::WriteAllLines($script:Journal, @(New-TestJournalLine $failing))
+    # 10) Entradas fallidas se retienen -----------------------------------------
+    if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force }
+    Add-JournalEntry @{ TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true; Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } } } | Out-Null
     $r = Restore-Tweak -TweakId 'net-mtu-1420'
     if ($r.Failed -eq 1 -and @(Get-Journal).Count -eq 1) { Ok 'reversion fallida conserva la entrada para reintento' }
     else { Bad "reversion fallida: failed=$($r.Failed) journal=$(@(Get-Journal).Count) (esperado 1 y 1)" }

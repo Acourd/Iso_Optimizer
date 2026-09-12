@@ -39,7 +39,7 @@ $script:TestContracts = @{
             [pscustomobject]@{ Path = $txKey2; Name = 'C'; Type = 'DWord' }
         )
         Service = @('SysMain')
-        Action  = @('test.ok','test.fail')
+        Action  = @('test.ok','test.fail','test.snap')
     }
 }
 $script:CmdActions['test.ok'] = [pscustomobject]@{
@@ -52,7 +52,20 @@ $script:CmdActions['test.fail'] = [pscustomobject]@{
     Build = { param($p) 'cmd /c exit 3' }
     BuildRevert = { param($p) 'cmd /c exit 4' }
     Validate = { param($p) $true }
-    PreSnapshot = $null; PostSnapshot = $null
+    PreSnapshot = $null; PostSnapshot = $null; Recover = $null
+}
+# Accion con snapshot (simula cert.rootsync) para probar pending/recuperacion.
+$script:txSnapBefore = @('a')
+$script:txSnapAfter = @('a','b')
+$script:txSnapCurrent = @('a')
+$script:txMarker = Join-Path $env:TEMP ("iso_tx_marker_{0}.txt" -f ([guid]::NewGuid().ToString('N')))
+$script:CmdActions['test.snap'] = [pscustomobject]@{
+    Build = { param($p) 'cmd /c exit 0' }
+    BuildRevert = { param($p) "Set-Content -LiteralPath '$script:txMarker' -Value 'reverted'" }
+    Validate = { param($p) return $p.ContainsKey('Thumbs') }
+    PreSnapshot = { param($ap) return @{ Before = @($script:txSnapBefore) } }
+    PostSnapshot = { param($snap, $ap) return @{ Thumbs = @($script:txSnapAfter) } }
+    Recover = { param($snap) return @{ Thumbs = @($script:txSnapCurrent | Where-Object { @($snap.Before) -notcontains $_ }) } }
 }
 
 function Remove-TestKey {
@@ -156,8 +169,42 @@ try {
     $def = $script:CmdActions['time.ntp']
     $cmdNoRun = & $def.BuildRevert @{ StartType='Automatic'; Type='NT5DS'; NtpServer=''; HadNtpServer=$false; WasRunning=$false }
     $cmdRun = & $def.BuildRevert @{ StartType='Automatic'; Type='NT5DS'; NtpServer=''; HadNtpServer=$false; WasRunning=$true }
-    if (("$cmdNoRun" -match 'Stop-Service -Name w32time') -and ("$cmdRun" -notmatch 'Stop-Service -Name w32time')) { Ok 'NTP: revert detiene w32time solo si estaba detenido' }
-    else { Bad 'NTP: el revert no respeta el estado de ejecucion original' }
+    if (("$cmdNoRun" -notmatch 'Start-Service') -and ("$cmdNoRun" -notmatch 'Restart-Service') -and ("$cmdNoRun" -match 'Stop-Service') -and ("$cmdRun" -match 'Restart-Service')) {
+        Ok 'NTP: si estaba detenido no lo arranca (ni reinicia); si estaba activo lo relanza'
+    } else { Bad 'NTP: el revert no respeta el estado de ejecucion original' }
+
+    # 9) Transaccion POR TWEAK: fallo intermedio revierte lo ya aplicado --------
+    Remove-TestKey; Reset-Journal
+    $applyFail = {
+        Set-RegValue -TweakId 'V_TX' -Path $txKey -Name 'A' -Value 7 -Type DWord
+        Set-RegValue -TweakId 'V_TX' -Path $txKey -Name 'B' -Value 8 -Type DWord
+        throw 'fallo intermedio simulado'
+    }
+    $res = Invoke-TweakTransaction -TweakId 'V_TX' -Apply $applyFail
+    if ((-not $res.Ok) -and $res.Compensated -and -not (Test-Path $txKey) -and @(Get-Journal).Count -eq 0) {
+        Ok 'fallo entre dos mutaciones reales: ambas se revierten (transaccion por tweak)'
+    } else {
+        Bad "transaccion por tweak: ok=$($res.Ok) comp=$($res.Compensated) key=$(Test-Path $txKey) journal=$(@(Get-Journal).Count)"
+    }
+
+    # 10) PostSnapshot: entrada PENDING antes de mutar y final al terminar ------
+    Reset-Journal; Remove-TestKey
+    Invoke-TweakCmd -TweakId 'V_TX' -Action 'test.snap' -ApplyParams @{} -RevertParams $null
+    $j = @(Get-Journal)
+    if ($j.Count -eq 1 -and -not [bool]$j[0].Pending -and @($j[0].Params.Thumbs).Count -eq 2) {
+        Ok 'accion con snapshot: journal final firmado con el delta real'
+    } else { Bad "snapshot: journal=$($j.Count) pending=$([bool]$j[0].Pending) thumbs=$(@($j[0].Params.Thumbs).Count)" }
+    Reset-Journal
+
+    # 11) Crash simulado: entrada PENDING se recupera al revertir ---------------
+    Add-JournalEntry @{ TweakId='V_TX'; Kind='cmd'; Action='test.snap'; Pending=$true; Before=@{ Before=@('a') } } | Out-Null
+    $script:txSnapCurrent = @('a','x')   # 'x' se agrego antes del crash
+    Remove-Item $script:txMarker -Force -ErrorAction SilentlyContinue
+    $rr = Restore-Tweak -TweakId 'V_TX'
+    $markerOk = (Test-Path $script:txMarker) -and ((Get-Content $script:txMarker -Raw).Trim() -eq 'reverted')
+    if ($rr.Failed -eq 0 -and $markerOk -and @(Get-Journal).Count -eq 0) {
+        Ok 'crash a mitad de apply: la entrada pending dispara la recuperacion del delta'
+    } else { Bad "crash pending: failed=$($rr.Failed) marker=$markerOk journal=$(@(Get-Journal).Count)" }
 
     Write-Host ""
     if ($script:fail -eq 0) { Write-Host "==> PASS  [OK]  Transacciones: $($script:pass) comprobaciones." -ForegroundColor Green }
@@ -167,6 +214,7 @@ try {
     Remove-Item Function:\Set-Service -ErrorAction SilentlyContinue
     if (Test-Path $script:Journal) { Remove-Item $script:Journal -Force -ErrorAction SilentlyContinue }
     if (Test-Path $script:LogFile) { Remove-Item $script:LogFile -Force -ErrorAction SilentlyContinue }
+    if ($script:txMarker -and (Test-Path $script:txMarker)) { Remove-Item $script:txMarker -Force -ErrorAction SilentlyContinue }
     Remove-TestKey
 }
 

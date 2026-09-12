@@ -68,13 +68,15 @@ foreach ($f in $files) {
 }
 
 # 3) Selftest de la GUI (headless) ------------------------------------------
-Write-Host "`n[3/7] Construccion de la GUI (selftest)"
+Write-Host "`n[3/9] Construccion de la GUI (selftest)"
 $env:ISOMETRIA_NOSHOW = '1'
 $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\IsometryProtocol.ps1" 2>&1
 $env:ISOMETRIA_NOSHOW = $null
 $line = ($out | Where-Object { $_ -match 'SELFTEST' } | Select-Object -First 1)
-if ($line) { Ok ($line -replace '.*SELFTEST:\s*','') }
-else { Bad "la GUI no se construyo"; $out | Select-Object -Last 6 | ForEach-Object { Write-Host "         $_" -ForegroundColor Red } }
+if ($line) {
+    $script:SourceSelftest = ($line -replace '.*SELFTEST:\s*','').Trim()
+    Ok $script:SourceSelftest
+} else { Bad "la GUI no se construyo"; $out | Select-Object -Last 6 | ForEach-Object { Write-Host "         $_" -ForegroundColor Red } }
 
 # 4) Motor de reversion (journal) en sandbox HKCU ---------------------------
 Write-Host "`n[4/9] Motor de reversion (journal)"
@@ -115,8 +117,11 @@ try {
     else { Bad "la clave $tp sigue existiendo tras revertir" }
 
     # Una reversion que falla debe conservar la entrada (no perder recuperacion)
-    $badEntry = '{"TweakId":"net-mtu-1420","Kind":"cmd","Action":"net.mtu","Reversible":true,"Params":{"Map":{"AdaptadorInexistenteXYZ":1500}}}'
-    [System.IO.File]::WriteAllLines($script:Journal, @($badEntry))
+    if (Test-Path $script:Journal) { [System.IO.File]::Delete($script:Journal) }
+    Add-JournalEntry @{
+        TweakId = 'net-mtu-1420'; Kind = 'cmd'; Action = 'net.mtu'; Reversible = $true
+        Params = @{ Map = @{ 'AdaptadorInexistenteXYZ' = 1500 } }
+    } | Out-Null
     $rr = Restore-Tweak -TweakId 'net-mtu-1420'
     if ($rr.Failed -eq 1 -and @(Get-Journal).Count -eq 1) { Ok "reversion fallida conserva la entrada (reintentable)" }
     else { Bad "reversion fallida perdio la entrada: failed=$($rr.Failed) journal=$(@(Get-Journal).Count)" }
@@ -158,6 +163,31 @@ try {
                 $max = [Math]::Min($emb.Length, $expected.Length)
                 while ($diffAt -lt $max -and $emb[$diffAt] -eq $expected[$diffAt]) { $diffAt++ }
                 Bad "EXE desactualizado: primera diferencia en el caracter $diffAt (rebuild con build.ps1)"
+            }
+
+            # Comportamiento real del EXE: se ejecuta headless y se compara su
+            # selftest con el de las fuentes (requiere proceso elevado por el
+            # manifiesto requireAdministrator).
+            $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            if ($isAdmin) {
+                $selfFile = Join-Path $env:TEMP 'iso_exe_selftest.txt'
+                Remove-Item $selfFile -Force -ErrorAction SilentlyContinue
+                $env:ISOMETRIA_NOSHOW = '1'
+                $env:ISOMETRIA_SELFTEST_FILE = $selfFile
+                try {
+                    $proc = Start-Process -FilePath $exe -PassThru -Wait
+                    $exeExit = $proc.ExitCode
+                } finally {
+                    $env:ISOMETRIA_NOSHOW = $null
+                    $env:ISOMETRIA_SELFTEST_FILE = $null
+                }
+                $exeLine = ''
+                if (Test-Path $selfFile) { $exeLine = ((Get-Content $selfFile -Raw) -replace '^SELFTEST:\s*','').Trim() }
+                Remove-Item $selfFile -Force -ErrorAction SilentlyContinue
+                if ($exeExit -eq 0 -and $exeLine -eq $script:SourceSelftest) { Ok "el EXE ejecutado produce el mismo selftest que las fuentes ($exeLine)" }
+                else { Bad "comportamiento del EXE distinto: exit=$exeExit selftest='$exeLine' (fuente='$($script:SourceSelftest)')" }
+            } else {
+                Write-Host "  [WARN] proceso no elevado: no se pudo ejecutar el EXE headless para comparar comportamiento." -ForegroundColor Yellow
             }
         }
     }

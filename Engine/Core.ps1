@@ -389,22 +389,10 @@ function Get-JournalSigningKey {
             $script:JournalKey = $key
         }
     } catch {
-        # Respaldo: clave local del directorio de la app (requiere admin para escribir).
-        try {
-            $fallback = Join-Path $script:EngineDir 'journal.key'
-            if (Test-Path $fallback) {
-                $script:JournalKey = [System.IO.File]::ReadAllBytes($fallback)
-            } else {
-                $key = New-Object byte[] 32
-                $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-                $rng.GetBytes($key); $rng.Dispose()
-                [System.IO.File]::WriteAllBytes($fallback, $key)
-                $script:JournalKey = $key
-            }
-        } catch {
-            $script:JournalKeyUnavailable = $true
-            Write-Log "Firma de journal no disponible: $($_.Exception.Message)" 'WARN'
-        }
+        # Sin clave protegida no hay firma: se falla en cerrado (no se muta y
+        # no se aceptan entradas). No existe fallback en texto plano.
+        $script:JournalKeyUnavailable = $true
+        Write-Log "Firma de journal no disponible (DPAPI): $($_.Exception.Message)" 'ERROR'
     }
     return $script:JournalKey
 }
@@ -440,7 +428,10 @@ function Test-JournalEntrySchema {
     if ([string]::IsNullOrWhiteSpace($id)) { return $false }
     $known = Get-KnownTweakIds
     if ($known.Count -gt 0 -and -not $known.ContainsKey($id)) { return $false }
-    $signed = Test-JournalEntrySignature $Entry
+    # AUTENTICACION OBLIGATORIA: toda entrada debe estar firmada por esta
+    # maquina (HMAC). Sin firma valida no se acepta ninguna entrada, ni de
+    # registro concreto ni de servicio ni de comando.
+    if (-not (Test-JournalEntrySignature $Entry)) { return $false }
     switch ("$($Entry.Kind)") {
         'reg' {
             if ("$($Entry.Path)" -like '*`**') { return $false }
@@ -451,7 +442,6 @@ function Test-JournalEntrySchema {
             $existed = $true
             if ($null -ne $Entry.Existed) { $existed = [bool]$Entry.Existed }
             if (-not (Test-RegContract $id "$($Entry.Path)" "$($Entry.Name)" "$($Entry.OldType)" $existed)) { return $false }
-            if ((Test-WildcardContractPath $id 'reg' "$($Entry.Path)") -and -not $signed) { return $false }
             return $true
         }
         'service' {
@@ -466,6 +456,7 @@ function Test-JournalEntrySchema {
             if (-not $def) { return $false }
             $c = (Get-JournalContracts)["$id"]
             if (-not $c -or @($c.Action).Count -eq 0 -or @($c.Action) -notcontains "$($Entry.Action)") { return $false }
+            if ([bool]$Entry.Pending) { return ($null -ne $def.Recover) }
             if ("$($Entry.Reversible)" -eq 'False') { return $true }
             $parms = ConvertTo-ParamTable $Entry.Params
             if ($def.Validate) { return [bool](& $def.Validate $parms) }
@@ -509,7 +500,8 @@ function Add-JournalEntry {
     if (-not $Entry.ContainsKey('Id')) { $Entry['Id'] = [guid]::NewGuid().ToString() }
     $Entry['Timestamp'] = (Get-Date).ToString('o')
     $sig = Get-JournalEntrySignature (Get-JournalEntryPayload ([pscustomobject]$Entry))
-    if ($sig) { $Entry['Sig'] = $sig }
+    if (-not $sig) { throw 'No se puede firmar el journal (clave no disponible): mutacion bloqueada.' }
+    $Entry['Sig'] = $sig
     $line = [pscustomobject]$Entry | ConvertTo-Json -Depth 8 -Compress
     Add-Content -Path $script:Journal -Value $line -Encoding UTF8
     return $Entry['Id']
@@ -521,6 +513,29 @@ function Remove-JournalEntryById {
     $j = @(Get-Journal)
     $remaining = @($j | Where-Object { "$($_.Id)" -ne $Id })
     Save-Journal $remaining
+}
+
+# Actualiza una entrada existente (p.ej. pending -> final) y la re-firma.
+function Update-JournalEntry {
+    param([string]$Id, [hashtable]$Changes)
+    if ([string]::IsNullOrWhiteSpace($Id)) { return $false }
+    $j = @(Get-Journal)
+    $updated = $false
+    $new = foreach ($e in $j) {
+        if ("$($e.Id)" -eq $Id) {
+            $h = [ordered]@{}
+            foreach ($p in $e.PSObject.Properties) { if ($p.Name -ne 'Sig') { $h[$p.Name] = $p.Value } }
+            foreach ($k in $Changes.Keys) { $h[$k] = $Changes[$k] }
+            $u = [pscustomobject]$h
+            $sig = Get-JournalEntrySignature (Get-JournalEntryPayload $u)
+            if (-not $sig) { throw 'No se puede firmar la actualizacion del journal.' }
+            $u | Add-Member -NotePropertyName Sig -NotePropertyValue $sig -Force
+            $updated = $true
+            $u
+        } else { $e }
+    }
+    if ($updated) { Save-Journal @($new) }
+    return $updated
 }
 
 # Evita entradas duplicadas al re-aplicar un tweak: la primera entrada (el
@@ -824,9 +839,21 @@ function Invoke-ServiceEntryRevert {
 
 function Invoke-CmdEntryRevert {
     param($e)
-    if ("$($e.Reversible)" -eq 'False') { return @{ Ok=$false; Message='sin reversion automatica' } }
     $def = $script:CmdActions["$($e.Action)"]
     if (-not $def) { return @{ Ok=$false; Message="accion no permitida: $($e.Action)" } }
+    if ([bool]$e.Pending) {
+        # Entrada PENDING: el proceso murio a mitad del apply. Se calcula el
+        # delta real desde el snapshot previo con el recuperador de la accion.
+        if (-not $def.Recover) { return @{ Ok=$false; Message='entrada pendiente sin recuperador' } }
+        $rp = ConvertTo-ParamTable (& $def.Recover $e.Before)
+        if ($def.Validate -and -not (& $def.Validate $rp)) { return @{ Ok=$false; Message='recuperacion invalida' } }
+        if ($rp.ContainsKey('Thumbs') -and @($rp['Thumbs']).Count -eq 0) { return @{ Ok=$true; Message='' } }
+        $cmd = & $def.BuildRevert $rp
+        if ($cmd -is [array]) { $cmd = $cmd -join '; ' }
+        if ([string]::IsNullOrWhiteSpace($cmd)) { return @{ Ok=$false; Message='comando de recuperacion vacio' } }
+        return Invoke-TweakCommand $cmd
+    }
+    if ("$($e.Reversible)" -eq 'False') { return @{ Ok=$false; Message='sin reversion automatica' } }
     $parms = ConvertTo-ParamTable $e.Params
     if ($def.Validate -and -not (& $def.Validate $parms)) { return @{ Ok=$false; Message='parametros invalidos' } }
     $cmd = & $def.BuildRevert $parms
@@ -870,6 +897,30 @@ function Restore-Tweak {
     if ($failed.Count -eq 0) { Write-Log "Tweak revertido: $TweakId" 'OK' }
     else { Write-Log "Reversion incompleta: $TweakId ($($failed.Count) pendiente(s))" 'WARN' }
     return [pscustomobject]@{ TweakId = $TweakId; Ok = ($failed.Count -eq 0); Reverted = $done.Count; Failed = $failed.Count; NotFound = $false }
+}
+
+# ----------------------------------------------------------------------------
+#  Transaccion POR TWEAK: si un paso del apply falla, se deshace TODO lo
+#  aplicado por ese tweak (incluidas mutaciones anteriores de la misma
+#  ejecucion) y se informa si la compensacion quedo verificada.
+# ----------------------------------------------------------------------------
+function Invoke-TweakTransaction {
+    param(
+        [Parameter(Mandatory)][string]$TweakId,
+        [Parameter(Mandatory)][scriptblock]$Apply,
+        [object[]]$ApplyArgs = @()
+    )
+    try {
+        & $Apply @ApplyArgs
+        return [pscustomobject]@{ Ok = $true; Error = ''; Compensated = $false; RollbackFailed = 0 }
+    } catch {
+        $err = $_.Exception.Message
+        Write-Log "tweak [$TweakId] fallo: $err; compensando..." 'WARN'
+        $rb = Restore-Tweak -TweakId $TweakId
+        if ($rb.Failed -gt 0) { Write-Log "tweak [$TweakId] rollback incompleto: $($rb.Failed) entrada(s) pendiente(s)." 'ERROR' }
+        elseif ($rb.Reverted -gt 0) { Write-Log "tweak [$TweakId] rollback completado ($($rb.Reverted) cambio(s) deshecho(s))." 'OK' }
+        return [pscustomobject]@{ Ok = $false; Error = $err; Compensated = ($rb.Failed -eq 0); RollbackFailed = [int]$rb.Failed }
+    }
 }
 
 function Test-TweakApplied {
@@ -930,7 +981,8 @@ function Register-CmdAction {
         [scriptblock]$BuildRevert,                    # revert (por defecto Build)
         [scriptblock]$Validate,                       # param($p) -> bool
         [scriptblock]$PreSnapshot,
-        [scriptblock]$PostSnapshot
+        [scriptblock]$PostSnapshot,
+        [scriptblock]$Recover                         # param($before) -> revert params (crashes)
     )
     $script:CmdActions[$Key] = [pscustomobject]@{
         Build        = $Build
@@ -938,6 +990,7 @@ function Register-CmdAction {
         Validate     = $Validate
         PreSnapshot  = $PreSnapshot
         PostSnapshot = $PostSnapshot
+        Recover      = $Recover
     }
 }
 
@@ -1279,9 +1332,9 @@ Register-CmdAction -Key 'time.ntp' `
     } `
     -Build { param($p) "Set-Service -Name w32time -StartupType Automatic -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; w32tm /config /manualpeerlist:`"time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1`" /syncfromflags:manual /reliable:YES /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; w32tm /resync /force | Out-Null" } `
     -BuildRevert { param($p)
-        $type = "$($p.Type)"; $ns = "$($p.NtpServer)"; $had = "$($p.HadNtpServer)"
+        $type = "$($p.Type)"; $ns = "$($p.NtpServer)"; $had = "$($p.HadNtpServer)"; $wasRunning = "$($p.WasRunning)"
         $pkey = 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters'
-        $cmd = "Set-Service -Name w32time -StartupType $($p.StartType) -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; "
+        $cmd = "Set-Service -Name w32time -StartupType $($p.StartType) -ErrorAction Stop; "
         if ($had -eq 'True' -and $ns) {
             $cmd += "Set-ItemProperty -Path '$pkey' -Name 'NtpServer' -Value `"$ns`" -Type String -ErrorAction Stop; "
         } else {
@@ -1290,9 +1343,14 @@ Register-CmdAction -Key 'time.ntp' `
         }
         if ($type) { $cmd += "Set-ItemProperty -Path '$pkey' -Name 'Type' -Value '$type' -Type String -ErrorAction Stop; " }
         else { $cmd += "Remove-ItemProperty -Path '$pkey' -Name 'Type' -ErrorAction SilentlyContinue; " }
-        $cmd += "w32tm /config /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; "
-        # Restaurar el estado de ejecucion: si estaba detenido, volver a detenerlo.
-        if ("$($p.WasRunning)" -ne 'True') { $cmd += "Stop-Service -Name w32time -Force -ErrorAction Stop; " }
+        if ($wasRunning -eq 'True') {
+            # Solo si estaba activo: relanzar y aplicar en caliente.
+            $cmd += "Start-Service -Name w32time -ErrorAction SilentlyContinue; w32tm /config /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; "
+        } else {
+            # Estaba detenido (o Deshabilitado): NO arrancarlo; el registro es
+            # la fuente de verdad y el estado de ejecucion se restaura a detenido.
+            $cmd += "Stop-Service -Name w32time -Force -ErrorAction SilentlyContinue; "
+        }
         return $cmd
     }
 
@@ -1308,6 +1366,12 @@ Register-CmdAction -Key 'cert.rootsync' `
         $after = @(Get-RootCertThumbprints)
         $added = @($after | Where-Object { $snap.Before -notcontains $_ })
         return @{ Thumbs = $added }
+    } `
+    -Recover { param($snap)
+        # Tras un crash a mitad del apply: deshacer lo que se haya agregado.
+        $beforeThumbs = @($snap.Before)
+        $cur = @(Get-RootCertThumbprints)
+        return @{ Thumbs = @($cur | Where-Object { $beforeThumbs -notcontains $_ }) }
     } `
     -Build { param($p) '$s=Join-Path $env:TEMP ("iso_roots_{0}.sst" -f ([guid]::NewGuid().ToString("N"))); certutil -generateSSTFromWU "$s" | Out-Null; if (-not (Test-Path $s)) { throw "No se pudo descargar el almacen raiz (sin Internet?)" }; certutil -addstore -f Root "$s" | Out-Null; $code=$LASTEXITCODE; Remove-Item $s -Force -ErrorAction SilentlyContinue; if ($code -ne 0) { throw "certutil addstore fallo ($code)" }' } `
     -BuildRevert { param($p)
@@ -1409,8 +1473,15 @@ function Invoke-TweakCmd {
     # proceso muere a mitad, la reversion sigue disponible. Si el apply falla,
     # se compensa ejecutando la reversion y se retira la entrada solo si la
     # compensacion tuvo exito (sistema de vuelta al estado original).
+    # Acciones con PostSnapshot (p.ej. cert.rootsync): entrada PENDING con el
+    # snapshot previo antes de mutar; al terminar se actualiza a final.
     $addedId = $null
-    if (-not $NoRevert -and -not $def.PostSnapshot -and $null -ne $rp) {
+    $pendingId = $null
+    if ($def.PostSnapshot) {
+        if (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'cmd' -and $_.Action -eq $Action })) {
+            $pendingId = Add-JournalEntry @{ TweakId = $TweakId; Kind = 'cmd'; Action = $Action; Pending = $true; Before = $snap }
+        }
+    } elseif (-not $NoRevert -and $null -ne $rp) {
         if ($rp.ContainsKey('Thumbs') -and @($rp['Thumbs']).Count -eq 0) {
             $rp = $null
         } elseif (-not (Test-JournalEntryExists { $_.TweakId -eq $TweakId -and $_.Kind -eq 'cmd' -and $_.Action -eq $Action })) {
@@ -1423,9 +1494,9 @@ function Invoke-TweakCmd {
         Write-Log "cmd [$TweakId] fallo: $($r.Message)" 'ERROR'
         $rollbackOk = $false
         if ($def.PostSnapshot) {
-            # Sin estado previo conocido: calcular el delta actual y deshacerlo.
+            # Deshacer el delta real con el recuperador de la accion.
             try {
-                $rpNow = ConvertTo-ParamTable (& $def.PostSnapshot $snap $ap)
+                $rpNow = ConvertTo-ParamTable (& $def.Recover $snap)
                 if ($rpNow -and $def.Validate -and (& $def.Validate $rpNow) -and @($rpNow['Thumbs']).Count -gt 0) {
                     $revCmd = & $def.BuildRevert $rpNow
                     if ($revCmd -is [array]) { $revCmd = $revCmd -join '; ' }
@@ -1437,7 +1508,10 @@ function Invoke-TweakCmd {
             if ($revCmd -is [array]) { $revCmd = $revCmd -join '; ' }
             $rollbackOk = (Invoke-TweakCommand $revCmd).Ok
         } else { $rollbackOk = $true }
-        if ($rollbackOk -and $addedId) { Remove-JournalEntryById $addedId }
+        if ($rollbackOk) {
+            if ($addedId) { Remove-JournalEntryById $addedId }
+            if ($pendingId) { Remove-JournalEntryById $pendingId }
+        }
         if ($rollbackOk) { Write-Log "cmd [$TweakId] rollback completado (estado original restaurado)." 'OK' }
         else { Write-Log "cmd [$TweakId] rollback FALLO; la entrada queda en el journal para reintentar." 'ERROR' }
         throw "No se pudo aplicar $TweakId : $($r.Message)"
@@ -1449,6 +1523,16 @@ function Invoke-TweakCmd {
             Write-Log "cmd [$TweakId] aplicado pero el estado de reversion no valida" 'WARN'
             $rp = $null
         }
+        if ($pendingId) {
+            if ($null -eq $rp -or ($rp.ContainsKey('Thumbs') -and @($rp['Thumbs']).Count -eq 0)) {
+                Remove-JournalEntryById $pendingId
+                Write-Log "cmd [$TweakId] aplicado via $Action sin cambios netos que revertir." 'INFO'
+            } else {
+                Update-JournalEntry -Id $pendingId -Changes @{ Pending = $false; Params = $rp } | Out-Null
+                Write-Log "cmd [$TweakId] aplicado via $Action" 'INFO'
+            }
+        }
+        return
     }
 
     if ($NoRevert) {

@@ -7,13 +7,19 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Permisos minimos por defecto; solo el job de release eleva contents:write.
+permissions:
+  contents: read
+
 jobs:
   # 1) Auditoria del artefacto COMPROMETIDO, antes de reconstruir: detecta un
   #    EXE desactualizado o manipulado respecto a las fuentes del commit.
   audit-committed:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Validate committed sources, journal security, contracts and EXE parity
         shell: powershell
         run: .\validate.ps1
@@ -23,7 +29,9 @@ jobs:
     needs: audit-committed
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Rebuild ISO_Optimizer.exe
         shell: powershell
         run: .\build.ps1
@@ -34,16 +42,20 @@ jobs:
         shell: powershell
         run: .\validate.ps1
 
-  # 3) Releases (tags v*): la firma Authenticode es obligatoria. Requiere los
-  #    secretos ISOMETRY_SIGN_PFX_BASE64 e ISOMETRY_SIGN_PASSWORD.
+  # 3) Releases (tags v*): firma Authenticode obligatoria. Requiere los
+  #    secretos ISOMETRY_SIGN_PFX_BASE64 e ISOMETRY_SIGN_PASSWORD y el
+  #    environment "release" (permite exigir aprobacion manual).
   release-signed:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: audit-committed
     runs-on: windows-latest
+    environment: release
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - name: Require signing secrets
         shell: powershell
         run: |

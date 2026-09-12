@@ -2042,7 +2042,11 @@ Start-BackgroundTask $script:PingMonitorScript $script:Async
 $uiTimer.Start()
 
 if ($env:ISOMETRIA_NOSHOW -eq '1') {
-    Write-Host "SELFTEST: Checkboxes=$($checkboxes.Count) Filas=$($rowMap.Count) Categorias=$($catOrder.Count) Nav=$($navMap.Count)"
+    $selfTestLine = "SELFTEST: Checkboxes=$($checkboxes.Count) Filas=$($rowMap.Count) Categorias=$($catOrder.Count) Nav=$($navMap.Count)"
+    Write-Host $selfTestLine
+    if ($env:ISOMETRIA_SELFTEST_FILE) {
+        try { Set-Content -Path $env:ISOMETRIA_SELFTEST_FILE -Value $selfTestLine -Encoding ASCII } catch {}
+    }
     $win.Close()
     [Environment]::Exit(0)
 }
