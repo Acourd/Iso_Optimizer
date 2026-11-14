@@ -1,0 +1,23 @@
+﻿{
+  "Version": 1,
+  "Pilot": [
+    "game-mode-on",
+    "visual-menu-delay-0",
+    "cpu-systemresponsiveness",
+    "svc-sysmain-manual",
+    "power-highperf"
+  ],
+  "Excluded": {
+    "mem-clear-standby": "Transient action has no persistent undo",
+    "nv-pstate-laptop-skip": "Information only",
+    "exp-largesystemcache-WARN": "Information only"
+  },
+  "Stages": [
+    "Apply",
+    "VerifyAppliedBoot",
+    "Revert",
+    "VerifyRevertedBoot"
+  ],
+  "HighRiskRequiresOptIn": true,
+  "CheckpointRequired": true
+}

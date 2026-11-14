@@ -1,6 +1,6 @@
 ﻿<#
   ============================================================
-   ISOMETRY Protocol v2.0  -  Optimizador de latencia gaming
+   ISOMETRY Protocol v3.1  -  Optimizador de latencia gaming
    GUI: sistema de diseño "Editorial ISO" (dark / dorado premium)
    Cards en cuadrícula 2 col · consola colapsable · animaciones
    Motor PowerShell + reversión universal via journal
@@ -9,8 +9,18 @@
   o:   powershell -ExecutionPolicy Bypass -File IsometryProtocol.ps1
 #>
 
+if ($env:ISOMETRIA_NOSHOW -eq '1' -or $env:ISOMETRIA_RENDER) { $ErrorActionPreference='Stop' }
 . "$PSScriptRoot\Engine\Core.ps1"
 . "$PSScriptRoot\Engine\Catalog.ps1"
+. "$PSScriptRoot\Engine\Operations.ps1"
+. "$PSScriptRoot\Engine\Planning.ps1"
+. "$PSScriptRoot\Engine\Measurements.ps1"
+. "$PSScriptRoot\Engine\GameSession.ps1"
+. "$PSScriptRoot\Engine\GameConfig.ps1"
+. "$PSScriptRoot\Engine\Gaming.ps1"
+. "$PSScriptRoot\Engine\Capture.ps1"
+. "$PSScriptRoot\Engine\Network.ps1"
+if($env:ISOMETRIA_RENDER -and $env:ISOMETRIA_RENDER_LANG -in @('ES','EN')){$script:Lang=$env:ISOMETRIA_RENDER_LANG}
 
 if (-not (Test-Admin) -and $env:ISOMETRIA_NOSHOW -ne '1' -and -not $env:ISOMETRIA_RENDER) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo 'powershell'
@@ -22,6 +32,7 @@ if (-not (Test-Admin) -and $env:ISOMETRIA_NOSHOW -ne '1' -and -not $env:ISOMETRI
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing   # NotifyIcon (bandeja)
+. "$PSScriptRoot\Engine\Presentation.ps1"
 
 try {
     $dwmCode = @"
@@ -35,56 +46,41 @@ public class IsometryDWM {
     Add-Type -TypeDefinition $dwmCode -Language CSharp -ErrorAction SilentlyContinue
 } catch {}
 
-function Apply-DarkThemeToWindow($w) {
-    $apply = {
-        try {
-            $helper = New-Object System.Windows.Interop.WindowInteropHelper($w)
-            $hwnd = $helper.Handle
-            if ($hwnd -ne [IntPtr]::Zero) {
-                [int]$dark = 1
-                [IsometryDWM]::DwmSetWindowAttribute($hwnd, 19, [ref]$dark, 4) | Out-Null
-                [IsometryDWM]::DwmSetWindowAttribute($hwnd, 20, [ref]$dark, 4) | Out-Null
-                # Win11 22000+: barra de titulo con la paleta de la app (COLORREF = 0x00BBGGRR)
-                $caption = 0x00070909   # fondo  #090907
-                $text    = 0x00D8E8EF   # texto  #EFE8D8
-                $border  = 0x0020323A   # borde  #3A3220
-                [IsometryDWM]::DwmSetWindowAttribute($hwnd, 35, [ref]$caption, 4) | Out-Null
-                [IsometryDWM]::DwmSetWindowAttribute($hwnd, 36, [ref]$text, 4) | Out-Null
-                [IsometryDWM]::DwmSetWindowAttribute($hwnd, 34, [ref]$border, 4) | Out-Null
-            }
-        } catch {}
-    }
+function Set-WindowTheme($Window){
     try {
-        # Suscribir a eventos clave del ciclo de vida para contrarrestar recreación de handles en WPF
-        $w.Add_SourceInitialized({ & $apply })
-        $w.Add_Loaded({ & $apply })
-        $w.Add_Activated({ & $apply })
-        
-        # Forzar creación de handle inicial y aplicar inmediatamente
-        $helper = New-Object System.Windows.Interop.WindowInteropHelper($w)
-        $hwnd = $helper.EnsureHandle()
-        & $apply
+        $handle=(New-Object Windows.Interop.WindowInteropHelper($Window)).EnsureHandle()
+        [int]$dark=1
+        [void][IsometryDWM]::DwmSetWindowAttribute($handle,20,[ref]$dark,4)
+        [int]$caption=0x00140F0B;[int]$text=0x00F9F5F2;[int]$border=0x0048382B
+        [void][IsometryDWM]::DwmSetWindowAttribute($handle,35,[ref]$caption,4)
+        [void][IsometryDWM]::DwmSetWindowAttribute($handle,36,[ref]$text,4)
+        [void][IsometryDWM]::DwmSetWindowAttribute($handle,34,[ref]$border,4)
     } catch {}
+}
+function Apply-DarkThemeToWindow($Window){
+    $Window.Add_SourceInitialized({Set-WindowTheme $args[0]})
+    $Window.Add_Activated({Set-WindowTheme $args[0]})
+    Set-WindowTheme $Window
 }
 
 # ============================================================
 #  Paleta "Editorial ISO"
 # ============================================================
 $Palette = @{
-    Bg='#090907'; Panel='#14120E'; Card='#1A1711'
-    Accent='#D7BE75'; AccentHi='#E6D28E'; Accent2='#8F7C4A'
-    Text='#EFE8D8'; TextDim='#9B9385'; TextFaint='#6F685B'
-    Hover='#211E16'; Fill1='#14120E'; Divider='#3A3220'; HoverCard='#211E16'
+    Bg='#0B0F14'; Panel='#11171E'; Card='#171F29'
+    Accent='#E4C37C'; AccentHi='#F3D99E'; Accent2='#AD925A'
+    Text='#F2F5F9'; TextDim='#A5B0BE'; TextFaint='#7D8B9C'
+    Hover='#202B38'; Fill1='#11171E'; Divider='#2B3848'; HoverCard='#202B38'
 }
-$RiskColor = @{ Safe='#789065'; Medium='#B49754'; High='#9A7157'; Danger='#8E4E4A' }
+$RiskColor = @{ Safe='#82CAA8'; Medium='#E4BE75'; High='#E4A07D'; Danger='#E48D96' }
 $script:IconFontFamily = New-Object Windows.Media.FontFamily 'Segoe MDL2 Assets'
-function B([string]$hex){ New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($hex)) }
+function B([string]$hex){ Get-UiBrush $hex }
 
 # ============================================================
 #  Geometría: paneles y botones squircle
 # ============================================================
 function New-Panel {
-    param([string]$Fill='#00000000',[string]$Stroke=$Palette.Divider,[double]$C=0)
+    param([string]$Fill='#00000000',[string]$Stroke=$Palette.Divider,[double]$C=14)
     $grid=New-Object Windows.Controls.Grid
     $path=New-Object Windows.Shapes.Rectangle; $path.Fill=B $Fill; $path.Stroke=B $Stroke; $path.StrokeThickness=1; $path.SnapsToDevicePixels=$true
     if($C -gt 0){ $path.RadiusX=$C; $path.RadiusY=$C }
@@ -92,23 +88,22 @@ function New-Panel {
     return $grid
 }
 function New-ChButton {
-    param([string]$Text,[double]$W,[double]$H=34,[double]$FS=12,[switch]$Primary,[string]$Stroke=$Palette.Accent)
-    $base=if($Primary){$Palette.Fill1}else{'#00000000'}
-    $grid=New-Object Windows.Controls.Grid; $grid.Width=$W; $grid.Height=$H; $grid.Cursor='Hand'; $grid.Margin='0,0,8,8'
-    $path=New-Object Windows.Shapes.Rectangle; $path.Stroke=B $Stroke; $path.StrokeThickness=1; $path.Fill=B $base; $path.SnapsToDevicePixels=$true; $path.RadiusX=8; $path.RadiusY=8
-    [void]$grid.Children.Add($path)
-    $tb=New-Object Windows.Controls.TextBlock; $tb.Text=$Text; $tb.HorizontalAlignment='Center'; $tb.VerticalAlignment='Center'; $tb.FontSize=$FS
-    $tb.Foreground=if($Primary){B $Palette.Accent}else{B $Palette.Text}; $tb.FontWeight='Bold'; $tb.FontFamily='Segoe UI'
-    [void]$grid.Children.Add($tb)
-    $grid.Tag=@{ Path=$path; Base=$base; Stroke=$Stroke; Hover=$Palette.Hover; StrokeHi=$Palette.AccentHi }
-    $grid.Add_MouseEnter({ $g=$args[0]; $g.Tag.Path.Fill=(B $g.Tag.Hover); $g.Tag.Path.Stroke=(B $g.Tag.StrokeHi) })
-    $grid.Add_MouseLeave({ $g=$args[0]; $g.Tag.Path.Fill=(B $g.Tag.Base); $g.Tag.Path.Stroke=(B $g.Tag.Stroke) })
-    return $grid
+    param([string]$Text,[double]$W=[double]::NaN,[double]$H=38,[double]$FS=11.5,[switch]$Primary,[string]$Stroke=$Palette.Divider)
+    $button=New-Object Windows.Controls.Button
+    $button.Width=$W;$button.Height=$H;$button.Margin='0,0,8,8';$button.Padding='14,0';$button.Cursor='Hand'
+    $button.Style=$win.FindResource('IsoButton')
+    $button.BorderBrush=B $Stroke;$button.Background=B $Palette.Panel;$button.Foreground=B $Palette.Text
+    if($Primary){$button.Background=B $Palette.Accent;$button.BorderBrush=B $Palette.Accent;$button.Foreground=B $Palette.Bg}
+    $textBlock=New-Object Windows.Controls.TextBlock
+    $textBlock.Text=$Text;$textBlock.FontSize=$FS;$textBlock.FontWeight='SemiBold';$textBlock.VerticalAlignment='Center';$textBlock.HorizontalAlignment='Center';$textBlock.TextTrimming='CharacterEllipsis'
+    $button.Content=$textBlock;$button.Tag=@{Text=$textBlock}
+    [Windows.Automation.AutomationProperties]::SetName($button,$Text)
+    return $button
 }
 
 function Show-ThemedMessage([string]$Title, [string]$Message, [string]$Icon = "$([char]0xE73E)", [bool]$IsWarning = $false){
     $dlg = New-Object Windows.Window
-    $dlg.Title = $Title; $dlg.Width = 480; $dlg.Height = 220; $dlg.ResizeMode = 'NoResize'
+    $dlg.Title = $Title; $dlg.Width = 560; $dlg.Height = 360; $dlg.MinHeight=260; $dlg.MaxHeight=[System.Windows.SystemParameters]::WorkArea.Height-40; $dlg.ResizeMode = 'CanResizeWithGrip'
     $dlg.WindowStartupLocation = 'CenterOwner'; $dlg.Owner = $win
     $dlg.Background = B $Palette.Bg; $dlg.FontFamily = 'Segoe UI'
     Apply-DarkThemeToWindow $dlg
@@ -135,11 +130,13 @@ function Show-ThemedMessage([string]$Title, [string]$Message, [string]$Icon = "$
     [void]$sp.Children.Add($t); [void]$sp.Children.Add($m)
     [Windows.Controls.Grid]::SetColumn($sp, 1); [void]$topGrid.Children.Add($sp)
 
-    [Windows.Controls.Grid]::SetRow($topGrid, 0); [void]$root.Children.Add($topGrid)
+    $messageScroll=New-Object Windows.Controls.ScrollViewer;$messageScroll.Content=$topGrid;$messageScroll.VerticalScrollBarVisibility='Auto';$messageScroll.HorizontalScrollBarVisibility='Disabled'
+    [Windows.Controls.Grid]::SetRow($messageScroll, 0); [void]$root.Children.Add($messageScroll)
 
     $bar = New-Object Windows.Controls.StackPanel; $bar.Orientation = 'Horizontal'; $bar.HorizontalAlignment = 'Right'; $bar.Margin = '0,14,0,0'
-    $okBtn = New-ChButton -Text 'Aceptar' -W 110 -H 32 -FS 10.5 -Primary
-    $okBtn.Add_MouseLeftButtonUp({ $dlg.Close() })
+    $okBtn = New-ChButton -Text (Get-Locale 'UI_ACCEPT') -W 110 -H 32 -FS 10.5 -Primary
+    $okBtn.IsDefault=$true;$okBtn.IsCancel=$true
+    $okBtn.Add_Click({ $dlg.Close() })
     [void]$bar.Children.Add($okBtn)
     [Windows.Controls.Grid]::SetRow($bar, 1); [void]$root.Children.Add($bar)
 
@@ -149,7 +146,7 @@ function Show-ThemedMessage([string]$Title, [string]$Message, [string]$Icon = "$
 
 function Show-ThemedConfirm([string]$Title, [string]$Message, [string]$ConfirmText = 'Aceptar', [string]$CancelText = 'Cancelar', [bool]$IsDanger = $false){
     $dlg = New-Object Windows.Window
-    $dlg.Title = $Title; $dlg.Width = 480; $dlg.Height = 230; $dlg.ResizeMode = 'NoResize'
+    $dlg.Title = $Title; $dlg.Width = 560; $dlg.Height = 400; $dlg.MinHeight=280; $dlg.MaxHeight=[System.Windows.SystemParameters]::WorkArea.Height-40; $dlg.ResizeMode = 'CanResizeWithGrip'
     $dlg.WindowStartupLocation = 'CenterOwner'; $dlg.Owner = $win
     $dlg.Background = B $Palette.Bg; $dlg.FontFamily = 'Segoe UI'
     Apply-DarkThemeToWindow $dlg
@@ -176,14 +173,16 @@ function Show-ThemedConfirm([string]$Title, [string]$Message, [string]$ConfirmTe
     [void]$sp.Children.Add($t); [void]$sp.Children.Add($m)
     [Windows.Controls.Grid]::SetColumn($sp, 1); [void]$topGrid.Children.Add($sp)
 
-    [Windows.Controls.Grid]::SetRow($topGrid, 0); [void]$root.Children.Add($topGrid)
+    $messageScroll=New-Object Windows.Controls.ScrollViewer;$messageScroll.Content=$topGrid;$messageScroll.VerticalScrollBarVisibility='Auto';$messageScroll.HorizontalScrollBarVisibility='Disabled'
+    [Windows.Controls.Grid]::SetRow($messageScroll, 0); [void]$root.Children.Add($messageScroll)
 
     $bar = New-Object Windows.Controls.StackPanel; $bar.Orientation = 'Horizontal'; $bar.HorizontalAlignment = 'Right'; $bar.Margin = '0,14,0,0'
     $cancel = New-ChButton -Text $CancelText -W 100 -H 32 -FS 10 -Stroke $Palette.Divider
     $confirm = New-ChButton -Text $ConfirmText -W 140 -H 32 -FS 10 -Primary
     $script:ThemedConfirmResult = $false
-    $cancel.Add_MouseLeftButtonUp({ $script:ThemedConfirmResult = $false; $dlg.Close() })
-    $confirm.Add_MouseLeftButtonUp({ $script:ThemedConfirmResult = $true; $dlg.Close() })
+    $cancel.IsCancel=$true
+    $cancel.Add_Click({ $script:ThemedConfirmResult = $false; $dlg.Close() })
+    $confirm.Add_Click({ $script:ThemedConfirmResult = $true; $dlg.Close() })
     [void]$bar.Children.Add($cancel); [void]$bar.Children.Add($confirm)
     [Windows.Controls.Grid]::SetRow($bar, 1); [void]$root.Children.Add($bar)
 
@@ -196,6 +195,7 @@ function Show-ThemedConfirm([string]$Title, [string]$Message, [string]$ConfirmTe
 #  Hardware + filtro
 # ============================================================
 $hw=Get-HardwareInfo
+$script:Compatibility=Get-CompatibilityContext -Hardware $hw
 Write-Log "Inicio. $($hw.CPU) | RAM $($hw.RamGB)GB | Laptop=$($hw.IsLaptop) | NVIDIA=$($hw.HasNvidia) | build $($hw.Build)" 'INFO'
 function Test-HardwareMatch { param($t)
     switch ($t.Hardware) {
@@ -203,6 +203,7 @@ function Test-HardwareMatch { param($t)
         'AMD'{return $hw.IsAMD};'Laptop'{return $hw.IsLaptop};default{return $true} }
 }
 $tweaks=@(Get-Catalog | Where-Object { Test-HardwareMatch $_ })
+$script:TweakById=@{};foreach($t in $tweaks){$script:TweakById[$t.Id]=$t}
 $script:FavoritesPath=Join-Path $script:ProfDir 'favorites.json'
 $script:Favorites=@{}
 function Load-Favorites {
@@ -234,11 +235,13 @@ $script:ActiveProfileLabel = Get-Locale 'UI_HOME_DETAIL_PROFILE_MANUAL'
 # ============================================================
 #  Cache del journal (1 sola lectura al arrancar)
 # ============================================================
-$journalIds=@{}; $script:JournalCount=0
-foreach($e in @(Get-Journal)){
-    $script:JournalCount++
-    if($e.TweakId){ $journalIds[$e.TweakId]=$true }
-}
+$script:TweakStateLabels=@{}
+$script:UiRecords=@(Get-Journal)
+$script:UiRecordIndex=New-UiRecordIndex $script:UiRecords
+$script:UiRecordRevision=0;$script:UiCurrentValues=@{};$script:DetailTweakId='';$script:DetailRevision=-1
+$script:UiLastActivity=Get-UiLastActivity @(Get-HistoryEntries 80)
+$journalIds=@{};foreach($id in $script:UiRecordIndex.ByTweak.Keys){$journalIds[$id]=$true}
+$script:JournalCount=$script:UiRecordIndex.Count
 
 # Hashtable sincronizado para tareas en segundo plano (ping, DNS)
 $script:Async=[hashtable]::Synchronized(@{})
@@ -249,66 +252,99 @@ $script:Async=[hashtable]::Synchronized(@{})
 [xml]$xaml=@"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ISOMETRY Protocol" Height="772" Width="1420" MinHeight="660" MinWidth="1260"
+        Title="ISOMETRY Protocol" Height="900" Width="1460" MinHeight="640" MinWidth="1000"
         WindowStartupLocation="CenterScreen" WindowStyle="SingleBorderWindow" ResizeMode="CanResize"
-        Background="#090907" FontFamily="Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        Background="#0B0F14" FontFamily="Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
+    <Style x:Key="IsoButton" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border x:Name="FocusRing" BorderBrush="#E4C37C" BorderThickness="2" CornerRadius="11" Margin="-3" Visibility="Collapsed"/>
+            <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#F3D99E"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.78"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
     <!-- Toggle Switch: thumb deslizante animado -->
     <Style TargetType="CheckBox">
-      <Setter Property="Foreground" Value="#EFE8D8"/>
+      <Setter Property="Foreground" Value="#F2F5F9"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
-            <Border x:Name="track" Width="38" Height="20" CornerRadius="10" Background="Transparent"
-                    BorderBrush="#3A3220" BorderThickness="1" VerticalAlignment="Center">
-              <Ellipse x:Name="thumb" Width="12" Height="12" Fill="#6F685B" HorizontalAlignment="Left" Margin="3,0,0,0">
-                <Ellipse.RenderTransform>
-                  <TranslateTransform x:Name="thumbT" X="0"/>
-                </Ellipse.RenderTransform>
-              </Ellipse>
+            <Border x:Name="Track" Width="38" Height="22" CornerRadius="11" Background="#202B38" BorderBrush="#485B70" BorderThickness="1" Padding="3" VerticalAlignment="Center">
+              <Ellipse x:Name="Thumb" Width="14" Height="14" Fill="#A5B0BE" HorizontalAlignment="Left"/>
             </Border>
-            <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center"/>
+            <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="track" Property="BorderBrush" Value="#D7BE75"/>
-              <Setter TargetName="track" Property="Background" Value="#1A1711"/>
-              <Setter TargetName="thumb" Property="Fill" Value="#D7BE75"/>
-              <Trigger.EnterActions>
-                <BeginStoryboard><Storyboard>
-                  <DoubleAnimation Storyboard.TargetName="thumbT" Storyboard.TargetProperty="X" To="18" Duration="0:0:0.15">
-                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
-                  </DoubleAnimation>
-                </Storyboard></BeginStoryboard>
-              </Trigger.EnterActions>
-              <Trigger.ExitActions>
-                <BeginStoryboard><Storyboard>
-                  <DoubleAnimation Storyboard.TargetName="thumbT" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.15">
-                    <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
-                  </DoubleAnimation>
-                </Storyboard></BeginStoryboard>
-              </Trigger.ExitActions>
-            </Trigger>
-            <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="track" Property="BorderBrush" Value="#E6D28E"/>
-            </Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="#E4C37C"/><Setter TargetName="Track" Property="BorderBrush" Value="#E4C37C"/><Setter TargetName="Thumb" Property="Fill" Value="#0B0F14"/><Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#F3D99E"/><Setter TargetName="Track" Property="BorderThickness" Value="2"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#F3D99E"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#EFE8D8"/>
-      <Setter Property="CaretBrush" Value="#D7BE75"/><Setter Property="SelectionBrush" Value="#D7BE75"/><Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#F2F5F9"/>
+      <Setter Property="CaretBrush" Value="#E4C37C"/><Setter Property="SelectionBrush" Value="#E4C37C"/><Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#F2F5F9"/><Setter Property="Padding" Value="12,10"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+        <Border x:Name="ItemSurface" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="#263647"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="#263647"/><Setter Property="Foreground" Value="#E4C37C"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="#F2F5F9"/><Setter Property="Background" Value="#11171E"/><Setter Property="BorderBrush" Value="#2B3848"/>
+      <Setter Property="MinHeight" Value="42"/><Setter Property="MaxDropDownHeight" Value="260"/><Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+        <Grid>
+          <Border x:Name="SelectSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8"/>
+          <ToggleButton Focusable="False" IsTabStop="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+            <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
+          </ToggleButton>
+          <ContentPresenter IsHitTestVisible="False" Margin="12,0,38,0" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+          <Path IsHitTestVisible="False" Data="M 0 0 L 5 5 L 10 0" Stroke="#E4C37C" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
+          <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+            <Border MinWidth="{TemplateBinding ActualWidth}" Background="#11171E" BorderBrush="#485B70" BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,4,0,0">
+              <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="#E4C37C"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="#E4C37C"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ToolTip">
-      <Setter Property="Background" Value="#14120E"/><Setter Property="Foreground" Value="#EFE8D8"/>
-      <Setter Property="BorderBrush" Value="#3A3220"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="#11171E"/><Setter Property="Foreground" Value="#F2F5F9"/>
+      <Setter Property="BorderBrush" Value="#2B3848"/><Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="12,10"/><Setter Property="HasDropShadow" Value="False"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
     </Style>
     <Style TargetType="ProgressBar">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#D7BE75"/>
-      <Setter Property="BorderBrush" Value="#3A3220"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#E4C37C"/>
+      <Setter Property="BorderBrush" Value="#2B3848"/><Setter Property="BorderThickness" Value="1"/>
     </Style>
     <!-- ScrollBar minimal: track invisible, thumb redondeado -->
     <Style TargetType="ScrollBar">
@@ -325,10 +361,10 @@ $script:Async=[hashtable]::Synchronized(@{})
                 <Thumb>
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                      <Border x:Name="tb" Background="#3A3220" CornerRadius="4" Margin="1"/>
+                      <Border x:Name="tb" Background="#2B3848" CornerRadius="4" Margin="1"/>
                       <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tb" Property="Background" Value="#D7BE75"/></Trigger>
-                        <Trigger Property="IsDragging" Value="True"><Setter TargetName="tb" Property="Background" Value="#E6D28E"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tb" Property="Background" Value="#E4C37C"/></Trigger>
+                        <Trigger Property="IsDragging" Value="True"><Setter TargetName="tb" Property="Background" Value="#F3D99E"/></Trigger>
                       </ControlTemplate.Triggers>
                     </ControlTemplate>
                   </Thumb.Template>
@@ -364,34 +400,36 @@ $script:Async=[hashtable]::Synchronized(@{})
       </Grid.RowDefinitions>
 
       <!-- Top Bar -->
-      <Grid Grid.Row="0" Margin="0,0,0,20">
+      <Grid Grid.Row="0" Margin="0,0,0,22">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="100"/>
         </Grid.ColumnDefinitions>
 
         <ContentControl x:Name="BrandHost" Grid.Column="0" VerticalAlignment="Center"/>
 
-        <Border x:Name="SearchBorder" Grid.Column="2" Width="190" Height="30" CornerRadius="8" BorderBrush="#3A3220" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,16,0">
+        <Border x:Name="SearchBorder" Grid.Column="2" Width="260" Height="36" CornerRadius="9" BorderBrush="#2B3848" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,16,0">
           <Grid>
-            <TextBlock x:Name="SearchHint" Foreground="#6F685B" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
+            <TextBlock x:Name="SearchHint" Foreground="#7D8B9C" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
             <TextBox x:Name="SearchBox" FontSize="12" FontFamily="Segoe UI" VerticalAlignment="Center" Margin="8,0,8,0"
-                     Background="Transparent" Foreground="#EFE8D8" BorderThickness="0" CaretBrush="#D7BE75"/>
+                     Background="Transparent" Foreground="#F2F5F9" BorderThickness="0" CaretBrush="#E4C37C"/>
           </Grid>
         </Border>
 
-        <StackPanel Grid.Column="3" Orientation="Vertical" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <TextBlock x:Name="LangToggle" Text="[ ES | EN ]" Background="Transparent" Foreground="#D7BE75" FontSize="11" FontFamily="Segoe UI" FontWeight="Bold" Cursor="Hand" HorizontalAlignment="Right" Margin="0,0,0,4"/>
-          <TextBlock Text="v2.1" Foreground="#6F685B" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+        <ContentControl x:Name="RefreshHost" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <StackPanel Grid.Column="4" Orientation="Vertical" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <TextBlock x:Name="LangToggle" Text="[ ES | EN ]" Background="Transparent" Foreground="#E4C37C" FontSize="11" FontFamily="Segoe UI" FontWeight="Bold" Cursor="Hand" HorizontalAlignment="Right" Margin="0,0,0,4"/>
+          <TextBlock Text="v3.1" Foreground="#7D8B9C" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" HorizontalAlignment="Right"/>
         </StackPanel>
       </Grid>
 
       <!-- Main Layout -->
       <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="215"/>
+          <ColumnDefinition x:Name="SidebarCol" Width="220"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition x:Name="DetailCol" Width="310"/>
         </Grid.ColumnDefinitions>
@@ -408,7 +446,13 @@ $script:Async=[hashtable]::Synchronized(@{})
         
         <ContentControl x:Name="DetailHost" Grid.Column="2" Grid.Row="0" Margin="16,0,0,0"/>
 
-        <ProgressBar x:Name="Prog" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" Height="6" Margin="2,12,2,0" Minimum="0" Visibility="Collapsed"/>
+        <StackPanel x:Name="OperationStrip" Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" Margin="2,12,2,0" Visibility="Collapsed">
+          <DockPanel Margin="0,0,0,6">
+            <Button x:Name="CancelOperation" DockPanel.Dock="Right" Padding="12,5" Margin="12,0,0,0" Background="#202B38" Foreground="#E4C37C" BorderBrush="#675B40" FontSize="11"/>
+            <TextBlock x:Name="OperationText" Foreground="#E4C37C" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+          <ProgressBar x:Name="Prog" Height="6" Minimum="0" Foreground="#E4C37C" Background="#202B38" BorderThickness="0" Visibility="Collapsed"/>
+        </StackPanel>
 
         <Grid Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="2" Margin="0,14,0,0">
           <Grid.ColumnDefinitions>
@@ -425,9 +469,10 @@ $script:Async=[hashtable]::Synchronized(@{})
       </Grid>
 
       <!-- Status Bar -->
-      <Grid Grid.Row="2" Margin="0,12,0,0">
-        <TextBlock x:Name="StatusPing" Foreground="#6F685B" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-        <TextBlock x:Name="StatusR" Foreground="#6F685B" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+      <Grid Grid.Row="2" Margin="0,10,0,0" MinHeight="20">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <TextBlock x:Name="StatusPing" Foreground="#7D8B9C" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+        <TextBlock x:Name="StatusR" Grid.Column="1" TextTrimming="CharacterEllipsis" Margin="16,0,0,0" Foreground="#7D8B9C" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Right"/>
       </Grid>
     </Grid>
   </Grid>
@@ -435,8 +480,35 @@ $script:Async=[hashtable]::Synchronized(@{})
 "@
 $win=[Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
 Apply-DarkThemeToWindow $win
+if(-not $env:ISOMETRIA_RENDER -and $env:ISOMETRIA_NOSHOW -ne '1'){
+    $workArea=[Windows.SystemParameters]::WorkArea
+    $win.MinWidth=[math]::Min(1000,[math]::Max(800,$workArea.Width-32))
+    $win.MinHeight=[math]::Min(640,[math]::Max(480,$workArea.Height-32))
+    $win.Width=[math]::Min(1460,$workArea.Width-32);$win.Height=[math]::Min(900,$workArea.Height-32)
+}
 
-$win.Add_Closed({ $script:Async.Run=$false; [Environment]::Exit(0) })
+$win.Add_Closing({
+    if($script:GameSessionActive -and -not $script:OperationBusy){
+        $args[1].Cancel=$true;$script:CloseAfterSession=$true
+        Start-UIEngineOperation 'session-end'
+        return
+    }
+    if($script:OperationBusy){
+        if($script:GameSessionActive){$script:CloseAfterSession=$true;$script:SessionEndQueued=$true}
+        $args[1].Cancel=$true
+        [void](Request-EngineCancellation)
+        if($win.FindName('OperationText')){$win.FindName('OperationText').Text=Get-Locale 'UI_OPERATION_CANCELLING'}
+    }
+})
+$win.Add_Closed({
+    $script:Async.Run=$false
+    if($uiTimer){ $uiTimer.Stop() }
+    if($script:OperationTimer){$script:OperationTimer.Stop()}
+    if($script:LiveTimer){ $script:LiveTimer.Stop() }
+    if($script:GameSessionTimer){$script:GameSessionTimer.Stop()}
+    if($timerCb -and $timerCb.IsChecked){ Set-TimerResolutionMax $false | Out-Null }
+    Stop-BackgroundTasks
+})
 
 $uiTimer = New-Object Windows.Threading.DispatcherTimer
 $uiTimer.Interval = [TimeSpan]::FromMilliseconds(800)
@@ -502,15 +574,19 @@ $win.FindName('BrandHost').Content=$spBrand
 $sideBd=New-Object Windows.Controls.Border
 $sideBd.Background=B $Palette.Fill1; $sideBd.BorderBrush=B $Palette.Divider; $sideBd.BorderThickness=1; $sideBd.CornerRadius=12; $sideBd.Padding='8'
 $side = New-Object Windows.Controls.StackPanel; $side.Orientation='Vertical'; $side.VerticalAlignment='Stretch'
-$sideBd.Child=$side
+$sideScroll=New-Object Windows.Controls.ScrollViewer
+$sideScroll.VerticalScrollBarVisibility='Auto';$sideScroll.HorizontalScrollBarVisibility='Disabled';$sideScroll.Content=$side
+$sideBd.Child=$sideScroll
+$navEyebrow=New-Object Windows.Controls.TextBlock;$navEyebrow.Text=Get-Locale 'UI_NAV_EYEBROW';$navEyebrow.FontSize=9;$navEyebrow.FontWeight='SemiBold';$navEyebrow.Foreground=B $Palette.TextFaint;$navEyebrow.Margin='12,10,0,14'
+[void]$side.Children.Add($navEyebrow)
 $navMap=@{}
 $catOrder = @($tweaks | Group-Object Category | ForEach-Object { $_.Name })
 
 function New-NavItem($key,$icon,$label){
-    $b=New-Object Windows.Controls.Border; $b.Padding='10,8,10,8'; $b.Margin='0,0,0,2'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=8
+    $b=New-Object Windows.Controls.Border; $b.Padding='12,12,10,12'; $b.Margin='0,0,0,4'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=8
     $dp=New-Object Windows.Controls.StackPanel; $dp.Orientation='Horizontal'
     $ix=New-Object Windows.Controls.TextBlock; $ix.Text=$icon; $ix.Foreground=B $Palette.TextFaint; $ix.FontSize=14; $ix.FontFamily=$script:IconFontFamily; $ix.FontWeight='SemiBold'; $ix.Width=24; $ix.Margin='0,0,8,0'; $ix.VerticalAlignment='Center'; $ix.TextAlignment='Center'
-    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=11.5; $nm.FontFamily='Segoe UI'; $nm.FontWeight='Bold'; $nm.VerticalAlignment='Center'; $nm.TextWrapping='NoWrap'
+    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=12; $nm.FontFamily='Segoe UI'; $nm.FontWeight='SemiBold'; $nm.VerticalAlignment='Center'; $nm.TextWrapping='NoWrap'
     [void]$dp.Children.Add($ix); [void]$dp.Children.Add($nm)
     $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; Index=$ix }
     $b.Add_MouseEnter({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B $Palette.HoverCard) } })
@@ -520,10 +596,10 @@ function New-NavItem($key,$icon,$label){
 }
 
 function New-SubNavItem($key, $label){
-    $b=New-Object Windows.Controls.Border; $b.Padding='28,6,8,6'; $b.Margin='0,0,0,1'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=6
+    $b=New-Object Windows.Controls.Border; $b.Padding='28,8,8,8'; $b.Margin='0,0,0,1'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=6
     $dp=New-Object Windows.Controls.StackPanel; $dp.Orientation='Horizontal'
     $bullet=New-Object Windows.Controls.TextBlock; $bullet.Text="$([char]0x2022)"; $bullet.Foreground=B $Palette.TextFaint; $bullet.FontSize=11; $bullet.Width=14; $bullet.VerticalAlignment='Center'
-    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=10.5; $nm.FontFamily='Segoe UI'; $nm.FontWeight='SemiBold'; $nm.VerticalAlignment='Center'
+    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=12; $nm.FontFamily='Segoe UI'; $nm.FontWeight='Normal'; $nm.VerticalAlignment='Center'
     [void]$dp.Children.Add($bullet); [void]$dp.Children.Add($nm)
     $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; Bullet=$bullet }
     $b.Add_MouseEnter({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B $Palette.HoverCard) } })
@@ -548,7 +624,7 @@ $tunerGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -
 $tunerIcon = New-Object Windows.Controls.TextBlock; $tunerIcon.Text="$([char]0xEC4A)"; $tunerIcon.Foreground=B $Palette.TextFaint; $tunerIcon.FontSize=14; $tunerIcon.FontFamily=$script:IconFontFamily; $tunerIcon.FontWeight='SemiBold'; $tunerIcon.Width=24; $tunerIcon.Margin='0,0,8,0'; $tunerIcon.VerticalAlignment='Center'; $tunerIcon.TextAlignment='Center'
 [void]$tunerGrid.Children.Add($tunerIcon)
 
-$tunerName = New-Object Windows.Controls.TextBlock; $tunerName.Text=(Get-Locale 'UI_NAV_TUNER'); $tunerName.Foreground=B $Palette.TextDim; $tunerName.FontSize=11.5; $tunerName.FontFamily='Segoe UI'; $tunerName.FontWeight='Bold'; $tunerName.VerticalAlignment='Center'
+$tunerName = New-Object Windows.Controls.TextBlock; $tunerName.Text=(Get-Locale 'UI_NAV_TUNER'); $tunerName.Foreground=B $Palette.TextDim; $tunerName.FontSize=12; $tunerName.FontFamily='Segoe UI'; $tunerName.FontWeight='SemiBold'; $tunerName.VerticalAlignment='Center'
 [Windows.Controls.Grid]::SetColumn($tunerName, 1); [void]$tunerGrid.Children.Add($tunerName)
 
 $tunerArrow = New-Object Windows.Controls.TextBlock; $tunerArrow.Text="$([char]0x25B8)"; $tunerArrow.Foreground=B $Palette.TextFaint; $tunerArrow.FontSize=10; $tunerArrow.VerticalAlignment='Center'; $tunerArrow.Margin='0,0,4,0'
@@ -575,11 +651,11 @@ $navMap[''] = $bTuner
 [void]$side.Children.Add($bTuner)
 
 # Subcategorías dentro del Catálogo de Tweaks
-$navMap['__all'] = New-SubNavItem '' (Get-Locale 'UI_NAV_ALL_TWEAKS')
-[void]$script:TunerSubmenu.Children.Add($navMap['__all'])
-
 $navMap['__favorites'] = New-SubNavItem '__favorites' (Get-Locale 'UI_FAVORITES')
 [void]$script:TunerSubmenu.Children.Add($navMap['__favorites'])
+
+$navMap['__all'] = New-SubNavItem '__all' (Get-Locale 'UI_NAV_ALL_TWEAKS')
+[void]$script:TunerSubmenu.Children.Add($navMap['__all'])
 
 $navMap['Rendimiento'] = New-SubNavItem 'Rendimiento' (Get-Locale 'UI_NAV_SUB_PERF')
 [void]$script:TunerSubmenu.Children.Add($navMap['Rendimiento'])
@@ -626,6 +702,32 @@ $win.FindName('SideHost').Content=$sideBd
 $listPanel=New-Panel
 $scroll=New-Object Windows.Controls.ScrollViewer; $scroll.Margin='20,16,12,16'; $scroll.VerticalScrollBarVisibility='Auto'
 $listSP=New-Object Windows.Controls.StackPanel; $scroll.Content=$listSP
+$catalogHeading=New-Object Windows.Controls.TextBlock;$catalogHeading.Text=Get-Locale 'UI_CATALOG_TITLE';$catalogHeading.FontSize=26;$catalogHeading.FontWeight='SemiBold';$catalogHeading.Foreground=B $Palette.Text
+$catalogSub=New-Object Windows.Controls.TextBlock;$catalogSub.Text=Get-Locale 'UI_CATALOG_SUB';$catalogSub.Foreground=B $Palette.TextDim;$catalogSub.FontSize=12;$catalogSub.LineHeight=19;$catalogSub.TextWrapping='Wrap';$catalogSub.Margin='0,8,0,16'
+$CatalogCount=New-Object Windows.Controls.TextBlock;$CatalogCount.FontSize=11;$CatalogCount.Foreground=B $Palette.TextFaint;$CatalogCount.Margin='0,12,0,0'
+$filterBar=New-Object Windows.Controls.WrapPanel
+$script:CatalogFilter='all';$script:FilterButtons=@{}
+foreach($filter in @('all','safe','selected','recorded')){
+    $filterButton=New-ChButton -Text (Get-Locale ('UI_FILTER_'+$filter.ToUpperInvariant())) -H 30 -FS 10.5
+    $filterButton.Tag.Filter=$filter
+    $filterButton.Add_Click({
+        $script:CatalogFilter=$args[0].Tag.Filter
+        foreach($key in $script:FilterButtons.Keys){
+            $active=$key -eq $script:CatalogFilter
+            $script:FilterButtons[$key].BorderBrush=B $(if($active){$Palette.Accent}else{$Palette.Divider})
+            $script:FilterButtons[$key].Foreground=B $(if($active){$Palette.Accent}else{$Palette.TextDim})
+        }
+        & $doFilter
+    })
+    $script:FilterButtons[$filter]=$filterButton
+    [void]$filterBar.Children.Add($filterButton)
+}
+$script:FilterButtons.all.BorderBrush=B $Palette.Accent;$script:FilterButtons.all.Foreground=B $Palette.Accent
+foreach($element in @($catalogHeading,$catalogSub,$filterBar,$CatalogCount)){[void]$listSP.Children.Add($element)}
+$emptyState=New-Object Windows.Controls.StackPanel;$emptyState.Margin='0,64,0,48';$emptyState.Visibility='Collapsed'
+$emptyTitle=New-Object Windows.Controls.TextBlock;$emptyTitle.Text=Get-Locale 'UI_EMPTY_TITLE';$emptyTitle.FontSize=21;$emptyTitle.Foreground=B $Palette.Text;$emptyTitle.HorizontalAlignment='Center'
+$emptySub=New-Object Windows.Controls.TextBlock;$emptySub.Text=Get-Locale 'UI_EMPTY_SUB';$emptySub.FontSize=12;$emptySub.Foreground=B $Palette.TextDim;$emptySub.TextWrapping='Wrap';$emptySub.TextAlignment='Center';$emptySub.Margin='20,10,20,0'
+[void]$emptyState.Children.Add($emptyTitle);[void]$emptyState.Children.Add($emptySub);[void]$listSP.Children.Add($emptyState)
 [void]$listPanel.Children.Add($scroll)
 # ListHost aloja paneles principales: Home, Tuner, Red, Mantenimiento
 $homePanel=New-Panel
@@ -633,14 +735,35 @@ $homeScroll=New-Object Windows.Controls.ScrollViewer; $homeScroll.Margin='22,18,
 $homeSP=New-Object Windows.Controls.StackPanel; $homeScroll.Content=$homeSP
 [void]$homePanel.Children.Add($homeScroll)
 
-$homeTitle=New-Object Windows.Controls.TextBlock; $homeTitle.Text=(Get-Locale 'UI_HOME_TITLE'); $homeTitle.Foreground=B $Palette.Text; $homeTitle.FontSize=26; $homeTitle.FontWeight='SemiBold'; $homeTitle.Margin='0,0,0,4'
-$homeSub=New-Object Windows.Controls.TextBlock; $homeSub.Text=(Get-Locale 'UI_HOME_SUBTITLE'); $homeSub.Foreground=B $Palette.TextDim; $homeSub.FontSize=12; $homeSub.Margin='0,0,0,18'
-[void]$homeSP.Children.Add($homeTitle); [void]$homeSP.Children.Add($homeSub)
+$hero=New-Object Windows.Controls.Border;$hero.CornerRadius=16;$hero.Padding='26';$hero.Margin='0,0,0,20';$hero.BorderBrush=B '#36495C';$hero.BorderThickness=1
+$gradient=New-Object Windows.Media.LinearGradientBrush
+$gradient.StartPoint=[Windows.Point]::new(0,0);$gradient.EndPoint=[Windows.Point]::new(1,1)
+$gradient.GradientStops.Add([Windows.Media.GradientStop]::new(([Windows.Media.ColorConverter]::ConvertFromString('#1E2D3C')),0))
+$gradient.GradientStops.Add([Windows.Media.GradientStop]::new(([Windows.Media.ColorConverter]::ConvertFromString('#121A24')),1));$gradient.Freeze();$hero.Background=$gradient
+$heroGrid=New-Object Windows.Controls.Grid
+$heroGrid.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$heroGrid.ColumnDefinitions[0].Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star)
+$heroGrid.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$heroGrid.ColumnDefinitions[1].Width=[Windows.GridLength]::new(240)
+$heroCopy=New-Object Windows.Controls.StackPanel;$heroCopy.Margin='0,0,24,0'
+$heroEyebrow=New-Object Windows.Controls.TextBlock;$heroEyebrow.Text=Get-Locale 'UI_HERO_EYEBROW';$heroEyebrow.FontSize=10;$heroEyebrow.FontWeight='SemiBold';$heroEyebrow.Foreground=B $Palette.Accent;$heroEyebrow.Margin='0,0,0,12'
+$homeTitle=New-Object Windows.Controls.TextBlock;$homeTitle.Text=Get-Locale 'UI_HERO_TITLE';$homeTitle.FontSize=32;$homeTitle.FontWeight='SemiBold';$homeTitle.Foreground=B $Palette.Text;$homeTitle.TextWrapping='Wrap'
+$homeSub=New-Object Windows.Controls.TextBlock;$homeSub.Text=Get-Locale 'UI_HERO_SUBTITLE';$homeSub.FontSize=12.5;$homeSub.LineHeight=20;$homeSub.Foreground=B $Palette.TextDim;$homeSub.TextWrapping='Wrap';$homeSub.Margin='0,10,0,18'
+$hardwareLine=New-Object Windows.Controls.TextBlock;$hardwareLine.Text="$($hw.CPU)  /  $($hw.RamGB) GB";$hardwareLine.Foreground=B '#C3CEDB';$hardwareLine.FontSize=11;$hardwareLine.TextWrapping='Wrap'
+foreach($element in @($heroEyebrow,$homeTitle,$homeSub,$hardwareLine)){[void]$heroCopy.Children.Add($element)}
+[void]$heroGrid.Children.Add($heroCopy)
+$heroStats=New-Object Windows.Controls.Border;$heroStats.Background=B '#111922';$heroStats.BorderBrush=B '#344558';$heroStats.BorderThickness=1;$heroStats.Padding='20';$heroStats.CornerRadius=12
+$heroStatStack=New-Object Windows.Controls.StackPanel
+$heroStatTitle=New-Object Windows.Controls.TextBlock;$heroStatTitle.Text=Get-Locale 'UI_HERO_SELECTION';$heroStatTitle.FontSize=10;$heroStatTitle.Foreground=B $Palette.TextDim;$heroStatTitle.FontWeight='SemiBold'
+$heroSelected=New-Object Windows.Controls.TextBlock;$heroSelected.FontSize=40;$heroSelected.FontWeight='SemiBold';$heroSelected.Foreground=B $Palette.Accent;$heroSelected.Margin='0,6,0,4'
+$heroRecorded=New-Object Windows.Controls.TextBlock;$heroRecorded.FontSize=11;$heroRecorded.Foreground=B $Palette.TextDim;$heroRecorded.TextWrapping='Wrap'
+foreach($element in @($heroStatTitle,$heroSelected,$heroRecorded)){[void]$heroStatStack.Children.Add($element)}
+$heroStats.Child=$heroStatStack;[Windows.Controls.Grid]::SetColumn($heroStats,1);[void]$heroGrid.Children.Add($heroStats)
+$hero.Child=$heroGrid;[void]$homeSP.Children.Add($hero)
+$script:HomeOverview=@{Selected=$heroSelected;Recorded=$heroRecorded}
 
-$dashWrap=New-Object Windows.Controls.WrapPanel
+$dashWrap=New-Object Windows.Controls.Primitives.UniformGrid;$dashWrap.Columns=4
 [void]$homeSP.Children.Add($dashWrap)
 function New-DashCard([string]$Icon,[string]$Title,[string]$Value){
-    $bd=New-Object Windows.Controls.Border; $bd.Width=250; $bd.MinHeight=128; $bd.Margin='0,0,12,12'; $bd.Padding='16'; $bd.CornerRadius=12
+    $bd=New-Object Windows.Controls.Border; $bd.MinHeight=122; $bd.Margin='0,0,12,12'; $bd.Padding='18'; $bd.CornerRadius=12
     $bd.Background=B $Palette.Card; $bd.BorderBrush=B $Palette.Divider; $bd.BorderThickness=1
     $sp=New-Object Windows.Controls.StackPanel
     $top=New-Object Windows.Controls.StackPanel; $top.Orientation='Horizontal'
@@ -672,12 +795,13 @@ $phline = New-Object Windows.Shapes.Rectangle; $phline.Height = 1; $phline.Fill 
 [void]$presetHeaderGrid.Children.Add($phsp); [void]$presetHeaderGrid.Children.Add($phline)
 [void]$homeSP.Children.Add($presetHeaderGrid)
 
-$presetGrid = New-Object Windows.Controls.WrapPanel
+$presetGrid = New-Object Windows.Controls.Primitives.UniformGrid;$presetGrid.Columns=3
 [void]$homeSP.Children.Add($presetGrid)
 
+$script:HeroPresetButtons=@()
 function New-HeroPresetCard([string]$Icon, [string]$Badge, [string]$Title, [string]$Subtitle, [string]$Description, [string]$File, [string]$AccentColor=$Palette.Accent){
     $bd = New-Object Windows.Controls.Border
-    $bd.Width = 250; $bd.MinHeight = 190; $bd.Margin = '0,0,12,12'; $bd.Padding = '14'; $bd.CornerRadius = 10
+    $bd.MinHeight = 226; $bd.Margin = '0,0,12,12'; $bd.Padding = '20'; $bd.CornerRadius = 12
     $bd.Background = B $Palette.Card; $bd.BorderBrush = B $Palette.Divider; $bd.BorderThickness = 1
     
     $sp = New-Object Windows.Controls.StackPanel
@@ -697,15 +821,18 @@ function New-HeroPresetCard([string]$Icon, [string]$Badge, [string]$Title, [stri
     
     [void]$sp.Children.Add($top)
     
-    $tTx = New-Object Windows.Controls.TextBlock; $tTx.Text = $Title; $tTx.FontSize = 14; $tTx.FontWeight = 'Bold'; $tTx.Foreground = B $Palette.Text; $tTx.Margin = '0,8,0,2'
+    $tTx = New-Object Windows.Controls.TextBlock; $tTx.Text = $Title; $tTx.FontSize = 18; $tTx.FontWeight = 'Bold'; $tTx.Foreground = B $Palette.Text; $tTx.Margin = '0,16,0,6'
     $sTx = New-Object Windows.Controls.TextBlock; $sTx.Text = $Subtitle; $sTx.FontSize = 9.5; $sTx.Foreground = B $Palette.TextFaint; $sTx.Margin = '0,0,0,6'
-    $dTx = New-Object Windows.Controls.TextBlock; $dTx.Text = $Description; $dTx.FontSize = 10.5; $dTx.Foreground = B $Palette.TextDim; $dTx.TextWrapping = 'Wrap'; $dTx.Height = 44
+    $dTx = New-Object Windows.Controls.TextBlock; $dTx.Text = $Description; $dTx.FontSize = 12; $dTx.Foreground = B $Palette.TextDim; $dTx.TextWrapping = 'Wrap'; $dTx.MinHeight = 60; $dTx.LineHeight=18
     [void]$sp.Children.Add($tTx); [void]$sp.Children.Add($sTx); [void]$sp.Children.Add($dTx)
     
-    $btn = New-ChButton -Text (Get-Locale 'UI_HERO_BTN_APPLY_PRESET') -W 220 -H 28 -FS 10 -Primary
-    $btn.Margin = '0,10,0,0'
-    $btn.Add_MouseLeftButtonUp({
-        Import-Preset $File $Title
+    $btn = New-ChButton -Text (Get-Locale 'UI_HERO_BTN_APPLY_PRESET') -H 36 -FS 11
+    $btn.HorizontalAlignment='Stretch';$btn.BorderBrush=B $AccentColor
+    $btn.Margin = '0,16,0,0'
+    $btn.Tag.PresetFile=$File; $btn.Tag.PresetTitle=$Title
+    $script:HeroPresetButtons+=,$btn
+    $btn.Add_Click({
+        Import-Preset $args[0].Tag.PresetFile $args[0].Tag.PresetTitle
         Set-CategoryFilter ''
     })
     [void]$sp.Children.Add($btn)
@@ -716,9 +843,17 @@ function New-HeroPresetCard([string]$Icon, [string]$Badge, [string]$Title, [stri
     [void]$presetGrid.Children.Add($bd)
 }
 
-New-HeroPresetCard "$([char]0xEC4A)" 'FPS MÁXIMO' (Get-Locale 'UI_HERO_PRESET_COMP_TITLE') 'gaming_competitivo.json' (Get-Locale 'UI_HERO_PRESET_COMP_DESC') 'gaming_competitivo.json' $Palette.Accent
-New-HeroPresetCard "$([char]0xE774)" 'DIARIO & ESTABLE' (Get-Locale 'UI_HERO_PRESET_SAFE_TITLE') 'uso_general.json' (Get-Locale 'UI_HERO_PRESET_SAFE_DESC') 'uso_general.json' '#C5A059'
-New-HeroPresetCard "$([char]0xE767)" 'OBS & AUDIO' (Get-Locale 'UI_HERO_PRESET_STREAM_TITLE') 'streaming.json' (Get-Locale 'UI_HERO_PRESET_STREAM_DESC') 'streaming.json' '#D99B43'
+New-HeroPresetCard "$([char]0xEC4A)" (Get-Locale 'UI_PRESET_COMP_BADGE') (Get-Locale 'UI_HERO_PRESET_COMP_TITLE') (Get-Locale 'UI_PRESET_COMP_SUB') (Get-Locale 'UI_HERO_PRESET_COMP_DESC') 'gaming_competitivo.json' $Palette.Accent
+New-HeroPresetCard "$([char]0xE774)" (Get-Locale 'UI_PRESET_SAFE_BADGE') (Get-Locale 'UI_HERO_PRESET_SAFE_TITLE') (Get-Locale 'UI_PRESET_SAFE_SUB') (Get-Locale 'UI_HERO_PRESET_SAFE_DESC') 'uso_general.json' $RiskColor.Safe
+New-HeroPresetCard "$([char]0xE767)" 'OBS & AUDIO' (Get-Locale 'UI_HERO_PRESET_STREAM_TITLE') (Get-Locale 'UI_PRESET_STREAM_SUB') (Get-Locale 'UI_HERO_PRESET_STREAM_DESC') 'streaming.json' '#8EBCE8'
+
+$homeScroll.Add_SizeChanged({
+    $width=$args[0].ActualWidth-16
+    $dashWrap.Columns=Get-UiColumns $width 250 4
+    $presetGrid.Columns=Get-UiColumns $width 310 3
+    $heroGrid.ColumnDefinitions[1].Width=[Windows.GridLength]::new($(if($width -lt 800){180}else{240}))
+    $homeTitle.FontSize=if($width -lt 800){26}else{32}
+})
 
 $networkPanel=New-Panel; $networkPanel.Visibility='Collapsed'
 $livePanel=New-Panel; $livePanel.Visibility='Collapsed'
@@ -731,7 +866,7 @@ $win.FindName('ListHost').Content=$hostGrid
 $checkboxes=@{}; $rowMap=@{}; $headerMap=@{}; $favoriteButtons=@{}
 $script:AllCards=New-Object System.Collections.ArrayList
 $script:CardWidth=520
-$script:DriftCount=0
+$script:DriftCount=@(Get-TweakDrift -Entries $script:UiRecords).Count
 function Test-TweakNeedsRestart($t){
     return (($t.Why + ' ' + $t.Why_EN) -match '(?i)reinicio|reboot')
 }
@@ -776,14 +911,15 @@ $tweaks | Group-Object Category | ForEach-Object {
     $sortedGroup = $_.Group | Sort-Object { $riskOrder[$_.Risk] }
     foreach($t in $sortedGroup){
         # --- Card ---
-        $cardBrush=B $Palette.Divider
+        $cardBrush=(B $Palette.Divider).Clone()
         $card=New-Object Windows.Controls.Border
         $card.Background=B $Palette.Card; $card.BorderBrush=$cardBrush; $card.BorderThickness=1
-        $card.CornerRadius=8; $card.Margin='0,0,10,10'; $card.Padding='14,10,14,10'; $card.MinHeight=56
+        $card.CornerRadius=10; $card.Margin='0,0,10,10'; $card.Padding='16,14,16,14'; $card.MinHeight=82
         $card.Width=$script:CardWidth
         $card.Tag=$t
         $card.Add_MouseEnter({ $args[0].Background=(B $Palette.HoverCard); Show-TweakDetail $args[0].Tag })
         $card.Add_MouseLeave({ $args[0].Background=(B $Palette.Card) })
+        $card.Add_GotKeyboardFocus({Show-TweakDetail $args[0].Tag})
 
         $grid=New-Object Windows.Controls.Grid
         $grid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
@@ -799,7 +935,7 @@ $tweaks | Group-Object Category | ForEach-Object {
         # Nombre + badges
         $info=New-Object Windows.Controls.StackPanel; $info.VerticalAlignment='Center'; $info.Background=B '#00000000'
         $nameTx=New-Object Windows.Controls.TextBlock; $nameTx.Text=$t.Name; $nameTx.Foreground=B $Palette.Text; $nameTx.FontSize=13.5
-        $nameTx.FontFamily='Segoe UI'; $nameTx.TextWrapping='Wrap'; $nameTx.MaxHeight=38
+        $nameTx.FontFamily='Segoe UI'; $nameTx.TextWrapping='Wrap'; $nameTx.LineHeight=19
         [void]$info.Children.Add($nameTx)
         $badgeRow=New-Object Windows.Controls.StackPanel; $badgeRow.Orientation='Horizontal'; $badgeRow.Margin='0,5,0,0'
         $rb=New-Object Windows.Controls.Border; $rb.CornerRadius=3; $rb.Padding='6,1,6,1'; $rb.BorderThickness=1
@@ -813,9 +949,14 @@ $tweaks | Group-Object Category | ForEach-Object {
             $packTx=New-Object Windows.Controls.TextBlock; $packTx.Text=(Get-Locale 'UI_MACRO'); $packTx.Foreground=B $Palette.Accent; $packTx.FontSize=8.5; $packTx.FontWeight='Bold'
             $packBd.Child=$packTx; [void]$badgeRow.Children.Add($packBd)
         }
+        $stateTx=New-Object Windows.Controls.TextBlock
+        $stateTx.FontSize=9; $stateTx.FontWeight='SemiBold'; $stateTx.Margin='8,1,0,0'; $stateTx.Foreground=B $Palette.TextDim
+        $stateTx.Text=if($t.Informational){Get-Locale 'UI_TWEAK_INFO'}elseif($journalIds.ContainsKey($t.Id)){Get-Locale 'UI_TWEAK_RECORDED'}else{Get-Locale 'UI_TWEAK_NOT_APPLIED'}
+        [void]$badgeRow.Children.Add($stateTx)
+        $script:TweakStateLabels[$t.Id]=$stateTx
         [void]$info.Children.Add($badgeRow)
         $info.Tag=$t
-        $info.Cursor='Arrow'
+        $info.Cursor='Hand';$info.Add_MouseLeftButtonUp({Show-TweakDetail $args[0].Tag})
         [Windows.Controls.Grid]::SetColumn($info,1); [void]$grid.Children.Add($info)
 
         # Favorito local (no aplica cambios, solo organiza la vista)
@@ -844,13 +985,17 @@ $tweaks | Group-Object Category | ForEach-Object {
 
         # Toggle (con flash dorado en el borde de la card al pulsar)
         $cb=New-Object Windows.Controls.CheckBox; Use-CheckStyle $cb; $cb.VerticalAlignment='Center'; $cb.Margin='12,0,0,0'
-        $cb.IsChecked = ($journalIds.ContainsKey($t.Id)) -or ([bool]$t.Default -and $t.Risk -notin @('High','Danger'))
+        $eligibility=Get-TweakEligibility $t $script:Compatibility
+        $cb.IsChecked=$false
+        $cb.IsEnabled=$eligibility.Allowed
+        if(-not $eligibility.Allowed){$cb.ToolTip=(@($eligibility.Reasons | ForEach-Object {Get-Locale $_}) -join [Environment]::NewLine)}
+        [Windows.Automation.AutomationProperties]::SetName($cb,$t.Name)
         $cb.Tag=@{ Id=$t.Id; Brush=$cardBrush }
         $cb.Add_Click({
             $tg=$args[0].Tag
             $ca=New-Object Windows.Media.Animation.ColorAnimation
             $ca.From=[Windows.Media.ColorConverter]::ConvertFromString($Palette.Accent)
-            $ca.To=[Windows.Media.ColorConverter]::ConvertFromString($Palette.Card)
+            $ca.To=[Windows.Media.ColorConverter]::ConvertFromString($Palette.Divider)
             $ca.Duration=New-Object Windows.Duration([TimeSpan]::FromMilliseconds(280))
             $tg.Brush.BeginAnimation([Windows.Media.SolidColorBrush]::ColorProperty,$ca)
             Update-Status
@@ -867,22 +1012,23 @@ $tweaks | Group-Object Category | ForEach-Object {
 }
 
 # Ancho adaptativo: 2 columnas si cabe, 1 si la ventana es estrecha
-$scroll.Add_SizeChanged({
-    $w=$args[0].ActualWidth - 26
-    if($w -lt 1){ return }
-    $cw = if($w -lt 760){ [math]::Max(320,$w) } else { [math]::Floor($w/2)-12 }
-    foreach($c in $script:AllCards){ $c.Width=$cw }
-})
-
+function Update-CatalogLayout {
+    $w=$scroll.ActualWidth-26
+    if($w -lt 1){return}
+    $cw=if($w -lt 760){[math]::Max(180,$w-10)}else{[math]::Floor($w/2)-10}
+    foreach($card in $script:AllCards){if([math]::Abs($card.Width-$cw) -gt 1){$card.Width=$cw}}
+}
+$scroll.Add_SizeChanged({Update-CatalogLayout})
 # ============================================================
 #  FILTRO (categoría + búsqueda) con fade-in
 # ============================================================
 $script:ActiveCat=''
 $script:SearchText=''
 $doFilter={
-    $q = $script:SearchText.ToLower().Trim()
+    $q = $script:SearchText.ToLowerInvariant().Trim()
+    $script:VisibleTweakCount=0
     foreach($cat in $headerMap.Keys){
-        $catOk = ($script:ActiveCat -eq '') -or 
+        $catOk = ($script:ActiveCat -in @('','__all')) -or 
                  ($script:ActiveCat -eq $cat) -or 
                  ($script:ActiveCat -eq '__favorites') -or 
                  ($script:ActiveCat -in @('Perfiles','Profiles') -and $cat -in @('Perfiles','Profiles')) -or
@@ -894,14 +1040,23 @@ $doFilter={
         $any=$false
         foreach($id in $headerMap[$cat].Ids){
             $favOk = ($script:ActiveCat -ne '__favorites') -or (Test-Favorite $id)
-            $ok = $catOk -and $favOk -and (($q -eq '') -or $rowMap[$id].Text.Contains($q))
+            $filterOk=switch($script:CatalogFilter){
+                'safe' {$script:TweakById[$id].Risk -eq 'Safe'}
+                'selected' {[bool]$checkboxes[$id].IsChecked}
+                'recorded' {$script:UiRecordIndex.ByTweak.ContainsKey($id)}
+                default {$true}
+            }
+            $ok = $catOk -and $favOk -and $filterOk -and (($q -eq '') -or $rowMap[$id].Text.Contains($q))
             $rowMap[$id].Row.Visibility=if($ok){'Visible'}else{'Collapsed'}
-            if($ok){ $any=$true }
+            if($ok){ $any=$true;$script:VisibleTweakCount++ }
         }
         $headerMap[$cat].El.Visibility=if($any){'Visible'}else{'Collapsed'}
     }
+    $emptyState.Visibility=if($script:VisibleTweakCount -eq 0){'Visible'}else{'Collapsed'}
+    $CatalogCount.Text=(Get-Locale 'UI_CATALOG_COUNT') -f $script:VisibleTweakCount,@(Get-SelectedIds).Count
 }
 function Get-ActionLabel([string]$Action){
+    if($Action -in @('apply','revert-selected','revert-all','backup','clean-analyze','clean','rescue','dns','ram','maintenance')){return Get-Locale ('UI_OP_'+$Action.ToUpperInvariant().Replace('-','_'))}
     switch -Regex ($Action) {
         '^apply-tweaks$' { return (Get-Locale 'UI_ACTION_APPLY') }
         '^restore-point-backup$' { return (Get-Locale 'UI_ACTION_RESTORE') }
@@ -915,80 +1070,22 @@ function Get-ActionLabel([string]$Action){
         default { return (Get-Locale 'UI_ACTION_DEFAULT') }
     }
 }
-function Add-HomeStatusRow($Parent,[string]$Label,[string]$Value){
-    $sp=New-Object Windows.Controls.StackPanel; $sp.Margin='0,0,0,5'
-    $l=New-Object Windows.Controls.TextBlock
-    $l.Text=$Label; $l.Foreground=B $Palette.TextFaint; $l.FontSize=9.2; $l.FontWeight='Bold'; $l.FontFamily='Segoe UI'
-    $v=New-Object Windows.Controls.TextBlock
-    $v.Text=$Value; $v.Foreground=B $Palette.Text; $v.FontSize=11.2; $v.FontWeight='SemiBold'; $v.FontFamily='Segoe UI'; $v.TextWrapping='Wrap'; $v.Margin='0,2,0,0'
-    [void]$sp.Children.Add($l); [void]$sp.Children.Add($v); [void]$Parent.Children.Add($sp)
-}
-function Add-InspectorSection($Parent,[string]$Title){
-    $tx=New-Object Windows.Controls.TextBlock
-    $tx.Text=$Title; $tx.Foreground=B $Palette.Accent; $tx.FontSize=10; $tx.FontWeight='Bold'; $tx.FontFamily='Segoe UI'; $tx.Margin='0,8,0,5'
-    [void]$Parent.Children.Add($tx)
-}
-function Get-DisplayOrUnknown($Value){
-    if($null -eq $Value){ return (Get-Locale 'UI_HOME_DETAIL_UNKNOWN') }
-    $s=($Value -join ', ').Trim()
-    if([string]::IsNullOrWhiteSpace($s)){ return (Get-Locale 'UI_HOME_DETAIL_UNKNOWN') }
-    return $s
-}
-function Test-PendingRestart {
-    try {
-        if(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'){ return $true }
-        if(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'){ return $true }
-        $v=Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue
-        return ($null -ne $v.PendingFileRenameOperations)
-    } catch { return $false }
-}
-function Show-HomeDetail {
-    $state = if($script:DriftCount -gt 0){ "$(Get-Locale 'UI_STATUS_DRIFT') $($script:DriftCount)" } else { (Get-Locale 'UI_STATUS_HEALTH_OK') }
-    $type = if($hw.IsLaptop){(Get-Locale 'UI_STATUS_LAPTOP')}else{(Get-Locale 'UI_STATUS_DESKTOP')}
-    $cpu = Get-DisplayOrUnknown $hw.CPU
-    $gpu = Get-DisplayOrUnknown $hw.GPUs
-    $ram = if($hw.RamGB){ "$($hw.RamGB) GB" } else { (Get-Locale 'UI_HOME_DETAIL_UNKNOWN') }
-    $revertAvailable = if($script:JournalCount -gt 0){ (Get-Locale 'UI_HOME_DETAIL_YES') } else { (Get-Locale 'UI_HOME_DETAIL_NO') }
-    $pendingReboot = if(Test-PendingRestart){ (Get-Locale 'UI_HOME_DETAIL_YES') } else { (Get-Locale 'UI_HOME_DETAIL_NO') }
-    $external = if($script:DriftCount -gt 0){ "$($script:DriftCount) $(Get-Locale 'UI_STATUS_CHANGES')" } else { (Get-Locale 'UI_HOME_DETAIL_NONE') }
-    $rec = if($script:DriftCount -gt 0){ (Get-Locale 'UI_HOME_DETAIL_REC_DRIFT') } elseif($hw.IsLaptop){ (Get-Locale 'UI_HOME_DETAIL_REC_LAPTOP') } else { (Get-Locale 'UI_HOME_DETAIL_REC_OK') }
-
-    $bd=New-Object Windows.Controls.Border
-    $bd.Background=B $Palette.Panel; $bd.BorderBrush=B $Palette.Divider; $bd.BorderThickness=1
-    $bd.CornerRadius=8; $bd.Padding='14,14,14,14'; $bd.VerticalAlignment='Top'
-    $sp=New-Object Windows.Controls.StackPanel
-    $ti=New-Object Windows.Controls.TextBlock
-    $ti.Text=(Get-Locale 'UI_HOME_DETAIL_TITLE'); $ti.Foreground=B $Palette.Accent; $ti.FontSize=12.5; $ti.FontWeight='SemiBold'; $ti.TextWrapping='Wrap'
-    [void]$sp.Children.Add($ti)
-    $su=New-Object Windows.Controls.TextBlock
-    $su.Text='Inspector tecnico y contextual.'; $su.Foreground=B $Palette.TextFaint; $su.FontSize=9.5; $su.TextWrapping='Wrap'; $su.Margin='0,2,0,2'
-    [void]$sp.Children.Add($su)
-    Add-InspectorSection $sp (Get-Locale 'UI_HOME_DETAIL_HARDWARE')
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_DEVICE') $type
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_CPU') $cpu
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_GPU') $gpu
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_RAM') $ram
-    Add-InspectorSection $sp (Get-Locale 'UI_HOME_DETAIL_PROTECTION')
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_REVERT_AVAILABLE') $revertAvailable
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_PROTECTED_RECORDS') "$($script:JournalCount)"
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_REVIEW') (Get-Locale 'UI_HOME_DETAIL_REVIEW_NOW')
-    Add-InspectorSection $sp (Get-Locale 'UI_HOME_DETAIL_SYSTEM_BLOCK')
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_REBOOT') $pendingReboot
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_EXTERNAL') $external
-    Add-HomeStatusRow $sp (Get-Locale 'UI_HOME_DETAIL_STATE') $state
-    Add-InspectorSection $sp (Get-Locale 'UI_HOME_DETAIL_RECOMMENDATION')
-    Add-HomeStatusRow $sp '' $rec
-    $bd.Child=$sp
-    $scroll=New-Object Windows.Controls.ScrollViewer
-    $scroll.VerticalScrollBarVisibility='Auto'; $scroll.HorizontalScrollBarVisibility='Disabled'
-    $scroll.Content=$bd
-    $win.FindName('DetailHost').Content=$scroll
-}
 function Update-HomeDashboard {
+    param([int]$SelectedCount=-1)
     if(-not $script:HomeHealth){ return }
-    $sel=@($checkboxes.GetEnumerator() | Where-Object { $_.Value.IsChecked }).Count
+    $sel=if($SelectedCount -ge 0){$SelectedCount}else{@(Get-SelectedIds).Count}
+    $script:HomeOverview.Selected.Text=[string]$sel
+    $script:HomeOverview.Recorded.Text=(Get-Locale 'UI_HERO_RECORDED') -f $script:UiRecordIndex.TweakCount
     $script:HomeHealth.Value.Text=if($script:DriftCount -gt 0){ (Get-Locale 'UI_HOME_HEALTH_DRIFT_VALUE') } else { (Get-Locale 'UI_HOME_HEALTH_OK_VALUE') }
     $script:HomeHealth.Sub.Text=if($script:DriftCount -gt 0){ (Get-Locale 'UI_HOME_HEALTH_DRIFT_SUB') } else { (Get-Locale 'UI_HOME_HEALTH_OK_SUB') }
+    if($script:JournalCount -eq 0){
+        $script:HomeHealth.Value.Text=Get-Locale 'UI_HEALTH_EMPTY'
+        $script:HomeHealth.Sub.Text=Get-Locale 'UI_HEALTH_EMPTY_SUB'
+    }
+    if($script:JournalIntegrityFailed -or $script:JournalKeyUnavailable){
+        $script:HomeHealth.Value.Text=Get-Locale 'UI_JOURNAL_BLOCKED'
+        $script:HomeHealth.Sub.Text=Get-Locale 'UI_JOURNAL_BLOCKED_DETAIL'
+    }
     $script:HomeSelection.Value.Text=$script:ActiveProfileLabel
     $script:HomeSelection.Sub.Text=((Get-Locale 'UI_HOME_SELECTION_VALUE') -f $sel)
     if($script:HomeDevice){
@@ -997,17 +1094,15 @@ function Update-HomeDashboard {
         $script:HomeDevice.Sub.Text="$($hw.CPU) | $($hw.RamGB) GB RAM"
     }
 
-    $last=@(Get-HistoryEntries 1)
-    if($last.Count -gt 0){
-        $time = ([datetime]$last[-1].Timestamp).ToString("HH:mm")
-        $act = Get-ActionLabel $last[-1].Action
-        $script:HomeLast.Value.Text=$act
-        $script:HomeLast.Sub.Text=$time
+    $last=$script:UiLastActivity
+    if($last){
+        $script:HomeLast.Value.Text=Get-ActionLabel $last.Action
+        $script:HomeLast.Sub.Text=$last.Time
     } else {
-        $script:HomeLast.Value.Text=(Get-Locale 'UI_HOME_LAST_EMPTY')
-        $script:HomeLast.Sub.Text=''
+        $script:HomeLast.Value.Text=Get-Locale 'UI_HOME_LAST_EMPTY'
+        $script:HomeLast.Sub.Text=Get-Locale 'UI_HOME_LAST_HINT'
     }
-    if($script:ActiveCat -eq '__home'){ Show-HomeDetail }
+
 }
 function Set-CategoryFilter($key){
     if($key -eq '__history'){
@@ -1015,6 +1110,11 @@ function Set-CategoryFilter($key){
         return
     }
     $script:ActiveCat=$key
+    if($script:ExperienceActive){$win.FindName('BtnHost').Parent.Visibility=if($key -in @('__home','__library','__session','__network')){'Collapsed'}else{'Visible'};$win.FindName('StatusR').Visibility=if($key -in @('__home','__library','__session','__network')){'Collapsed'}else{'Visible'}}
+    if($experienceLibrary){$experienceLibrary.Visibility='Collapsed'}
+    if($experienceSession){$experienceSession.Visibility='Collapsed'}
+    if($key -in @('__library','__session')){Show-ExperiencePage $key;return}
+    $script:DetailRevision=-1
     
     $isTunerSub = ($key -in @('', '__all', '__favorites', 'Rendimiento', 'Sistema', 'Gráficos', 'Conectividad', 'Experimental'))
     if($isTunerSub){
@@ -1040,15 +1140,21 @@ function Set-CategoryFilter($key){
         }
     }
     
+    if($measurePanel){$measurePanel.Visibility='Collapsed'};if($gamesPanel){$gamesPanel.Visibility='Collapsed'}
     $detailCol = $win.FindName('DetailCol')
     $detailHost = $win.FindName('DetailHost')
     
-    if($key -eq '__home'){
+    if($key -in @('__measure','__games')){
+        foreach($panel in @($homePanel,$listPanel,$cleanerPanel,$networkPanel,$livePanel)){$panel.Visibility='Collapsed'}
+        if($key -eq '__measure'){$measurePanel.Visibility='Visible'}else{$gamesPanel.Visibility='Visible'}
+        if($detailCol){$detailCol.Width=[Windows.GridLength]::new(0)}
+        if($detailHost){$detailHost.Visibility='Collapsed'}
+    } elseif($key -eq '__home'){
         $homePanel.Visibility='Visible'; $listPanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $networkPanel.Visibility='Collapsed'; $livePanel.Visibility='Collapsed'
         if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(0) }
         if($detailHost){ $detailHost.Visibility = 'Collapsed' }
         Update-HomeDashboard
-        Show-HomeDetail
+        # Home uses its own overview; no hidden inspector is rebuilt.
     } elseif($key -eq '__network'){
         $homePanel.Visibility='Collapsed'; $listPanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $livePanel.Visibility='Collapsed'; $networkPanel.Visibility='Visible'
         if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(0) }
@@ -1064,15 +1170,21 @@ function Set-CategoryFilter($key){
     } else {
         $homePanel.Visibility='Collapsed'; $cleanerPanel.Visibility='Collapsed'; $networkPanel.Visibility='Collapsed'; $livePanel.Visibility='Collapsed'; $listPanel.Visibility='Visible'
         if($detailCol){ $detailCol.Width = [Windows.GridLength]::new(310) }
-        if($detailHost){ $detailHost.Visibility = 'Visible' }
+        if($detailHost){
+            $detailHost.Visibility = 'Visible'
+            $hint=New-Object Windows.Controls.TextBlock
+            $hint.Text=Get-Locale 'UI_INSPECTOR_HINT'; $hint.TextWrapping='Wrap'; $hint.Margin='16,20,16,0'; $hint.Foreground=B $Palette.TextDim
+            $detailHost.Content=$hint
+        }
         & $doFilter
     }
     $fade=New-Object Windows.Media.Animation.DoubleAnimation(0.2,1,(New-Object Windows.Duration([TimeSpan]::FromMilliseconds(240))))
     $hostGrid.BeginAnimation([Windows.UIElement]::OpacityProperty,$fade)
 }
+function Get-SelectedIds { $tweaks | Where-Object { -not $_.Informational -and $checkboxes[$_.Id].IsChecked } | ForEach-Object Id }
 $script:InitialCat = if($env:ISOMETRIA_INITIAL_CAT){ $env:ISOMETRIA_INITIAL_CAT } else { '__home' }
-Set-CategoryFilter $script:InitialCat
-function Get-SelectedIds { $checkboxes.GetEnumerator() | Where-Object { $_.Value.IsChecked } | ForEach-Object { $_.Key } }
+Set-CategoryFilter $(if($script:InitialCat -in @('__measure','__games','__library','__session')){'__home'}else{$script:InitialCat})
+
 
 # ============================================================
 #  BUSCADOR
@@ -1081,11 +1193,20 @@ $SearchBox=$win.FindName('SearchBox'); $SearchHint=$win.FindName('SearchHint'); 
 $SearchHint.Text=Get-Locale 'UI_SEARCH'
 $SearchBox.Add_GotFocus({ $SearchBorder.BorderBrush=(B $Palette.Accent) })
 $SearchBox.Add_LostFocus({ $SearchBorder.BorderBrush=(B $Palette.Divider) })
-$SearchBox.Add_TextChanged({
+$script:SearchTimer=New-Object Windows.Threading.DispatcherTimer
+$script:SearchTimer.Interval=[TimeSpan]::FromMilliseconds(160)
+$script:SearchTimer.Add_Tick({
+    $script:SearchTimer.Stop()
     $script:SearchText=$SearchBox.Text
-    $SearchHint.Visibility=if($SearchBox.Text){'Collapsed'}else{'Visible'}
-    if($script:ActiveCat -eq '__cleaner'){ Set-CategoryFilter '' } else { & $doFilter }
+    if($script:OperationBusy){return}
+    if($script:ActiveCat -eq '__library'){Update-ExperienceLibrary;return}
+    if($script:ActiveCat -in @('__home','__network','__live','__cleaner','__maint','__measure','__games')){Set-CategoryFilter '__all'}else{& $doFilter}
 })
+$SearchBox.Add_TextChanged({
+    $SearchHint.Visibility=if($SearchBox.Text){'Collapsed'}else{'Visible'}
+    $script:SearchTimer.Stop();$script:SearchTimer.Start()
+})
+$win.Add_Closed({$script:SearchTimer.Stop()})
 
 # ============================================================
 #  CONSOLA (colapsable, cerrada por defecto)
@@ -1096,6 +1217,143 @@ $consolePanel.Margin='0,10,0,0'
 $ConsoleBox=New-Object Windows.Controls.TextBox; $ConsoleBox.Margin='14,10,10,10'; $ConsoleBox.IsReadOnly=$true; $ConsoleBox.FontFamily='Segoe UI'; $ConsoleBox.FontSize=11; $ConsoleBox.FontWeight='SemiBold'
 $ConsoleBox.Foreground=B $Palette.Accent; $ConsoleBox.VerticalScrollBarVisibility='Auto'; $ConsoleBox.TextWrapping='NoWrap'
 [void]$consolePanel.Children.Add($ConsoleBox); $win.FindName('ConsoleHost').Content=$consolePanel
+function Invoke-UIOperation {
+    param([scriptblock]$Action)
+    if($script:OperationBusy){ return }
+    $script:OperationBusy=$true
+    $previousCursor=$win.Cursor
+    try {
+        $win.Content.IsEnabled=$false
+        $win.Cursor=[Windows.Input.Cursors]::Wait
+        $ErrorActionPreference='Stop'
+        & $Action
+    } catch {
+        Write-Log $_.Exception.Message 'ERROR'
+        Write-Console $_.Exception.Message
+        Add-HistoryEntry 'operation-error' 'ERROR' $_.Exception.Message
+        Show-ThemedMessage (Get-Locale 'UI_OPERATION_ERROR') $_.Exception.Message "$([char]0xE7BA)" $true
+    } finally {
+        $script:OperationBusy=$false
+        $win.Content.IsEnabled=$true
+        $win.Cursor=$previousCursor
+        if($Prog){ $Prog.Visibility='Collapsed' }
+        try { Update-Status -RefreshJournal } catch { Write-Log $_.Exception.Message 'WARN' }
+    }
+}
+
+function Set-OperationUIBusy([bool]$Busy){
+    foreach($name in @('SideHost','ListHost','DetailHost','BtnHost','LangToggle','SearchBox','RefreshHost')){ $control=$win.FindName($name); if($control){$control.IsEnabled=-not $Busy} }
+    $script:OperationBusy=$Busy
+    $win.FindName('OperationStrip').Visibility=if($Busy){'Visible'}else{'Collapsed'}
+    $Prog.Visibility=if($Busy){'Visible'}else{'Collapsed'}
+}
+function Get-OperationLabel([string]$Kind){ return Get-Locale ('UI_OP_'+$Kind.ToUpperInvariant().Replace('-','_')) }
+function Start-UIEngineOperation([string]$Kind,[hashtable]$Payload=@{}){
+    if($script:OperationBusy){return}
+    try {
+        $state=Start-EngineOperation -Kind $Kind -Payload $Payload
+        Set-OperationUIBusy $true
+        $Prog.IsIndeterminate=$true; $Prog.Value=0
+        $win.FindName('CancelOperation').IsEnabled=$true
+        $win.FindName('OperationText').Text=(Get-OperationLabel $Kind)
+        if($Kind -notin @('product-scan','session-start','session-end','capture-native','network-scan','network-diagnose','network-dns')){Set-ConsoleOpen $true}
+        $script:OperationTimer.Start()
+    } catch {
+        Set-OperationUIBusy $false
+        Write-Console $_.Exception.Message
+        Show-ThemedMessage (Get-Locale 'UI_OPERATION_ERROR') $_.Exception.Message "$([char]0xE7BA)" $true
+    }
+}
+function Complete-UIEngineOperation($Result){
+    $script:LastOperationResult=$Result
+    if($Result.Kind -in @('network-scan','network-diagnose','network-dns','dns')){Complete-NetworkOperation $Result;return}
+    if($Result.Kind -in @('product-scan','session-start','session-end','capture-native','game-config-apply','game-config-revert')){Complete-ExperienceOperation $Result;return}
+    $cancelLine=(Get-Locale 'UI_OPERATION_CANCELLED') -f $Result.Completed,([math]::Max(0,$Result.Total-$Result.Completed))
+    if($Result.Cancelled -and $Result.Completed -eq 0 -and $Result.OkCount -eq 0 -and $Result.Data.Count -eq 0){
+        Write-Console (Get-Locale 'UI_OPERATION_CANCELLED_SIMPLE')
+        return
+    }
+    if($Result.Error){
+        $Result.Error=Get-Locale $Result.Error
+        Write-Console $Result.Error
+        Show-ThemedMessage (Get-Locale 'UI_OPERATION_ERROR') $Result.Error "$([char]0xE7BA)" $true
+        return
+    }
+    switch($Result.Kind){
+        'measure-import' {Complete-MeasurementImport $Result}
+        'apply' {
+            $script:LastAppliedIds=@($Result.SuccessIds)
+            Show-ApplyResultSummary $Result.RequestedIds $Result.OkCount $Result.FailCount $Result.DurationMs $Result.FailIds $Result.SkipCount ([math]::Max(0,$Result.Total-$Result.Completed)) $Result.Cancelled
+        }
+        {$_ -in @('revert-selected','revert-all')} {
+            $message=(Get-Locale 'UI_REVERT_RESULT') -f $Result.OkCount,$Result.FailCount
+            if($Result.Cancelled){$message+=[Environment]::NewLine+$cancelLine}
+            Write-Console $message
+            Show-ThemedMessage (Get-OperationLabel $Result.Kind) $message "$([char]0xE73E)" ($Result.FailCount -gt 0)
+        }
+        'backup' {
+            $message=if($Result.Data.RestorePoint){Get-Locale 'UI_LOG_RESTORE_OK'}else{Get-Locale 'UI_LOG_RESTORE_FAIL'}
+            if($Result.Data.RegistryBackup){$message+=[Environment]::NewLine+$Result.Data.RegistryBackup}
+            if($Result.Cancelled){$message+=[Environment]::NewLine+(Get-Locale 'UI_BACKUP_NOT_EXPORTED')}
+            Write-Console $message
+            Show-ThemedMessage (Get-OperationLabel $Result.Kind) $message "$([char]0xE73E)" (-not $Result.Data.RestorePoint)
+        }
+        'clean-analyze' { $cleanSize.Text=(Get-Locale 'UI_CLEAN_SIZE')+(Format-Bytes $Result.Data.Bytes); Write-Console $cleanSize.Text }
+        'clean' {
+            $r=$Result.Data.Cleaner; $cleanSize.Text=''
+            $message=(Get-Locale 'UI_CLEAN_RESULT') -f $r.Deleted,(Format-Bytes $r.Bytes),$r.Failed
+            if($Result.Cancelled){$message+=[Environment]::NewLine+(Get-Locale 'UI_OPERATION_CANCELLED_SIMPLE')}
+            Write-Console $message
+            Show-ThemedMessage (Get-Locale 'UI_CLEANER') $message "$([char]0xE73E)" (-not $r.Ok)
+        }
+        'rescue' {
+            $message=(Get-Locale 'UI_NET_RESCUE_RESULT') -f $Result.OkCount,$Result.FailCount
+            if($Result.Cancelled){$message+=[Environment]::NewLine+$cancelLine}
+            Write-Console $message; Show-ThemedMessage (Get-Locale 'UI_NET_RESCUE_TITLE') $message "$([char]0xE704)" ($Result.FailCount -gt 0)
+        }
+        'dns' { Write-Console ((Get-Locale 'UI_DNS_APPLIED') -f 'DNS',($Result.Data.Servers -join ', ')) }
+        'ram' {
+            $r=$Result.Data.Ram; Update-RamLiveUI
+            $ramLastPurgeText.Text=(Get-Locale 'UI_RAM_LAST_PURGE') -f (Get-Date -Format 'HH:mm:ss'),$r.FreedMB
+            Write-Console ((Get-Locale 'UI_RAM_FREED_MSG') -f $r.FreedMB,$r.FreeGB)
+        }
+        'maintenance' { $r=$Result.Data.Maintenance; Write-Console ((Get-Locale 'UI_MAINT_RESULT') -f $r.Items,(Format-Bytes $r.Bytes),$r.Failed);if($Result.Cancelled){Write-Console (Get-Locale 'UI_OPERATION_CANCELLED_SIMPLE')} }
+    }
+}
+$win.FindName('CancelOperation').Style=$win.FindResource('IsoButton')
+$win.FindName('CancelOperation').Content=Get-Locale 'UI_OPERATION_CANCEL'
+$win.FindName('CancelOperation').Add_Click({
+    if(Request-EngineCancellation){
+        $args[0].IsEnabled=$false
+        $win.FindName('OperationText').Text=Get-Locale 'UI_OPERATION_CANCELLING'
+    }
+})
+$script:OperationTimer=New-Object Windows.Threading.DispatcherTimer
+$script:OperationTimer.Interval=[TimeSpan]::FromMilliseconds(150)
+$script:OperationTimer.Add_Tick({
+    if(-not $script:EngineOperation){$script:OperationTimer.Stop();return}
+    $state=$script:EngineOperation.State; $event=$null
+    while($state.Events.TryDequeue([ref]$event)){Write-Console "[$($event.Status)] $($event.Id): $($event.Message)"}
+    if(-not $state.CancelRequested){
+        $win.FindName('OperationText').Text=(Get-Locale 'UI_OPERATION_PROGRESS') -f (Get-OperationLabel $script:EngineOperation.Kind),$state.Completed,$state.Total,$state.CurrentId
+    }
+    $Prog.IsIndeterminate=($state.Total -le 0)
+    if($state.Total -gt 0){$Prog.Maximum=$state.Total;$Prog.Value=[math]::Min($state.Completed,$state.Total)}
+    if($script:EngineOperation.Handle.IsCompleted){
+        $script:OperationTimer.Stop()
+        try {
+            $result=Receive-EngineOperation
+            Set-OperationUIBusy $false
+            Update-Status -RefreshJournal
+            Complete-UIEngineOperation $result
+        } catch {
+            Set-OperationUIBusy $false
+            Write-Console $_.Exception.Message
+            Show-ThemedMessage (Get-Locale 'UI_OPERATION_ERROR') $_.Exception.Message "$([char]0xE7BA)" $true
+        }
+    }
+})
+
 function Write-Console { param([string]$m) $ConsoleBox.AppendText("$(Get-Date -Format HH:mm:ss)  $m`r`n"); $ConsoleBox.ScrollToEnd() }
 $Prog=$win.FindName('Prog')
 function Flush-UI { $win.Dispatcher.Invoke([action]{},[Windows.Threading.DispatcherPriority]::Render) }
@@ -1110,8 +1368,8 @@ function Set-ConsoleOpen([bool]$open){
     $script:ConsoleBtnText.Text=(Get-Locale 'UI_CONSOLE') + $(if($open){" $([char]0x25B4)"}else{" $([char]0x25BE)"})
 }
 $bConsole=New-ChButton -Text ((Get-Locale 'UI_CONSOLE')+" $([char]0x25BE)") -W 110 -H 28 -FS 10
-$script:ConsoleBtnText=$bConsole.Children[1]
-$bConsole.Add_MouseLeftButtonUp({ Set-ConsoleOpen (-not $script:ConsoleOpen) })
+$script:ConsoleBtnText=$bConsole.Tag.Text
+$bConsole.Add_Click({ Set-ConsoleOpen (-not $script:ConsoleOpen) })
 $win.FindName('ConsoleBtnHost').Content=$bConsole
 
 # ============================================================
@@ -1125,17 +1383,21 @@ function Format-BAValue($v,$existed=$true){
     return "$v"
 }
 function Show-TweakDetail($t){
-    $mine=@(Get-Journal | Where-Object { $_.TweakId -eq $t.Id })
+    if($script:DetailTweakId -eq $t.Id -and $script:DetailRevision -eq $script:UiRecordRevision){return}
+    $script:DetailTweakId=$t.Id;$script:DetailRevision=$script:UiRecordRevision
+    $mine=if($script:UiRecordIndex.ByTweak.ContainsKey($t.Id)){@($script:UiRecordIndex.ByTweak[$t.Id].ToArray())}else{@()}
     $bd=New-Object Windows.Controls.Border; $bd.Background=B $Palette.Panel; $bd.BorderBrush=B $Palette.Divider; $bd.BorderThickness=1
-    $bd.CornerRadius=8; $bd.Padding='16,16,16,16'; $bd.VerticalAlignment='Top'
+    $bd.CornerRadius=14; $bd.Padding='20'; $bd.VerticalAlignment='Top'
     $sp=New-Object Windows.Controls.StackPanel
-    $ti=New-Object Windows.Controls.TextBlock; $ti.Text=(Get-TweakName $t); $ti.Foreground=B $Palette.Accent; $ti.FontSize=12.5; $ti.FontWeight='SemiBold'; $ti.TextWrapping='Wrap'
+    $ti=New-Object Windows.Controls.TextBlock; $ti.Text=(Get-TweakName $t); $ti.Foreground=B $Palette.Accent; $ti.FontSize=17; $ti.FontWeight='SemiBold'; $ti.TextWrapping='Wrap'
     [void]$sp.Children.Add($ti)
     $su=New-Object Windows.Controls.TextBlock; $su.Text=(Get-Locale 'UI_GUIDE_TITLE'); $su.Foreground=B $Palette.TextFaint; $su.FontSize=10; $su.Margin='0,2,0,8'
     [void]$sp.Children.Add($su)
     $guide=New-Object Windows.Controls.TextBlock
-    $guide.Text=(Get-TweakGuideText $t)
-    $guide.Foreground=B $Palette.Text; $guide.FontSize=11; $guide.TextWrapping='Wrap'; $guide.Margin='0,0,0,10'
+    $eligibility=Get-TweakEligibility $t $script:Compatibility
+    $guide.Text=(Get-TweakGuideText $t)+[Environment]::NewLine+[Environment]::NewLine+(Get-Locale 'POLICY_UNMEASURED')
+    if(-not $eligibility.Allowed){$guide.Text += [Environment]::NewLine+(@($eligibility.Reasons | ForEach-Object {Get-Locale $_}) -join [Environment]::NewLine)}
+    $guide.Foreground=B $Palette.Text; $guide.FontSize=12; $guide.LineHeight=19; $guide.TextWrapping='Wrap'; $guide.Margin='0,0,0,10'
     [void]$sp.Children.Add($guide)
     if($mine.Count -gt 0){
         $sep=New-Object Windows.Controls.TextBlock; $sep.Text=(Get-Locale 'UI_BA_TITLE'); $sep.Foreground=B $Palette.Accent; $sep.FontSize=10.5; $sep.FontWeight='SemiBold'; $sep.Margin='0,4,0,4'
@@ -1145,14 +1407,16 @@ function Show-TweakDetail($t){
                 'reg' {
                     $p1=New-Object Windows.Controls.TextBlock; $p1.Text="$($e.Path)\$($e.Name)"; $p1.Foreground=B $Palette.TextFaint; $p1.FontSize=9.5; $p1.TextWrapping='Wrap'; $p1.Margin='0,4,0,1'
                     [void]$sp.Children.Add($p1)
-                    $cur=Format-BAValue (Get-RegValue $e.Path $e.Name)
+                    if(-not $script:UiCurrentValues.ContainsKey($e.Id)){$script:UiCurrentValues[$e.Id]=Get-RegValue $e.Path $e.Name}
+                    $cur=Format-BAValue $script:UiCurrentValues[$e.Id]
                     $old=Format-BAValue $e.OldValue ([bool]$e.Existed)
                     $p2=New-Object Windows.Controls.TextBlock; $p2.Text="$(Get-Locale 'UI_BA_ORIG'): $old   ->   $(Get-Locale 'UI_BA_NOW'): $cur"
                     $p2.Foreground=B $Palette.Text; $p2.FontSize=11; $p2.TextWrapping='Wrap'
                     [void]$sp.Children.Add($p2)
                 }
                 'service' {
-                    $now=(Get-Service -Name $e.Name -ErrorAction SilentlyContinue).StartType
+                    if(-not $script:UiCurrentValues.ContainsKey($e.Id)){$script:UiCurrentValues[$e.Id]=(Get-Service -Name $e.Name -ErrorAction SilentlyContinue).StartType}
+                    $now=$script:UiCurrentValues[$e.Id]
                     $p2=New-Object Windows.Controls.TextBlock; $p2.Text="$($e.Name) - $(Get-Locale 'UI_BA_ORIG'): $($e.OldValue)   ->   $(Get-Locale 'UI_BA_NOW'): $now"
                     $p2.Foreground=B $Palette.Text; $p2.FontSize=11; $p2.TextWrapping='Wrap'; $p2.Margin='0,4,0,0'
                     [void]$sp.Children.Add($p2)
@@ -1174,7 +1438,9 @@ function Show-TweakDetail($t){
         [void]$sp.Children.Add($none)
     }
     $bd.Child=$sp
-    $win.FindName('DetailHost').Content=$bd
+    $detailScroll=New-Object Windows.Controls.ScrollViewer
+    $detailScroll.VerticalScrollBarVisibility='Auto'; $detailScroll.Content=$bd
+    $win.FindName('DetailHost').Content=$detailScroll
 }
 
 # ============================================================
@@ -1243,36 +1509,22 @@ $cleanSize=New-Object Windows.Controls.TextBlock; $cleanSize.Text=''; $cleanSize
 foreach($el in $bCleanAnalyze,$bCleanRun,$bCleanAll,$cleanSize){ [void]$cleanBar.Children.Add($el) }
 [void]$cleanSP.Children.Add($cleanBar)
 
-$bCleanAll.Add_MouseLeftButtonUp({
+$bCleanAll.Add_Click({
     $allOn = -not ($cleanerChecks.Values | Where-Object { -not $_.IsChecked })
     foreach($cb in $cleanerChecks.Values){ $cb.IsChecked = -not $allOn }
 })
-$bCleanAnalyze.Add_MouseLeftButtonUp({
-    $items=@(Get-SelectedCleanerItems); if($items.Count -eq 0){ Write-Console (Get-Locale 'UI_LOG_NO_SEL'); return }
-    $sw=[Diagnostics.Stopwatch]::StartNew()
-    Write-Console (Get-Locale 'UI_CLEAN_ANALYZING'); Flush-UI
-    $bytes=Get-CleanerAnalysis $items
-    $sw.Stop()
-    $cleanSize.Text=(Get-Locale 'UI_CLEAN_SIZE') + (Format-Bytes $bytes)
-    Write-Console ((Get-Locale 'UI_CLEAN_SIZE') + (Format-Bytes $bytes))
-    Add-HistoryEntry 'cleaner-analyze' 'OK' "$($items -join ', ') | $(Format-Bytes $bytes)" ([int]$sw.ElapsedMilliseconds)
+$bCleanAnalyze.Add_Click({
+    $items=@(Get-SelectedCleanerItems)
+    if($items.Count -eq 0){Write-Console (Get-Locale 'UI_LOG_NO_SEL');return}
+    Start-UIEngineOperation 'clean-analyze' @{Items=$items}
+
 })
-$bCleanRun.Add_MouseLeftButtonUp({
-    $items=@(Get-SelectedCleanerItems); if($items.Count -eq 0){ Write-Console (Get-Locale 'UI_LOG_NO_SEL'); return }
-    $sw=[Diagnostics.Stopwatch]::StartNew()
-    Write-Console (Get-Locale 'UI_CLEAN_RUNNING'); Flush-UI
-    try {
-        Invoke-Cleaner $items | Out-Null
-        $sw.Stop()
-        Add-HistoryEntry 'cleaner-run' 'OK' ($items -join ', ') ([int]$sw.ElapsedMilliseconds)
-    } catch {
-        $sw.Stop()
-        Add-HistoryEntry 'cleaner-run' 'ERROR' $_.Exception.Message ([int]$sw.ElapsedMilliseconds)
-        throw
-    }
-    $cleanSize.Text=''
-    Write-Console (Get-Locale 'UI_CLEAN_DONE')
-    Write-Log "Cleaner ejecutado: $($items -join ', ')" 'OK'
+$bCleanRun.Add_Click({
+    if($script:OperationBusy){return}
+    $items=@(Get-SelectedCleanerItems)
+    if($items.Count -eq 0){Write-Console (Get-Locale 'UI_LOG_NO_SEL');return}
+    if(Show-ThemedConfirm (Get-Locale 'UI_CLEANER') (Get-Locale 'UI_CLEAN_CONFIRM') (Get-Locale 'UI_CLEAN_RUN') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') $true){Start-UIEngineOperation 'clean' @{Items=$items}}
+
 })
 
 # --- MANTENIMIENTO DE LA PROPIA APP (logs y backups > 30 dias) ---
@@ -1283,9 +1535,9 @@ $maintBar=New-Object Windows.Controls.WrapPanel
 $bMaint=New-ChButton -Text (Get-Locale 'UI_MAINT_RUN') -W 150
 [void]$maintBar.Children.Add($bMaint)
 [void]$cleanSP.Children.Add($maintBar)
-$bMaint.Add_MouseLeftButtonUp({
-    $r=Invoke-AppMaintenance -Days 30
-    Write-Console ((Get-Locale 'UI_MAINT_DONE') -f $r.Items,(Format-Bytes $r.Bytes))
+$bMaint.Add_Click({
+    Start-UIEngineOperation 'maintenance'
+
 })
 
 # ============================================================
@@ -1325,10 +1577,16 @@ $ramLiveText.Text = ((Get-Locale 'UI_RAM_LIVE_STATS') -f $ramStats.UsedGB, $ramS
 $ramLiveText.Foreground = B $Palette.Accent; $ramLiveText.FontSize = 11.5; $ramLiveText.FontWeight = 'SemiBold'; $ramLiveText.Margin = '0,14,0,6'
 [void]$ramSP.Children.Add($ramLiveText)
 
-$ramBarBg = New-Object Windows.Controls.Border; $ramBarBg.Background = B '#1A1813'; $ramBarBg.Height = 8; $ramBarBg.CornerRadius = 4; $ramBarBg.HorizontalAlignment = 'Stretch'
+$ramBarBg = New-Object Windows.Controls.Border; $ramBarBg.Background = B '#202B38'; $ramBarBg.Height = 8; $ramBarBg.CornerRadius = 4; $ramBarBg.HorizontalAlignment = 'Stretch'
 $ramBarFill = New-Object Windows.Controls.Border; $ramBarFill.Background = B $Palette.Accent; $ramBarFill.Height = 8; $ramBarFill.CornerRadius = 4; $ramBarFill.HorizontalAlignment = 'Left'
-$ramBarFill.Width = [math]::Max(10, [math]::Min(500, [int]($ramStats.PctUsed * 5)))
+$ramBarBg.Tag=[double]$ramStats.PctUsed
+$ramBarFill.Width=0
 $ramBarBg.Child = $ramBarFill
+function Update-RamGauge {
+    $pct=[math]::Max(0,[math]::Min(100,[double]$ramBarBg.Tag))
+    $ramBarFill.Width=[math]::Max(0,$ramBarBg.ActualWidth*$pct/100)
+}
+$ramBarBg.Add_SizeChanged({Update-RamGauge})
 [void]$ramSP.Children.Add($ramBarBg)
 
 # Auto-Purge Controls
@@ -1336,10 +1594,10 @@ $ramAutoRow = New-Object Windows.Controls.WrapPanel; $ramAutoRow.Margin = '0,14,
 $cbAutoRam = New-Object Windows.Controls.CheckBox; Use-CheckStyle $cbAutoRam
 $cbAutoRam.Content = (Get-Locale 'UI_RAM_AUTO_LABEL')
 $cbAutoRam.VerticalAlignment = 'Center'
-$cbAutoRam.IsChecked = $true
+$cbAutoRam.IsChecked = $false
 
 $ramLastPurgeText = New-Object Windows.Controls.TextBlock
-$ramLastPurgeText.Text = ((Get-Locale 'UI_RAM_LAST_PURGE') -f (Get-Date -Format 'HH:mm'), 0)
+$ramLastPurgeText.Text = Get-Locale 'UI_RAM_NOT_PURGED'
 $ramLastPurgeText.Foreground = B $Palette.TextDim; $ramLastPurgeText.FontSize = 11; $ramLastPurgeText.VerticalAlignment = 'Center'; $ramLastPurgeText.Margin = '24,0,0,0'
 
 [void]$ramAutoRow.Children.Add($cbAutoRam); [void]$ramAutoRow.Children.Add($ramLastPurgeText)
@@ -1351,22 +1609,15 @@ $ramCard.Child = $ramSP
 function Update-RamLiveUI {
     $st = Get-RamStats
     $ramLiveText.Text = ((Get-Locale 'UI_RAM_LIVE_STATS') -f $st.UsedGB, $st.TotalGB, $st.PctUsed)
-    $ramBarFill.Width = [math]::Max(10, [math]::Min(500, [int]($st.PctUsed * 5)))
+    $ramBarBg.Tag=[double]$st.PctUsed;Update-RamGauge
     if($st.PctUsed -gt 85){ $ramBarFill.Background = B '#E57373' }
     elseif($st.PctUsed -gt 70){ $ramBarFill.Background = B '#FFB74D' }
     else { $ramBarFill.Background = B $Palette.Accent }
 }
 
-$bPurgeRam.Add_MouseLeftButtonUp({
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    $res = Clear-StandbyMemory
-    $sw.Stop()
-    Update-RamLiveUI
-    $ramLastPurgeText.Text = ((Get-Locale 'UI_RAM_LAST_PURGE') -f (Get-Date -Format 'HH:mm:ss'), $res.FreedMB)
-    $msg = ((Get-Locale 'UI_RAM_FREED_MSG') -f $res.FreedMB, $res.FreeGB)
-    Write-Console $msg
-    Add-HistoryEntry 'ram-purge' 'OK' "Freed: $($res.FreedMB) MB | Free RAM: $($res.FreeGB) GB" ([int]$sw.ElapsedMilliseconds)
-    Show-ThemedMessage 'ISOMETRY Live Boost' $msg "$([char]0xE7FC)"
+$bPurgeRam.Add_Click({
+    Start-UIEngineOperation 'ram'
+
 })
 
 # Background Dispatcher Timer (every 5 seconds) for Live RAM stats and Auto-Purge (30 min)
@@ -1374,17 +1625,14 @@ $script:LastAutoPurgeTime = [DateTime]::Now
 $script:LiveTimer = New-Object Windows.Threading.DispatcherTimer
 $script:LiveTimer.Interval = [TimeSpan]::FromSeconds(5)
 $script:LiveTimer.Add_Tick({
+    if($script:OperationBusy -or $win.WindowState -eq 'Minimized' -or ($script:ActiveCat -ne '__live' -and -not $cbAutoRam.IsChecked)){return}
     Update-RamLiveUI
-    if($cbAutoRam.IsChecked -and ([DateTime]::Now - $script:LastAutoPurgeTime).TotalMinutes -ge 30){
+    if(-not $script:OperationBusy -and $cbAutoRam.IsChecked -and ([DateTime]::Now - $script:LastAutoPurgeTime).TotalMinutes -ge 30){
         $script:LastAutoPurgeTime = [DateTime]::Now
-        $res = Clear-StandbyMemory
-        Update-RamLiveUI
-        $ramLastPurgeText.Text = ((Get-Locale 'UI_RAM_LAST_PURGE') -f (Get-Date -Format 'HH:mm:ss'), $res.FreedMB)
-        Write-Console ((Get-Locale 'UI_RAM_FREED_MSG') -f $res.FreedMB, $res.FreeGB)
-        Add-HistoryEntry 'ram-auto-purge' 'OK' "Freed: $($res.FreedMB) MB | Free RAM: $($res.FreeGB) GB" 0
+        Start-UIEngineOperation 'ram'
     }
 })
-$script:LiveTimer.Start()
+if($env:ISOMETRIA_NOSHOW -ne '1' -and -not $env:ISOMETRIA_RENDER){$script:LiveTimer.Start()}
 
 # --- TIMER RESOLUTION (holder 0.5 ms, estilo ISLC) ---
 [void]$liveSP.Children.Add((New-SectionHeader '02' (Get-Locale 'UI_TIMER_TITLE')))
@@ -1410,7 +1658,7 @@ $timerCb.Add_Click({
     Write-Log "Timer resolution holder: $($timerCb.IsChecked) -> $ms ms" 'INFO'
 })
 
-$bTestTimer.Add_MouseLeftButtonUp({
+$bTestTimer.Add_Click({
     $timerTestResult.Text = 'Midiendo...'
     Flush-UI
     $ms = Test-TimerPrecision
@@ -1428,7 +1676,7 @@ $netSP=New-Object Windows.Controls.StackPanel; $netScroll.Content=$netSP
 # --- 1-CLICK TOTAL NETWORK RESCUE CARD ---
 [void]$netSP.Children.Add((New-SectionHeader '01' (Get-Locale 'UI_NET_RESCUE_TITLE')))
 $rescueCard = New-Object Windows.Controls.Border
-$rescueCard.Background = B '#14120D'; $rescueCard.BorderBrush = B $Palette.Accent; $rescueCard.BorderThickness = 1
+$rescueCard.Background = B '#16212B'; $rescueCard.BorderBrush = B $Palette.Accent; $rescueCard.BorderThickness = 1
 $rescueCard.CornerRadius = 10; $rescueCard.Padding = '16,14,16,14'; $rescueCard.Margin = '0,4,0,16'
 
 $rescueGrid = New-Object Windows.Controls.Grid
@@ -1443,27 +1691,10 @@ $rDesc = New-Object Windows.Controls.TextBlock; $rDesc.Text = (Get-Locale 'UI_NE
 
 $bRescue = New-ChButton -Text (Get-Locale 'UI_NET_RESCUE_BTN') -W 210 -H 34 -FS 10.5 -Primary
 $bRescue.Margin = '16,0,0,0'; $bRescue.VerticalAlignment = 'Center'
-$bRescue.Add_MouseLeftButtonUp({
-    Write-Console (Get-Locale 'UI_NET_RESCUE_RUNNING')
-    Flush-UI
-    $rescueTweaks = @('net-ncsi-repair', 'net-mtu-1420', 'net-ntp-sync', 'net-root-ca-update')
-    $okCount=0; $failCount=0
-    foreach($tid in $rescueTweaks){
-        $twk = $tweaks | Where-Object Id -eq $tid
-        if($twk){
-            # Cada ajuste del rescue es su propia transaccion: si falla a
-            # mitad, se compensan solo los cambios de esa llamada.
-            $res = Invoke-TweakTransaction -TweakId $tid -Apply $twk.Apply -ApplyArgs @($tid)
-            if($res.Ok){ $okCount++ } else { $failCount++; Write-Console "  [ERR] ${tid}: $($res.Error)" }
-        }
-    }
-    # Reseteo de red no reversible: queda registrado como tal en el journal.
-    try { Invoke-TweakCmd -TweakId 'util-network-rescue' -Action 'net.winsock-reset' -ApplyParams @{} -NoRevert }
-    catch { $failCount++; Write-Console "  [ERR] winsock reset: $($_.Exception.Message)" }
-    Add-HistoryEntry 'network-rescue' $(if($failCount -eq 0){'OK'}else{'WARN'}) "ok $okCount | fail $failCount"
-    Write-Console (Get-Locale 'UI_NET_RESCUE_DONE')
-    Update-Status -RefreshJournal
-    Show-ThemedMessage 'ISOMETRY Network Doctor' (Get-Locale 'UI_NET_RESCUE_DONE') "$([char]0xE704)" ($failCount -gt 0)
+$bRescue.Add_Click({
+    if($script:OperationBusy){return}
+    if(Show-ThemedConfirm (Get-Locale 'UI_NET_RESCUE_TITLE') (Get-Locale 'UI_NET_RESCUE_CONFIRM') (Get-Locale 'UI_NET_RESCUE_BTN') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') $true){Start-UIEngineOperation 'rescue'}
+
 })
 [Windows.Controls.Grid]::SetColumn($bRescue, 1); [void]$rescueGrid.Children.Add($bRescue)
 $rescueCard.Child = $rescueGrid
@@ -1505,7 +1736,7 @@ function Render-DnsResults($res){
     }
     if($script:DnsFastest){ Write-Console "DNS: $($script:DnsFastest.Name) $($script:DnsFastest.IP) -> $($script:DnsFastest.Ms) ms" }
 }
-$bDnsTest.Add_MouseLeftButtonUp({
+$bDnsTest.Add_Click({
     if($script:DnsBusy){ return }
     $script:DnsBusy=$true
     $dnsRows.Children.Clear()
@@ -1513,29 +1744,10 @@ $bDnsTest.Add_MouseLeftButtonUp({
     Write-Console (Get-Locale 'UI_DNS_TESTING')
     Start-BackgroundTask $script:DnsBenchmarkScript $script:Async
 })
-$bDnsApply.Add_MouseLeftButtonUp({
-    if(-not $script:DnsFastest){ Write-Console (Get-Locale 'UI_DNS_NORES'); return }
-    $f=$script:DnsFastest
-    if(-not $f.IP){ Write-Console (Get-Locale 'UI_DNS_CURRENT_NOOP'); return }
-    $sw=[Diagnostics.Stopwatch]::StartNew()
-    try {
-        $map=Get-DnsRevertMap
-        if($map.Count -eq 0){ throw 'No hay adaptadores activos' }
-        $dnsApply={
-            param($servers, $revert)
-            Invoke-TweakCmd -TweakId 'util-dns-benchmark' -Action 'dns.set-servers' -ApplyParams @{ Servers=@($servers); Adapters=@($revert.Map.Keys) } -RevertParams $revert
-        }
-        $tx=Invoke-TweakTransaction -TweakId 'util-dns-benchmark' -Apply $dnsApply -ApplyArgs @(@($f.IP), @{ Map=$map })
-        if(-not $tx.Ok){ throw $tx.Error }
-        $sw.Stop()
-        Add-HistoryEntry 'dns-apply' 'OK' "$($f.Name) $($f.IP) | adapters $(@($map.Keys).Count)" ([int]$sw.ElapsedMilliseconds)
-        Write-Console ((Get-Locale 'UI_DNS_APPLIED') -f $f.Name,$f.IP)
-    } catch {
-        $sw.Stop()
-        Add-HistoryEntry 'dns-apply' 'ERROR' $_.Exception.Message ([int]$sw.ElapsedMilliseconds)
-        Write-Console "DNS: $($_.Exception.Message)"
-    }
-    Update-Status -RefreshJournal
+$bDnsApply.Add_Click({
+    if(-not $script:DnsFastest -or -not $script:DnsFastest.IP){Write-Console (Get-Locale 'UI_DNS_NORES');return}
+    Start-UIEngineOperation 'dns' @{Servers=@($script:DnsFastest.IP)}
+
 })
 
 # --- INFORME DE IMPACTO (antes/despues de aplicar tweaks) ---
@@ -1608,7 +1820,7 @@ function Receive-ImpactResult($r){
         Write-Console (Get-Locale 'UI_IMPACT_DONE')
     }
 }
-$bImpBase.Add_MouseLeftButtonUp({
+$bImpBase.Add_Click({
     if($script:ImpactBusy){ return }
     $script:ImpactBusy=$true; $script:ImpactMode='base'
     $impactRows.Children.Clear()
@@ -1616,7 +1828,7 @@ $bImpBase.Add_MouseLeftButtonUp({
     Write-Console "$(Get-Locale 'UI_IMPACT_MEASURING') (~2.5s)"
     Start-BackgroundTask $script:ImpactScript $script:Async
 })
-$bImpComp.Add_MouseLeftButtonUp({
+$bImpComp.Add_Click({
     if($script:ImpactBusy){ return }
     if(-not $script:ImpactBase){ Write-Console (Get-Locale 'UI_IMPACT_NOBASE'); return }
     $script:ImpactBusy=$true; $script:ImpactMode='compare'
@@ -1632,25 +1844,47 @@ $StatusR=$win.FindName('StatusR')
 $StatusPing=$win.FindName('StatusPing')
 function Update-Status {
     param([switch]$RefreshJournal)
-    if($RefreshJournal){
-        $script:JournalCount=@(Get-Journal).Count
-        $script:DriftCount=@(Get-TweakDrift | Where-Object { $checkboxes.ContainsKey($_) }).Count
+    if($RefreshJournal -and -not $script:OperationBusy){
+        $records=@(Get-Journal)
+        $script:Compatibility=Get-CompatibilityContext -Hardware $hw
+        $script:UiRecords=$records;$script:UiRecordIndex=New-UiRecordIndex $records
+        $script:UiRecordRevision++;$script:UiCurrentValues=@{};$script:DetailRevision=-1
+        $script:UiLastActivity=Get-UiLastActivity @(Get-HistoryEntries 80)
+        $script:JournalCount=$records.Count
+        $driftIds=@(Get-TweakDrift -Entries $records | Where-Object { $checkboxes.ContainsKey($_) })
+        $script:DriftCount=$driftIds.Count
+        foreach($t in $tweaks){
+            $recorded=$script:UiRecordIndex.ByTweak.ContainsKey($t.Id)
+            $eligibility=Get-TweakEligibility $t $script:Compatibility
+            $checkboxes[$t.Id].IsEnabled=$eligibility.Allowed
+            if(-not $eligibility.Allowed){$checkboxes[$t.Id].IsChecked=$false}
+            $checkboxes[$t.Id].ToolTip=if($eligibility.Allowed){$null}else{@($eligibility.Reasons | ForEach-Object {Get-Locale $_}) -join [Environment]::NewLine}
+            $label=$script:TweakStateLabels[$t.Id]
+            if($label){
+                $label.Text=if($t.Informational){Get-Locale 'UI_TWEAK_INFO'}elseif($t.Id -in $driftIds){Get-Locale 'UI_STATUS_DRIFT'}elseif($recorded){Get-Locale 'UI_TWEAK_RECORDED'}else{Get-Locale 'UI_TWEAK_NOT_APPLIED'}
+                $label.Foreground=B $(if($t.Id -in $driftIds){$RiskColor.Medium}elseif($recorded){$Palette.Accent}else{$Palette.TextDim})
+            }
+        }
     }
     $sel=@(Get-SelectedIds).Count
     $type = if($hw.IsLaptop){(Get-Locale 'UI_STATUS_LAPTOP')}else{(Get-Locale 'UI_STATUS_DESKTOP')}
     $health = if($script:DriftCount -gt 0){ "$(Get-Locale 'UI_STATUS_DRIFT') $($script:DriftCount)" } else { (Get-Locale 'UI_STATUS_HEALTH_OK') }
+    if($script:JournalIntegrityFailed -or $script:JournalKeyUnavailable){ $health=Get-Locale 'UI_JOURNAL_BLOCKED' }
     $StatusR.Text = "$(Get-Locale 'UI_STATUS_SEL') $sel   |   $(Get-Locale 'UI_STATUS_JOURNAL') $($script:JournalCount) $(Get-Locale 'UI_STATUS_CHANGES')   |   $health   |   $type"
-    Update-HomeDashboard
+    Update-HomeDashboard -SelectedCount $sel
+    if($bApply){$bApply.IsEnabled=($sel -gt 0 -and -not $script:JournalIntegrityFailed -and -not $script:JournalKeyUnavailable)}
+    if($CatalogCount){& $doFilter}
 }
 
 # ============================================================
 #  BOTONES: esenciales + menú "..."
 # ============================================================
 $btnBar=New-Object Windows.Controls.WrapPanel
-$bApply=New-ChButton -Text (Get-Locale 'UI_HOME_APPLY') -W 160 -Primary
-$bRestore=New-ChButton -Text (Get-Locale 'UI_BTN_RESTORE') -W 108 -Stroke $Palette.Divider
-$bRevert=New-ChButton -Text (Get-Locale 'UI_BTN_REVERT_SEL') -W 132 -Stroke $Palette.Divider
+$bApply=New-ChButton -Text (Get-Locale 'UI_HOME_APPLY') -W 190 -Primary
+$bRestore=New-ChButton -Text (Get-Locale 'UI_BTN_RESTORE') -W 140 -Stroke $Palette.Divider
+$bRevert=New-ChButton -Text (Get-Locale 'UI_BTN_REVERT_SEL') -W 164 -Stroke $Palette.Divider
 $bMore=New-ChButton -Text '...' -W 36
+$bMore.Padding='0'
 [void]$btnBar.Children.Add($bApply)
 foreach($b in $bRestore,$bRevert,$bMore){ [void]$btnBar.Children.Add($b) }
 $win.FindName('BtnHost').Content=$btnBar
@@ -1699,7 +1933,7 @@ function Show-HistoryWindow {
 
     $bar=New-Object Windows.Controls.WrapPanel; $bar.Margin='0,0,0,12'
     $openLog=New-ChButton -Text (Get-Locale 'UI_BTN_LOG') -W 110 -H 28 -FS 10
-    $openLog.Add_MouseLeftButtonUp({ if(Test-Path $script:LogFile){ Start-Process notepad.exe $script:LogFile } })
+    $openLog.Add_Click({ if(Test-Path $script:LogFile){ Start-Process notepad.exe $script:LogFile } })
     [void]$bar.Children.Add($openLog)
     [Windows.Controls.DockPanel]::SetDock($bar,'Top')
     [void]$root.Children.Add($bar)
@@ -1746,7 +1980,7 @@ function Show-HistoryWindow {
     $dlg=New-Object Microsoft.Win32.OpenFileDialog; $dlg.InitialDirectory=$script:ProfDir; $dlg.Filter='Perfil (*.json)|*.json'
     if($dlg.ShowDialog()){ $ids=Get-Content $dlg.FileName -Raw|ConvertFrom-Json
         $checkboxes.Values|ForEach-Object{ $_.IsChecked=$false }
-        foreach($id in $ids){ if($checkboxes.ContainsKey($id)){ $checkboxes[$id].IsChecked=$true } }
+        foreach($id in $ids){ if($checkboxes.ContainsKey($id) -and $checkboxes[$id].IsEnabled){ $checkboxes[$id].IsChecked=$true } }
         $script:ActiveProfileLabel=(Split-Path $dlg.FileName -Leaf)
         Write-Console ((Get-Locale 'UI_LOG_LOAD_OK') -f @($ids).Count); Add-HistoryEntry 'profile-load' 'OK' "$($dlg.FileName) | $(@($ids).Count) tweaks"; Update-Status }
 }))
@@ -1797,7 +2031,7 @@ function Import-FullConfig {
         if(Test-Path $sp){
             $ids=Get-Content $sp -Raw | ConvertFrom-Json
             $checkboxes.Values | ForEach-Object { $_.IsChecked=$false }
-            foreach($id in $ids){ if($checkboxes.ContainsKey($id)){ $checkboxes[$id].IsChecked=$true; $n++ } }
+            foreach($id in $ids){ if($checkboxes.ContainsKey($id) -and $checkboxes[$id].IsEnabled){ $checkboxes[$id].IsChecked=$true; $n++ } }
         }
         $sw.Stop()
         Write-Console ((Get-Locale 'UI_IMPORT_OK') -f $n)
@@ -1815,7 +2049,7 @@ function Import-FullConfig {
 }
 [void]$menuSP.Children.Add((New-MenuSection 'CONFIGURACION'))
 [void]$menuSP.Children.Add((New-MenuItem (Get-Locale 'UI_MENU_EXPORT') { Export-FullConfig }))
-[void]$menuSP.Children.Add((New-MenuItem (Get-Locale 'UI_MENU_IMPORT') { Import-FullConfig }))
+[void]$menuSP.Children.Add((New-MenuItem (Get-Locale 'UI_MENU_IMPORT') { Invoke-UIOperation { Import-FullConfig } }))
 [void]$menuSP.Children.Add((New-MenuDivider))
 [void]$menuSP.Children.Add((New-MenuSection 'DIAGNOSTICO'))
 [void]$menuSP.Children.Add((New-MenuItem (Get-Locale 'UI_HISTORY_TITLE') { Show-HistoryWindow }))
@@ -1833,27 +2067,24 @@ $script:TrayMenuText=$miTray.Child
 [void]$menuSP.Children.Add((New-MenuDivider))
 [void]$menuSP.Children.Add((New-MenuSection 'PELIGRO'))
 [void]$menuSP.Children.Add((New-MenuItem (Get-Locale 'UI_BTN_REVERT_ALL') {
-    if(-not (Show-ThemedConfirm (Get-Locale 'UI_MSG_TITLE_REV') (Get-Locale 'UI_MSG_REV_ALL') (Get-Locale 'UI_MSG_REVERT_SEL_CONFIRM') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') $true)){ return }
-    $sw=[Diagnostics.Stopwatch]::StartNew()
-    $ids=@(Get-Journal | Select-Object -ExpandProperty TweakId -Unique)
-    $okCount=0; $failCount=0
-    foreach($id in $ids){
-        $res=Restore-Tweak -TweakId $id
-        if($res.Failed -gt 0){ $failCount++; Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id  [$(Get-Locale 'UI_LOG_FAILED')]" }
-        else{ $okCount++ }
-    }
-    $sw.Stop()
-    Write-Console (Get-Locale 'UI_LOG_REVALL_DONE'); Update-Status -RefreshJournal
-    $result=if($failCount -eq 0){'OK'}else{'WARN'}
-    Add-HistoryEntry 'revert-all' $result "ok $okCount | fail $failCount | total $($ids.Count)" ([int]$sw.ElapsedMilliseconds)
-    if($failCount -gt 0){
-        Show-ThemedMessage (Get-Locale 'UI_MSG_TITLE_REV') ((Get-Locale 'UI_REVERT_PARTIAL') -f $okCount,$failCount) "$([char]0xE7BA)" $true
-    }
+    if($script:OperationBusy){return}
+    if(Show-ThemedConfirm (Get-Locale 'UI_MSG_TITLE_REV') (Get-Locale 'UI_MSG_REV_ALL') (Get-Locale 'UI_MSG_REVERT_SEL_CONFIRM') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') $true){Start-UIEngineOperation 'revert-all'}
+
 } $RiskColor.Danger))
-$bMore.Add_MouseLeftButtonUp({ $menuPopup.IsOpen=$true })
+$bMore.Add_Click({ $menuPopup.IsOpen=$true })
 
 # --- Presets ---
+function Update-CompatibilityControls {
+    $script:Compatibility=Get-CompatibilityContext -Hardware $hw
+    foreach($t in $tweaks){
+        $eligibility=Get-TweakEligibility $t $script:Compatibility
+        $checkboxes[$t.Id].IsEnabled=$eligibility.Allowed
+        if(-not $eligibility.Allowed){$checkboxes[$t.Id].IsChecked=$false}
+        $checkboxes[$t.Id].ToolTip=if($eligibility.Allowed){$null}else{@($eligibility.Reasons | ForEach-Object {Get-Locale $_}) -join [Environment]::NewLine}
+    }
+}
 function Import-Preset([string]$File,[string]$Label){
+    Update-CompatibilityControls
     $path=Join-Path $script:ProfDir $File
     $ids = $null
     if(Test-Path $path){
@@ -1863,8 +2094,11 @@ function Import-Preset([string]$File,[string]$Label){
     }
     if($null -eq $ids){ Write-Console ((Get-Locale 'UI_PRESET_MISSING') -f $Label); return }
     $checkboxes.Values|ForEach-Object{ $_.IsChecked=$false }
-    $n=0
-    foreach($id in $ids){ if($checkboxes.ContainsKey($id)){ $checkboxes[$id].IsChecked=$true; $n++ } }
+    $n=0;$excluded=0
+    foreach($id in $ids){
+        if($checkboxes.ContainsKey($id) -and (Get-TweakEligibility $script:TweakById[$id] $script:Compatibility).Allowed){$checkboxes[$id].IsChecked=$true;$n++}else{$excluded++}
+    }
+    if($excluded){Write-Console ((Get-Locale 'UI_PROFILE_EXCLUDED') -f $excluded)}
     $script:ActiveProfileLabel=$Label
     Write-Console ((Get-Locale 'UI_PRESET_LOADED') -f $Label,$n); Update-Status
 }
@@ -1873,37 +2107,18 @@ function Get-TweakLabel($t){
     return $t.Name
 }
 function Show-ApplySummary([array]$Ids){
-    $selected=@($tweaks | Where-Object { $_.Id -in $Ids })
-    $safe=@($selected | Where-Object Risk -eq 'Safe').Count
-    $medium=@($selected | Where-Object Risk -eq 'Medium').Count
-    $high=@($selected | Where-Object Risk -eq 'High').Count
-    $danger=@($selected | Where-Object Risk -eq 'Danger').Count
-    $reboot=@($selected | Where-Object {
-        (($_.Why + ' ' + $_.Why_EN) -match '(?i)reinicio|reboot')
-    })
-    $risky=@($selected | Where-Object { $_.Risk -in @('High','Danger') })
-
-    $lines=New-Object System.Collections.Generic.List[string]
-    [void]$lines.Add(((Get-Locale 'UI_APPLY_SUMMARY_TOTAL') -f $selected.Count))
-    [void]$lines.Add(((Get-Locale 'UI_APPLY_SUMMARY_RISKS') -f $safe,$medium,$high,$danger))
-    if($reboot.Count -gt 0){ [void]$lines.Add(((Get-Locale 'UI_APPLY_SUMMARY_REBOOT') -f $reboot.Count)) }
-    if($risky.Count -gt 0){
-        [void]$lines.Add('')
-        [void]$lines.Add((Get-Locale 'UI_APPLY_SUMMARY_HIGH'))
-        foreach($t in ($risky | Select-Object -First 8)){ [void]$lines.Add(" - $(Get-TweakLabel $t)") }
-        if($risky.Count -gt 8){ [void]$lines.Add(" - ... (+$($risky.Count-8))") }
-    }
-    [void]$lines.Add('')
-    [void]$lines.Add((Get-Locale 'UI_APPLY_SUMMARY_QUESTION'))
-    $msg=($lines -join [Environment]::NewLine)
-    return (Show-ThemedConfirm (Get-Locale 'UI_APPLY_SUMMARY_TITLE') $msg (Get-Locale 'UI_BTN_APPLY') (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') ($risky.Count -gt 0))
+    $script:Compatibility=Get-CompatibilityContext -Hardware $hw
+    return (Show-OptimizationPlan (New-OptimizationPlan -Ids $Ids -Context $script:Compatibility -ReadCurrent))
 }
-function Show-ApplyResultSummary([array]$Ids,[int]$OkCount,[int]$FailCount,[int]$DurationMs,[array]$FailIds=@()){
+function Show-ApplyResultSummary([array]$Ids,[int]$OkCount,[int]$FailCount,[int]$DurationMs,[array]$FailIds=@(),[int]$SkipCount=0,[int]$NotRun=0,[bool]$Cancelled=$false){
     $selected=@($tweaks | Where-Object { $_.Id -in $Ids })
-    $reboot=@($selected | Where-Object { Test-TweakNeedsRestart $_ })
+    $reboot=@($selected | Where-Object { $_.Id -notin $FailIds -and $_.Id -in $script:LastAppliedIds -and (Test-TweakNeedsRestart $_) })
     $lines=New-Object System.Collections.Generic.List[string]
     [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_OK') -f $OkCount))
     [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_FAIL') -f $FailCount))
+    [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_SKIPPED') -f $SkipCount))
+    if($NotRun -gt 0){[void]$lines.Add(((Get-Locale 'UI_OPERATION_NOT_RUN') -f $NotRun))}
+    if($Cancelled){[void]$lines.Add((Get-Locale 'UI_OPERATION_CANCELLED_SIMPLE'))}
     [void]$lines.Add(((Get-Locale 'UI_APPLY_RESULT_TIME') -f $DurationMs))
     if($FailCount -gt 0 -and $FailIds.Count -gt 0){
         [void]$lines.Add('')
@@ -1946,8 +2161,9 @@ function Confirm-RevertSelection([int]$TweakCount,[int]$RecordCount){
     $cancel=New-ChButton -Text (Get-Locale 'UI_MSG_REVERT_SEL_CANCEL') -W 96 -H 32 -FS 10 -Stroke $Palette.Divider
     $confirm=New-ChButton -Text (Get-Locale 'UI_MSG_REVERT_SEL_CONFIRM') -W 174 -H 32 -FS 10 -Primary
     $script:RevertConfirmResult=$false
-    $cancel.Add_MouseLeftButtonUp({ $script:RevertConfirmResult=$false; $dlg.Close() })
-    $confirm.Add_MouseLeftButtonUp({ $script:RevertConfirmResult=$true; $dlg.Close() })
+    $cancel.IsCancel=$true
+    $cancel.Add_Click({ $script:RevertConfirmResult=$false; $dlg.Close() })
+    $confirm.Add_Click({ $script:RevertConfirmResult=$true; $dlg.Close() })
     [void]$bar.Children.Add($cancel); [void]$bar.Children.Add($confirm)
     [Windows.Controls.Grid]::SetRow($bar,1); [void]$root.Children.Add($bar)
     $dlg.Content=$root
@@ -1956,62 +2172,42 @@ function Confirm-RevertSelection([int]$TweakCount,[int]$RecordCount){
 }
 
 # --- Acciones principales ---
-$bRestore.Add_MouseLeftButtonUp({
-    $sw=[Diagnostics.Stopwatch]::StartNew()
-    Write-Console (Get-Locale 'UI_LOG_RESTORE_START'); Flush-UI
-    $ok=New-RestorePointSafe -Description 'ISOMETRIA Tuner (manual)'; Backup-RegistryHives | Out-Null
-    $sw.Stop()
-    Write-Console $(if($ok){(Get-Locale 'UI_LOG_RESTORE_OK')}else{(Get-Locale 'UI_LOG_RESTORE_FAIL')}); Update-Status
-    Add-HistoryEntry 'restore-point-backup' $(if($ok){'OK'}else{'WARN'}) 'manual' ([int]$sw.ElapsedMilliseconds)
+$bRestore.Add_Click({
+    Start-UIEngineOperation 'backup'
+
 })
-$bApply.Add_MouseLeftButtonUp({
-    $ids=@(Get-SelectedIds); if($ids.Count -eq 0){ Write-Console (Get-Locale 'UI_LOG_NO_SEL'); return }
-    if(-not (Show-ApplySummary $ids)){ Write-Console (Get-Locale 'UI_LOG_CANCELLED'); return }
-    $sw=[Diagnostics.Stopwatch]::StartNew()
-    Set-ConsoleOpen $true
-    $Prog.Visibility='Visible'; $Prog.Maximum=$ids.Count; $Prog.Value=0
-    Write-Console ((Get-Locale 'UI_LOG_APPLYING') -f $ids.Count)
-    $okCount=0; $failCount=0; $failIds=@()
-    foreach($id in $ids){ $t=$tweaks | Where-Object Id -eq $id
-        # Toda mutacion pasa por la transaccion por tweak: si un paso falla, se
-        # compensan los cambios creados en ESTA llamada.
-        $tx = Invoke-TweakTransaction -TweakId $id -Apply $t.Apply -ApplyArgs @($t.Id)
-        if($tx.Ok){ $okCount++; Write-Console "  [OK]  $($t.Name)" }
-        else {
-            $failCount++; $failIds+=$id; Write-Console "  [ERR] $($t.Name): $($tx.Error)"
-            if($tx.RollbackFailed -gt 0){ Write-Console "  [WARN] $($t.Name): rollback incompleto; revisa el historial." }
-            else { Write-Console "  [ROLLBACK] $($t.Name): cambios de esta ejecucion deshechos." }
-        }
-        $Prog.Value+=1; Flush-UI }
-    $sw.Stop()
-    Write-Console (Get-Locale 'UI_LOG_DONE'); Update-Status -RefreshJournal
-    $result=if($failCount -eq 0){'OK'}else{'WARN'}
-    Add-HistoryEntry 'apply-tweaks' $result "ok $okCount | fail $failCount | selected $($ids.Count)" ([int]$sw.ElapsedMilliseconds)
-    Show-ApplyResultSummary $ids $okCount $failCount ([int]$sw.ElapsedMilliseconds) $failIds
-    Start-Sleep -Milliseconds 400; $Prog.Visibility='Collapsed'
+$bApply.Add_Click({
+    if($script:OperationBusy){return}
+    $ids=@(Get-SelectedIds)
+    if($ids.Count -eq 0){Write-Console (Get-Locale 'UI_LOG_NO_SEL');return}
+    if(Show-ApplySummary $ids){Start-UIEngineOperation 'apply' @{Ids=$ids}}
+
 })
-$bRevert.Add_MouseLeftButtonUp({
-    $ids=@(Get-SelectedIds); if($ids.Count -eq 0){ Write-Console (Get-Locale 'UI_LOG_NO_SEL'); return }
-    $records=@(Get-Journal | Where-Object { $_.TweakId -in $ids })
-    if($records.Count -eq 0){ Write-Console (Get-Locale 'UI_MSG_REVERT_SEL_NONE'); return }
-    if(-not (Confirm-RevertSelection $ids.Count $records.Count)){ Write-Console (Get-Locale 'UI_LOG_CANCELLED'); return }
-    $sw=[Diagnostics.Stopwatch]::StartNew()
-    Set-ConsoleOpen $true
-    $okCount=0; $failCount=0
-    foreach($id in $ids){
-        $res=Restore-Tweak -TweakId $id
-        if($res.Failed -gt 0){ $failCount++; Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id  [$(Get-Locale 'UI_LOG_FAILED')]" }
-        elseif($res.NotFound){ Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id  [$(Get-Locale 'UI_MSG_REVERT_SEL_NONE')]" }
-        else{ $okCount++; Write-Console "$((Get-Locale 'UI_LOG_REVERTED')) $id" }
-    }
-    $sw.Stop()
-    Write-Console (Get-Locale 'UI_LOG_REVERT_DONE'); Update-Status -RefreshJournal
-    $result=if($failCount -eq 0){'OK'}else{'WARN'}
-    Add-HistoryEntry 'revert-selected' $result "ok $okCount | fail $failCount | selected $($ids.Count)" ([int]$sw.ElapsedMilliseconds)
-    if($failCount -gt 0){
-        Show-ThemedMessage (Get-Locale 'UI_MSG_REVERT_SEL_TITLE') ((Get-Locale 'UI_REVERT_PARTIAL') -f $okCount,$failCount) "$([char]0xE7BA)" $true
-    }
+$bRevert.Add_Click({
+    if($script:OperationBusy){return}
+    $ids=@(Get-SelectedIds); $records=@(Get-Journal | Where-Object {$_.TweakId -in $ids})
+    if($records.Count -eq 0){Write-Console (Get-Locale 'UI_MSG_REVERT_SEL_NONE');return}
+    if(Confirm-RevertSelection $ids.Count $records.Count){Start-UIEngineOperation 'revert-selected' @{Ids=$ids}}
+
 })
+$refreshButton=New-ChButton -Text "$([char]0xE72C)" -W 36 -H 36 -FS 16
+$refreshIcon=New-Object Windows.Shapes.Path
+$refreshIcon.Data=[Windows.Media.Geometry]::Parse('M 3,11 A 9,9 0 1 1 5.5,17.5 M 3,3 L 3,11 L 11,11')
+$refreshIcon.Width=17;$refreshIcon.Height=17;$refreshIcon.Stretch='Uniform';$refreshIcon.Stroke=B $Palette.Accent;$refreshIcon.StrokeThickness=1.5
+$refreshButton.Content=$refreshIcon
+$refreshButton.Padding='0';$refreshButton.Margin='0,0,12,0';$refreshButton.ToolTip=Get-Locale 'UI_REFRESH'
+[Windows.Automation.AutomationProperties]::SetName($refreshButton,(Get-Locale 'UI_REFRESH'))
+$refreshButton.Add_Click({if(-not $script:OperationBusy){Update-Status -RefreshJournal;Write-Console (Get-Locale 'UI_REFRESH_DONE')}})
+$win.FindName('RefreshHost').Content=$refreshButton
+$win.Add_PreviewKeyDown({
+    if($script:OperationBusy){return}
+    if($args[1].Key -eq 'F5'){$refreshButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent));$args[1].Handled=$true}
+    elseif($args[1].Key -eq 'K' -and ([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control)){[void]$SearchBox.Focus();$SearchBox.SelectAll();$args[1].Handled=$true}
+})
+. "$PSScriptRoot\Engine\WorkflowUI.ps1"
+. "$PSScriptRoot\Engine\ExperienceUI.ps1"
+. "$PSScriptRoot\Engine\NetworkUI.ps1"
+if($navMap.ContainsKey($script:InitialCat)){Set-CategoryFilter $script:InitialCat}else{Set-CategoryFilter '__home'}
 # Icono de bandeja (solo activo si el usuario lo enciende en el menu "···")
 try {
     $script:Tray=New-Object System.Windows.Forms.NotifyIcon
@@ -2052,11 +2248,148 @@ try {
 } catch {}
 
 # Monitor de ping en runspace de fondo (no bloquea la UI)
-$script:Async.Run=$true
-Start-BackgroundTask $script:PingMonitorScript $script:Async
-$uiTimer.Start()
+if($env:ISOMETRIA_NOSHOW -ne '1' -and -not $env:ISOMETRIA_RENDER){
+    $script:Async.Run=$true
+    Start-BackgroundTask $script:PingMonitorScript $script:Async
+    $uiTimer.Start()
+}
+
+function Test-AsyncUIFlow {
+    $savedWorker=(Get-Item Function:Get-EngineWorkerSource).ScriptBlock
+    try {
+        Set-Item -Path Function:Get-EngineWorkerSource -Value {
+            return @'
+param($Context,$Request,$State)
+$State.Total=2
+Start-Sleep -Milliseconds 350
+$State.Completed=1
+$State.Result=[pscustomobject]@{Kind='clean-analyze';RequestedIds=@();SuccessIds=@();FailIds=@();OkCount=1;FailCount=0;SkipCount=0;Completed=1;Total=2;Cancelled=[bool]$State.CancelRequested;Data=@{Bytes=0};Error='';DurationMs=350}
+$State.Complete=$true
+'@
+        }
+        Start-UIEngineOperation 'clean-analyze' @{Items=@()}
+        if(-not $script:OperationBusy -or -not $script:EngineOperation){throw 'UI selftest: engine did not start'}
+        if($win.FindName('BtnHost').IsEnabled -or -not $win.FindName('CancelOperation').IsEnabled){throw 'UI selftest: operation controls not protected'}
+        $win.FindName('CancelOperation').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        if(-not $script:EngineOperation.State.CancelRequested){throw 'UI selftest: cancel button did not signal engine'}
+        $script:UiTestFrame=New-Object Windows.Threading.DispatcherFrame
+        $script:UiTestHeartbeats=0
+        $watch=New-Object Windows.Threading.DispatcherTimer
+        $watch.Interval=[TimeSpan]::FromMilliseconds(20)
+        $watch.Add_Tick({
+            $script:UiTestHeartbeats++
+            if(-not $script:OperationBusy -or $script:UiTestHeartbeats -gt 400){$script:UiTestFrame.Continue=$false}
+        })
+        $watch.Start()
+        [Windows.Threading.Dispatcher]::PushFrame($script:UiTestFrame)
+        $watch.Stop()
+        if($script:OperationBusy -or $script:EngineOperation -or $script:UiTestHeartbeats -lt 3){throw 'UI selftest: dispatcher blocked or operation not disposed'}
+        if(-not $script:LastOperationResult.Cancelled -or -not $win.FindName('BtnHost').IsEnabled){throw 'UI selftest: completion did not restore controls'}
+        Write-Host "UI ASYNC: dispatcher heartbeats=$script:UiTestHeartbeats; cancel/result/disposal OK"
+    } finally {
+        if($watch){$watch.Stop()}
+        Set-Item -Path Function:Get-EngineWorkerSource -Value $savedWorker
+    }
+}
+
+Update-Status
 
 if ($env:ISOMETRIA_NOSHOW -eq '1') {
+    if(@(Get-SelectedIds).Count -ne 0){throw 'UI selftest: first launch preselects changes'}
+    Test-AsyncUIFlow
+    # Exercise navigation and preset event handlers without applying system changes.
+    Set-CategoryFilter '__all'
+    $visible=@($rowMap.Values | Where-Object { $_.Row.Visibility -eq 'Visible' }).Count
+    if($visible -ne $tweaks.Count){ throw "UI selftest: All Tweaks shows $visible / $($tweaks.Count)" }
+    foreach($button in $script:HeroPresetButtons){
+        $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        $expectedIds=if(Test-Path (Join-Path $script:ProfDir $button.Tag.PresetFile)){Get-Content (Join-Path $script:ProfDir $button.Tag.PresetFile) -Raw | ConvertFrom-Json}else{$script:EmbeddedPresets[$button.Tag.PresetFile]}
+        $expectedCount=@($expectedIds | Where-Object {$script:TweakById.ContainsKey($_) -and (Get-TweakEligibility $script:TweakById[$_] $script:Compatibility).Allowed}).Count
+        if($script:ActiveProfileLabel -ne $button.Tag.PresetTitle -or @(Get-SelectedIds).Count -ne $expectedCount){ throw "UI selftest: preset failed $($button.Tag.PresetFile)" }
+    }
+    foreach($tab in @('__home','__network','__live','__cleaner','__measure','__games','__all')) { Set-CategoryFilter $tab }
+    foreach($t in @($tweaks | Where-Object Informational)) { if($checkboxes[$t.Id].IsEnabled){ throw 'UI selftest: warning-only entry can be selected' } }
+    Show-TweakDetail $tweaks[0]
+    if(-not $win.FindName('DetailHost').Content){ throw 'UI selftest: inspector missing' }
+    if($cbAutoRam.IsChecked){ throw 'UI selftest: automatic RAM purge enabled by default' }
+    # Regression checks use only local UI state and a fake async worker.
+    $script:FilterButtons.safe.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($script:VisibleTweakCount -ne @($tweaks | Where-Object Risk -eq 'Safe').Count){throw 'UI selftest: low-risk filter mismatch'}
+    $script:FilterButtons.selected.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($script:VisibleTweakCount -ne @(Get-SelectedIds).Count){throw 'UI selftest: selected filter mismatch'}
+    $script:FilterButtons.recorded.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($script:VisibleTweakCount -ne @($tweaks | Where-Object {$script:UiRecordIndex.ByTweak.ContainsKey($_.Id)}).Count){throw 'UI selftest: recorded filter mismatch'}
+    $script:FilterButtons.all.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    $script:SearchText='__no_matching_adjustment__';& $doFilter
+    if($script:VisibleTweakCount -ne 0 -or $emptyState.Visibility -ne 'Visible'){throw 'UI selftest: empty search state missing'}
+    $script:SearchText='';& $doFilter
+    $script:SearchTimer.Stop()
+    # Repeated hover must not authenticate/read the journal or rebuild the detail.
+    $savedJournalReader=(Get-Item Function:Get-Journal).ScriptBlock
+    try{
+        Set-Item Function:Get-Journal {throw 'Unexpected journal read during hover'}
+        $script:DetailRevision=-1
+        Show-TweakDetail $tweaks[0]
+        $firstDetail=$win.FindName('DetailHost').Content
+        Show-TweakDetail $tweaks[0]
+        if(-not [object]::ReferenceEquals($firstDetail,$win.FindName('DetailHost').Content)){throw 'UI selftest: repeated hover rebuilt inspector'}
+    }finally{Set-Item Function:Get-Journal $savedJournalReader}
+    # Initial checked state must match the thumb before any mouse interaction.
+    $checked=New-Object Windows.Controls.CheckBox;Use-CheckStyle $checked;$checked.IsChecked=$true
+    [void]$checked.ApplyTemplate()
+    if($checked.Template.FindName('Thumb',$checked).HorizontalAlignment -ne 'Right'){throw 'UI selftest: checked thumb starts on the wrong side'}
+    if(-not $bApply.Focusable -or $bApply -isnot [Windows.Controls.Button]){throw 'UI selftest: primary action is not keyboard accessible'}
+    if($StatusR.Text -notmatch '\d'){throw 'UI selftest: initial status is empty'}
+    $blockedPlan=New-OptimizationPlan -Ids @('power-highperf','power-plan-ultimate') -Context $script:Compatibility
+    $planDialog=New-PlanDialog $blockedPlan
+    if($planDialog.Tag.Apply.IsEnabled){throw 'UI selftest: blocked plan can be confirmed'}
+    $script:PlanDecision='cancel'
+    $planDialog.Tag.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($script:PlanDecision -ne 'cancel'){throw 'UI selftest: disabled confirmation accepted a synthetic click'}
+    $planDialog.Close()
+    $fixtureConditions=[pscustomobject]@{Game='Fixture';Scenario='Route';Settings='1080p';Machine='fixture'}
+    $fixtureMetrics=[pscustomobject]@{Frames=1200;DurationSeconds=20;AverageFPS=60;Low1FPS=50;P99Ms=20}
+    $baseCapture=[pscustomobject]@{SourceHash='base-fixture';Application='fixture.exe';Metric='MsBetweenPresents';Conditions=$fixtureConditions;Metrics=$fixtureMetrics}
+    $afterCapture=[pscustomobject]@{SourceHash='after-fixture';Application='fixture.exe';Metric='MsBetweenPresents';Conditions=$fixtureConditions;Metrics=$fixtureMetrics}
+    Complete-MeasurementImport ([pscustomobject]@{Data=@{Group='Baseline';Captures=@($baseCapture)}})
+    Complete-MeasurementImport ([pscustomobject]@{Data=@{Group='After';Captures=@($afterCapture)}})
+    $compare.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($script:MeasurementReport.Conclusion -ne 'MEASURE_EXPLORATORY' -or $script:MeasurementInputs.Game.IsEnabled -or -not $export.IsEnabled){throw 'UI selftest: measurement workflow failed'}
+    $reset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($script:MeasurementBaseline.Count -ne 0 -or -not $script:MeasurementInputs.Game.IsEnabled -or $export.IsEnabled -or $compare.IsEnabled){throw 'UI selftest: measurement reset failed'}
+    # Exercise the deferred stream-choice retry through the dispatcher with a fake worker.
+    $savedChoice=(Get-Item Function:Show-CaptureStreamChoice).ScriptBlock
+    $savedWorker=(Get-Item Function:Get-EngineWorkerSource).ScriptBlock
+    try{
+        Set-Item Function:Show-CaptureStreamChoice {param($Choice) return $Choice.Streams[0].Key}
+        Set-Item Function:Get-EngineWorkerSource {
+            return @'
+param($Context,$Request,$State)
+Start-Sleep -Milliseconds 100
+$capture=[pscustomobject]@{SourceHash='choice-fixture';Metric='MsBetweenPresents';Application='fixture.exe';Conditions=$Request.Payload.Conditions;Metrics=[pscustomobject]@{Frames=1200;DurationSeconds=20;AverageFPS=60;Low1FPS=50;P99Ms=20}}
+$State.Result=[pscustomobject]@{Kind='measure-import';RequestedIds=@();SuccessIds=@();FailIds=@();OkCount=1;FailCount=0;SkipCount=0;Completed=1;Total=1;Cancelled=$false;Data=@{Group='Baseline';Captures=@($capture);Choices=@()};Error='';DurationMs=100}
+$State.Complete=$true
+'@
+        }
+        Complete-MeasurementImport ([pscustomobject]@{Data=@{Choices=@([pscustomobject]@{SourceHash='choice-fixture';FileName='fixture.csv';Streams=@([pscustomobject]@{Key='fixture-stream'})});Request=@{Group='Baseline';Files=@('fixture.csv');Conditions=$fixtureConditions}}})
+        $script:ChoiceFrame=New-Object Windows.Threading.DispatcherFrame;$script:ChoiceTicks=0
+        $choiceWatch=New-Object Windows.Threading.DispatcherTimer;$choiceWatch.Interval=[TimeSpan]::FromMilliseconds(20)
+        $choiceWatch.Add_Tick({
+            $script:ChoiceTicks++
+            if(($script:MeasurementBaseline.Count -eq 1 -and -not $script:OperationBusy) -or $script:ChoiceTicks -gt 300){$script:ChoiceFrame.Continue=$false}
+        })
+        $choiceWatch.Start();[Windows.Threading.Dispatcher]::PushFrame($script:ChoiceFrame);$choiceWatch.Stop()
+        if($script:MeasurementBaseline.Count -ne 1 -or $script:EngineOperation -or $script:PendingMeasurementRequest){throw 'UI selftest: deferred stream retry failed'}
+        $reset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    }finally{
+        if($choiceWatch){$choiceWatch.Stop()}
+        Set-Item Function:Show-CaptureStreamChoice $savedChoice
+        Set-Item Function:Get-EngineWorkerSource $savedWorker
+    }
+    if(-not $measurePanel -or -not $gamesPanel -or $script:MeasurementInputs.Count -ne 3){throw 'UI selftest: new workflow pages missing'}
+    Test-ExperienceUI
+    Test-NetworkUI
+    Write-Host 'UI CHECKS: navigation, native clicks, filters, empty search, cached hover, checked thumb, keyboard button, initial status, RAM defaults'
     $selfTestLine = "SELFTEST: Checkboxes=$($checkboxes.Count) Filas=$($rowMap.Count) Categorias=$($catOrder.Count) Nav=$($navMap.Count)"
     Write-Host $selfTestLine
     if ($env:ISOMETRIA_SELFTEST_FILE) {
@@ -2067,14 +2400,42 @@ if ($env:ISOMETRIA_NOSHOW -eq '1') {
 }
 
 if ($env:ISOMETRIA_RENDER) {
-    $rootEl=$win.Content
+    if($env:ISOMETRIA_RENDER_NETWORK -eq '1'){Update-NetworkSnapshot (Get-NetworkSnapshot);Set-CategoryFilter '__network'}
+    if($env:ISOMETRIA_RENDER_PRODUCT -eq '1'){
+        $script:GamingSnapshot=Get-GamingSnapshot $script:GamingGoal;Update-ExperienceHome
+        if($script:GamingSnapshot.Library.Games.Count){Select-ExperienceGame $script:GamingSnapshot.Library.Games[0]}
+    }
+    if($env:ISOMETRIA_RENDER_OPERATION -eq '1'){
+        Set-OperationUIBusy $true
+        $Prog.IsIndeterminate=$false;$Prog.Maximum=5;$Prog.Value=2
+        $win.FindName('OperationText').Text=(Get-Locale 'UI_OPERATION_PROGRESS') -f (Get-OperationLabel 'apply'),2,5,(Get-Locale 'UI_OP_BACKUP')
+    }
+    $hostGrid.BeginAnimation([Windows.UIElement]::OpacityProperty,$null)
+    $hostGrid.Opacity=1
+    if($env:ISOMETRIA_RENDER_PLAN -eq '1'){
+        $preview=New-PlanDialog (New-OptimizationPlan -Ids @('game-mode-on','power-highperf') -Context $script:Compatibility -ReadCurrent)
+        $previewContent=$preview.Content;$preview.Content=$null;$previewContent.Margin='0'
+        $rootEl=New-Object Windows.Controls.Border;$rootEl.Background=B $Palette.Bg;$rootEl.Padding='24';$rootEl.Child=$previewContent;$rootEl.Resources=$win.Resources
+        $W=[int]$preview.Width;$H=[int]$preview.Height
+    }else{
+        $rootEl=$win.Content
+    }
+    $rootEl.Resources=$win.Resources
     $win.Content=$null
     $rootEl.Background=(B $Palette.Bg)
-    $W=[int]$win.Width
-    $H=[int]$win.Height
+    if($env:ISOMETRIA_RENDER_PLAN -ne '1'){
+        $W=if($env:ISOMETRIA_RENDER_WIDTH){[int]$env:ISOMETRIA_RENDER_WIDTH}else{[int]$win.Width}
+        $H=if($env:ISOMETRIA_RENDER_HEIGHT){[int]$env:ISOMETRIA_RENDER_HEIGHT}else{[int]$win.Height}
+    }
     $rootEl.Measure([Windows.Size]::new($W,$H))
     $rootEl.Arrange([Windows.Rect]::new(0,0,$W,$H))
     $rootEl.UpdateLayout()
+    Update-CatalogLayout
+    $dashWrap.Columns=Get-UiColumns ($homeScroll.ActualWidth-16) 250 4
+    $presetGrid.Columns=Get-UiColumns ($homeScroll.ActualWidth-16) 310 3
+    if($homePanel.Visibility -eq 'Visible' -and $homeScroll.ActualWidth -lt 800){$heroGrid.ColumnDefinitions[1].Width=[Windows.GridLength]::new(180);$homeTitle.FontSize=26}
+    if($env:ISOMETRIA_RENDER_DETAIL -eq '1' -and $listPanel.Visibility -eq 'Visible'){Show-TweakDetail $tweaks[0]}
+    $rootEl.Measure([Windows.Size]::new($W,$H));$rootEl.Arrange([Windows.Rect]::new(0,0,$W,$H));$rootEl.UpdateLayout()
     $rtb=New-Object Windows.Media.Imaging.RenderTargetBitmap $W,$H,96,96,([Windows.Media.PixelFormats]::Pbgra32)
     $rtb.Render($rootEl)
     $enc=New-Object Windows.Media.Imaging.PngBitmapEncoder

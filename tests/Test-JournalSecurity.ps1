@@ -1,4 +1,4 @@
-<#
+﻿<#
   Test-JournalSecurity.ps1
   ------------------------
   Prueba de seguridad del journal de reversion.
@@ -58,13 +58,15 @@ function Invoke-IsolatedPowerShell {
 }
 
 # --- Entorno aislado ---------------------------------------------------------
+. "$PSScriptRoot\Test-Environment.ps1"
+Initialize-TestEnvironment
 . "$root\Engine\Core.ps1"
 . "$root\Engine\Catalog.ps1"
 $script:KnownTweakIds = $null
 $script:JournalValidationWarned = $true
-$script:Journal = Join-Path $env:TEMP ("iso_sec_journal_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
-$script:LogFile = Join-Path $env:TEMP ("iso_sec_log_{0}.log" -f ([guid]::NewGuid().ToString('N')))
-$script:LogDir = $env:TEMP
+$script:Journal = Join-Path $script:TestSandbox ("iso_sec_journal_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
+$script:LogFile = Join-Path $script:TestSandbox ("iso_sec_log_{0}.log" -f ([guid]::NewGuid().ToString('N')))
+$script:LogDir = $script:TestSandbox
 $canary = Join-Path $env:TEMP ("iso_canary_{0}.txt" -f ([guid]::NewGuid().ToString('N')))
 $script:ExtraTweakIds += 'V_SEC'
 $script:TestContracts = @{
@@ -144,7 +146,7 @@ try {
     else { Bad "se acepto un payload manipulado (entradas=$($jp.Count) old=1=$forgedOld)" }
 
     # 7) Import-Journal ----------------------------------------------------------
-    $importPath = Join-Path $env:TEMP ("iso_sec_import_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
+    $importPath = Join-Path $script:TestSandbox ("iso_sec_import_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
     Clear-JournalFiles
     Add-JournalEntry @{ TweakId = 'game-mode-on'; Kind = 'reg'; Path = 'HKCU:\SOFTWARE\Microsoft\GameBar'; Name = 'AutoGameModeEnabled'; OldValue = 0; OldType = 'DWord'; Existed = $true } | Out-Null
     $signedLine = (Get-Content $script:Journal -TotalCount 1)
@@ -167,7 +169,7 @@ Write-Output ('COUNT=' + @(Get-Journal).Count)
     $rA = Invoke-IsolatedPowerShell $childA
     if ($rA.Output -match 'COUNT=1') { Ok 'reinicio: la entrada firmada se valida en un proceso nuevo (misma clave)' } else { Bad "reinicio: hijo A devolvio '$($rA.Output)'" }
 
-    $otherLocal = Join-Path $env:TEMP ("iso_localkey_{0}" -f ([guid]::NewGuid().ToString('N')))
+    $otherLocal = Join-Path $script:TestSandbox 'other-key'
     New-Item -ItemType Directory -Path $otherLocal -Force | Out-Null
     $childB = @"
 `$env:LOCALAPPDATA = '$otherLocal'
@@ -182,7 +184,7 @@ Write-Output ('COUNT=' + `$count + ' BLOCKED=' + `$blocked)
 "@
     $rB = Invoke-IsolatedPowerShell $childB
     if ($rB.Output -match 'COUNT=0 BLOCKED=1') { Ok 'perdida de clave: entradas invisibles y NUEVAS mutaciones bloqueadas' } else { Bad "perdida de clave: hijo B devolvio '$($rB.Output)'" }
-    Remove-Item $otherLocal -Recurse -Force -ErrorAction SilentlyContinue
+    # Removed with the verified test sandbox in finally.
 
     # 9) API de mutacion ---------------------------------------------------------
     [System.IO.File]::WriteAllLines($script:Journal, @(''))
@@ -263,9 +265,10 @@ Write-Output ('COUNT=' + `$count + ' BLOCKED=' + `$blocked)
         Remove-Item $f -Force -ErrorAction SilentlyContinue
     }
     if (Test-Path $canary) { Remove-Item $canary -Force -ErrorAction SilentlyContinue }
-    if (Test-Path $importPath) { Remove-Item $importPath -Force -ErrorAction SilentlyContinue }
+    if ($importPath -and (Test-Path $importPath)) { Remove-Item $importPath -Force -ErrorAction SilentlyContinue }
     if (Test-Path $script:LogFile) { Remove-Item $script:LogFile -Force -ErrorAction SilentlyContinue }
     reg delete 'HKCU\Control Panel\IsoSecTest' /f *> $null
+    Remove-TestEnvironment
 }
 
 if ($script:fail -gt 0) { exit 1 }

@@ -1,4 +1,4 @@
-<#
+﻿<#
   Test-TransactionRollback.ps1
   ----------------------------
   Pruebas Windows de journaling transaccional y rollback compensatorio:
@@ -19,13 +19,15 @@ $script:pass = 0
 function Ok ($m){ Write-Host "  [OK ] $m" -ForegroundColor Green; $script:pass++ }
 function Bad($m){ Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fail++ }
 
+. "$PSScriptRoot\Test-Environment.ps1"
+Initialize-TestEnvironment
 . "$root\Engine\Core.ps1"
 . "$root\Engine\Catalog.ps1"
 $script:KnownTweakIds = $null
 $script:JournalValidationWarned = $true
-$script:Journal = Join-Path $env:TEMP ("iso_tx_journal_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
-$script:LogFile = Join-Path $env:TEMP ("iso_tx_log_{0}.log" -f ([guid]::NewGuid().ToString('N')))
-$script:LogDir = $env:TEMP
+$script:Journal = Join-Path $script:TestSandbox ("iso_tx_journal_{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
+$script:LogFile = Join-Path $script:TestSandbox ("iso_tx_log_{0}.log" -f ([guid]::NewGuid().ToString('N')))
+$script:LogDir = $script:TestSandbox
 $txKey = 'HKCU:\Control Panel\IsoTxTest'
 $txKey2 = 'HKCU:\Control Panel\IsoTxTest2'
 
@@ -59,7 +61,7 @@ $script:txSnapBefore = @('a')
 $script:txSnapAfter = @('a','b')
 $script:txSnapExpected = @('a','b')
 $script:txSnapCurrent = @('a')
-$script:txMarker = Join-Path $env:TEMP ("iso_tx_marker_{0}.txt" -f ([guid]::NewGuid().ToString('N')))
+$script:txMarker = Join-Path $script:TestSandbox ("iso_tx_marker_{0}.txt" -f ([guid]::NewGuid().ToString('N')))
 $script:CmdActions['test.snap'] = [pscustomobject]@{
     Build = { param($p, $snap) 'cmd /c exit 0' }
     BuildRevert = { param($p) "Set-Content -LiteralPath '$script:txMarker' -Value 'reverted'" }
@@ -143,6 +145,8 @@ try {
     # 4) Servicio: fallo en el apply con compensacion OK -> sin journal ---------
     # El mock lanza en el apply y, en la compensacion, no muta (el sistema
     # jamas cambio); la verificacion real del StartMode confirma "restaurado".
+    function Get-Service { param($Name,$ErrorAction) [pscustomobject]@{Status='Stopped';StartType='Automatic'} }
+    function Get-CimInstance { param($ClassName,$Filter,$ErrorAction) [pscustomobject]@{StartMode='Auto'} }
     $script:txSvcCalls = 0
     function Set-Service {
         param([string]$Name, [string]$StartupType, [System.Management.Automation.ActionPreference]$ErrorAction)
@@ -166,6 +170,8 @@ try {
     if ($threw -and @(Get-Journal).Count -eq 1) { Ok 'servicio: compensacion fallida, entrada conservada' }
     else { Bad "servicio: threw=$threw journal=$(@(Get-Journal).Count) (esperado 1)" }
     Reset-Journal
+
+    Remove-Item Function:\Get-Service,Function:\Get-CimInstance -ErrorAction SilentlyContinue
 
     # 6) Accion multi-paso: fallo + reversion OK -> sin journal -----------------
     $threw = $false
@@ -292,6 +298,7 @@ try {
     if (Test-Path $script:LogFile) { Remove-Item $script:LogFile -Force -ErrorAction SilentlyContinue }
     if ($script:txMarker -and (Test-Path $script:txMarker)) { Remove-Item $script:txMarker -Force -ErrorAction SilentlyContinue }
     Remove-TestKey
+    Remove-TestEnvironment
 }
 
 if ($script:fail -gt 0) { exit 1 }

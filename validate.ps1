@@ -1,4 +1,4 @@
-<#
+﻿<#
   validate.ps1 — Red de seguridad del proyecto.
   Ejecutar DESPUES de que cualquier herramienta (Claude / Gemini / Antigravity) edite el codigo.
   Comprueba 9 cosas y arregla el problema mas comun (BOM) automaticamente:
@@ -17,6 +17,9 @@ param(
     [switch]$RequireSignature
 )
 $root = $PSScriptRoot
+. "$root\tests\Test-Environment.ps1"
+Initialize-TestEnvironment
+try {
 # Archivos a validar
 $files = @(
     "$root\Engine\Core.ps1",
@@ -43,7 +46,7 @@ function Read-ProfileIds($Path) {
 Write-Host "`n=== ISOMETRIA Tuner :: validate ===`n" -ForegroundColor Cyan
 
 # 1) BOM (auto-fix) ----------------------------------------------------------
-Write-Host "[1/7] Encoding UTF-8 BOM"
+Write-Host "[1/9] Encoding UTF-8 BOM"
 $bom = New-Object System.Text.UTF8Encoding($true)
 foreach ($f in $files) {
     if (-not (Test-Path $f)) { Bad "no existe: $(Split-Path $f -Leaf)"; continue }
@@ -58,8 +61,8 @@ foreach ($f in $files) {
 }
 
 # 2) Parseo ------------------------------------------------------------------
-Write-Host "`n[2/7] Parseo de sintaxis"
-foreach ($f in $files) {
+Write-Host "`n[2/9] Parseo de sintaxis"
+foreach ($f in @(Get-ChildItem -Path $root -Filter '*.ps1' -Recurse -File | Where-Object { $_.FullName -notmatch '\\(Backups|Logs)\\' } | ForEach-Object FullName)) {
     if (-not (Test-Path $f)) { continue }
     $errs = $null
     [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$errs) | Out-Null
@@ -73,7 +76,7 @@ $env:ISOMETRIA_NOSHOW = '1'
 $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\IsometryProtocol.ps1" 2>&1
 $env:ISOMETRIA_NOSHOW = $null
 $line = ($out | Where-Object { $_ -match 'SELFTEST' } | Select-Object -First 1)
-if ($line) {
+if ($LASTEXITCODE -eq 0 -and $line) {
     $script:SourceSelftest = ($line -replace '.*SELFTEST:\s*','').Trim()
     Ok $script:SourceSelftest
 } else { Bad "la GUI no se construyo"; $out | Select-Object -Last 6 | ForEach-Object { Write-Host "         $_" -ForegroundColor Red } }
@@ -83,7 +86,7 @@ Write-Host "`n[4/9] Motor de reversion (journal)"
 try {
     . "$root\Engine\Core.ps1"
     . "$root\Engine\Catalog.ps1"
-    $script:Journal = Join-Path $env:TEMP 'iso_validate.jsonl'      # journal aislado, NO el real
+    $script:Journal = Join-Path $script:TestSandbox 'iso_validate.jsonl'      # journal aislado, NO el real
     $script:JournalValidationWarned = $true
     foreach ($jf in @($script:Journal, "$($script:Journal).bak", "$($script:Journal).old", "$($script:Journal).head", "$($script:Journal).head.bak", "$($script:Journal).tmp", "$($script:Journal).lock")) {
         Remove-Item $jf -Force -ErrorAction SilentlyContinue
@@ -148,6 +151,31 @@ else { Bad "fallaron las pruebas de seguridad del journal" }
 if ($LASTEXITCODE -eq 0) { Ok "mutaciones transaccionales (assert de contrato + rollback compensado)" }
 else { Bad "fallaron las pruebas de transacciones/rollback" }
 
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Hardening.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'regresiones de endurecimiento' } else { Bad 'fallaron regresiones de endurecimiento' }
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Catalog.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'catalogo completo simulado (sin optimizaciones reales)' } else { Bad 'fallo la simulacion del catalogo' }
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Operations.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'operaciones en segundo plano y cancelacion' } else { Bad 'fallaron pruebas de operaciones' }
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Verification.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'verificacion de estado posterior a comandos' } else { Bad 'fallaron pruebas de verificacion' }
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Lab.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'laboratorio: guardas y ciclo de pruebas simulados; VM real no ejecutada' } else { Bad 'fallaron pruebas del laboratorio' }
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Presentation.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'presentacion: caches, filtros y consultas de estado' } else { Bad 'fallaron pruebas de presentacion' }
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Workflow.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'compatibilidad, planes, perfiles y mediciones' } else { Bad 'fallaron pruebas de workflow' }
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Gaming.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'biblioteca, sesiones, graficos y captura con fixtures aislados' } else { Bad 'fallaron pruebas del producto gaming' }
+
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Network.ps1"
+if ($LASTEXITCODE -eq 0) { Ok 'red: TCP, rutas, muestras y DNS con fixtures locales' } else { Bad 'fallaron pruebas de red' }
+
 # 6) Paridad fuentes <-> EXE -------------------------------------------------
 Write-Host "`n[6/9] Paridad fuentes <-> ISO_Optimizer.exe"
 try {
@@ -173,6 +201,20 @@ try {
                 while ($diffAt -lt $max -and $emb[$diffAt] -eq $expected[$diffAt]) { $diffAt++ }
                 Bad "EXE desactualizado: primera diferencia en el caracter $diffAt (rebuild con build.ps1)"
             }
+
+            # Exercise embedded resources without external Profiles/Engine files.
+            # The explicit runtime folder prevents the script host's base directory from being used.
+            $bundleRuntime=Join-Path $script:TestSandbox 'bundle-runtime'
+            New-Item -ItemType Directory -Path $bundleRuntime -Force | Out-Null
+            $bundleScript=Join-Path $script:TestSandbox 'bundle-selftest.ps1'
+            $prefix='$script:RuntimeRoot = '''+$bundleRuntime.Replace("'","''")+''';'+[Environment]::NewLine
+            [IO.File]::WriteAllText($bundleScript,($prefix+$embedded),(New-Object Text.UTF8Encoding($true)))
+            $env:ISOMETRIA_NOSHOW='1'
+            try{$bundleOutput=& powershell -NoProfile -ExecutionPolicy Bypass -File $bundleScript 2>&1;$bundleExit=$LASTEXITCODE}
+            finally{$env:ISOMETRIA_NOSHOW=$null}
+            $bundleLine=($bundleOutput | Where-Object {$_ -match 'SELFTEST:'} | Select-Object -First 1) -replace '.*SELFTEST:\s*',''
+            if($bundleExit -eq 0 -and $bundleLine.Trim() -eq $script:SourceSelftest){Ok 'consolidado sin archivos externos: perfiles, locales y GUI verificados'}
+            else{Bad 'fallo el autoensayo aislado del consolidado';$bundleOutput | Select-Object -Last 8 | ForEach-Object {Write-Host "         $_" -ForegroundColor Red}}
 
             # Comportamiento real del EXE: se ejecuta headless y se compara su
             # selftest con el de las fuentes (requiere proceso elevado por el
@@ -249,7 +291,7 @@ try {
 # 8) Contratos del journal vs catalogo ---------------------------------------
 Write-Host "`n[8/9] Contratos del journal (Engine\Contracts.json)"
 try {
-    $tmpContracts = Join-Path $env:TEMP 'iso_contracts_check.json'
+    $tmpContracts = Join-Path $script:TestSandbox 'iso_contracts_check.json'
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\New-JournalContracts.ps1" -OutPath $tmpContracts | Out-Null
     if (-not (Test-Path $tmpContracts)) { Bad "no se pudo regenerar Contracts.json" }
     else {
@@ -284,3 +326,5 @@ try {
 Write-Host ""
 if ($fail -eq 0) { Write-Host "==> PASS  [OK]  El proyecto esta integro." -ForegroundColor Green }
 else { Write-Host "==> FAIL  [X]  $fail problema(s). Revisa arriba (o llevalo a Claude)." -ForegroundColor Red; exit 1 }
+
+} finally { Remove-TestEnvironment }

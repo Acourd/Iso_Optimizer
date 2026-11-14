@@ -1,4 +1,4 @@
-<#
+﻿<#
   ISOMETRY Protocol build script.
   Produces ISO_Optimizer.exe from the local PowerShell/WPF source.
   Requirements: Windows PowerShell 5.1 and .NET Framework csc.exe.
@@ -107,7 +107,12 @@ try {
     if (-not (Test-Path $pngPath)) { throw 'Engine\icon.png was not found.' }
 
     . (Join-Path $root 'tools\Build-Consolidated.ps1')
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\New-JournalContracts.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Contract generation failed; executable was not rebuilt.' }
     $consolidatedText = New-ConsolidatedSource -Root $root
+    $parseErrors=$null
+    [Management.Automation.Language.Parser]::ParseInput($consolidatedText,[ref]$null,[ref]$parseErrors) | Out-Null
+    if($parseErrors){throw ('Consolidated source cannot be packaged: '+$parseErrors[0].Message)}
     $utf8Bom = New-Object System.Text.UTF8Encoding($true)
     [System.IO.File]::WriteAllText($consolidatedPath, $consolidatedText, $utf8Bom)
     Write-BuildLog 'Generated consolidated PowerShell script.' 'OK'
@@ -137,6 +142,11 @@ using System.Reflection;
 using System.Windows.Forms;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
+
+[assembly: AssemblyTitle("ISOMETRY Protocol")]
+[assembly: AssemblyProduct("ISOMETRY Protocol")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
 
 namespace IsometryProtocol
 {

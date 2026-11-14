@@ -1,4 +1,4 @@
-[
+﻿[
   "power-highperf",
   "power-usb-suspend-off",
   "cpu-power-throttling-off",
@@ -15,6 +15,5 @@
   "visual-menu-delay-0",
   "svc-diagtrack-off",
   "pack-telemetry-tasks",
-  "sys-ntfs-lastaccess-off",
   "svc-edgeupdate-manual"
 ]

@@ -1,4 +1,4 @@
-# Runtime state and local user data
+﻿# Runtime state and local user data
 Journal.json
 Journal.json.lock
 Journal.json.tmp
@@ -39,3 +39,14 @@ IsometryProtocol.consolidated.ps1
 Program.cs
 app.manifest
 icon.ico
+
+Profiles/game_profiles.json
+Profiles/measurement_*.json
+
+Profiles/library_local.json
+Profiles/Captures/
+Profiles/Sessions/
+
+Profiles/preparation_local.json
+
+Profiles/GameBackups/

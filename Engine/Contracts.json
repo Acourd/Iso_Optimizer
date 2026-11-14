@@ -174,7 +174,7 @@
 
                                                   ],
                                       "Action":  [
-
+                                                     "power.core-parking"
                                                  ]
                                   },
                    "exp-bcd-dynamictick-off":  {
@@ -516,6 +516,17 @@
 
                                                         ]
                                          },
+                   "net-autotuning-normal":  {
+                                                 "Reg":  [
+
+                                                         ],
+                                                 "Service":  [
+
+                                                             ],
+                                                 "Action":  [
+                                                                "tcp.autotuning"
+                                                            ]
+                                             },
                    "net-autotuning-off":  {
                                               "Reg":  [
 
@@ -759,12 +770,32 @@
                                                         },
                                                         {
                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Local IP",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Local IP Prefix Length",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
                                                             "Name":  "Local Port",
                                                             "Type":  "String"
                                                         },
                                                         {
                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
                                                             "Name":  "Protocol",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Remote IP",
+                                                            "Type":  "String"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\FortniteClient-Win64-Shipping.exe",
+                                                            "Name":  "Remote IP Prefix Length",
                                                             "Type":  "String"
                                                         },
                                                         {
@@ -804,12 +835,32 @@
                                                          },
                                                          {
                                                              "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Local IP",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Local IP Prefix Length",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
                                                              "Name":  "Local Port",
                                                              "Type":  "String"
                                                          },
                                                          {
                                                              "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
                                                              "Name":  "Protocol",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Remote IP",
+                                                             "Type":  "String"
+                                                         },
+                                                         {
+                                                             "Path":  "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\QoS\\Discovery.exe",
+                                                             "Name":  "Remote IP Prefix Length",
                                                              "Type":  "String"
                                                          },
                                                          {
@@ -1406,6 +1457,29 @@
                                                              "dns.set-servers"
                                                          ]
                                           },
+                   "util-game-config":  {
+                                            "Reg":  [
+
+                                                    ],
+                                            "Service":  [
+
+                                                        ],
+                                            "Action":  [
+                                                           "game.config"
+                                                       ]
+                                        },
+                   "util-game-session":  {
+                                             "Reg":  [
+
+                                                     ],
+                                             "Service":  [
+
+                                                         ],
+                                             "Action":  [
+                                                            "session.power",
+                                                            "session.priority"
+                                                        ]
+                                         },
                    "util-network-rescue":  {
                                                "Reg":  [
 

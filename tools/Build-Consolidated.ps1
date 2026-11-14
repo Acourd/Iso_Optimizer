@@ -1,4 +1,4 @@
-<#
+﻿<#
   Build-Consolidated.ps1
   ----------------------
   Genera el script consolidado que build.ps1 embebe en ISO_Optimizer.exe.
@@ -15,7 +15,7 @@ function New-ConsolidatedSource {
 
     $localesPath = Join-Path $Root 'Engine\Locales.json'
     if (-not (Test-Path $localesPath)) { throw 'Engine\Locales.json was not found.' }
-    $localesEscaped = (Get-Content $localesPath -Raw -Encoding UTF8).Replace("'", "''")
+    $localesBase64=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-Content $localesPath -Raw -Encoding UTF8)))
 
     $contractsPath = Join-Path $Root 'Engine\Contracts.json'
     if (-not (Test-Path $contractsPath)) { throw 'Engine\Contracts.json was not found (run tools\New-JournalContracts.ps1).' }
@@ -27,7 +27,7 @@ function New-ConsolidatedSource {
         $presetPath = Join-Path $Root "Profiles\$preset"
         if (-not (Test-Path $presetPath)) { throw "Missing preset: $presetPath" }
         $jsonEscaped = (Get-Content $presetPath -Raw -Encoding UTF8).Replace("'", "''")
-        $presetsHash += "`n    '$preset' = @(ConvertFrom-Json '$jsonEscaped')"
+        $presetsHash += "`n    '$preset' = (ConvertFrom-Json '$jsonEscaped')"
     }
     $presetsHash += "`n}"
 
@@ -38,18 +38,40 @@ function New-ConsolidatedSource {
 # ============================================================================
 `$script:IsConsolidated = `$true
 `$script:EmbeddedIconBase64 = '$iconBase64'
-`$script:EmbeddedLocalesJson = '$localesEscaped'
+`$script:EmbeddedLocalesJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$localesBase64'))
 `$script:EmbeddedContractsJson = '$contractsEscaped'
 `$script:EmbeddedPresets = $presetsHash
 
 "@
 
+    $captureBinaryPath=Join-Path $Root 'tools\PresentMon\PresentMon-2.6.0-x64.exe'
+    if((Get-FileHash $captureBinaryPath -Algorithm SHA256).Hash -ne 'B2A706BC6AD475749E3B7E3409263AA1E6906D45BDCF993F6DBC0F660188F1AF'){throw 'Capture tool digest mismatch'}
+    $gamingCode=(@('GameSession.ps1','GameConfig.ps1','Gaming.ps1','Capture.ps1','Network.ps1') | ForEach-Object {Get-Content (Join-Path $Root "Engine\$_") -Raw -Encoding UTF8}) -join [Environment]::NewLine
+    $experienceCode=Get-Content (Join-Path $Root 'Engine\ExperienceUI.ps1') -Raw -Encoding UTF8
     $coreCode = Get-Content (Join-Path $Root 'Engine\Core.ps1') -Raw -Encoding UTF8
     $catalogCode = Get-Content (Join-Path $Root 'Engine\Catalog.ps1') -Raw -Encoding UTF8
+    $workerParts=@('WorkerBootstrap.ps1','Core.ps1','Catalog.ps1','Planning.ps1','Measurements.ps1','GameSession.ps1','GameConfig.ps1','Gaming.ps1','Capture.ps1','Network.ps1','Worker.ps1')
+    $workerText=($workerParts | ForEach-Object { Get-Content (Join-Path $Root "Engine\$_") -Raw -Encoding UTF8 }) -join [Environment]::NewLine
+    $workerBase64=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($workerText))
+    $planningCode=Get-Content (Join-Path $Root 'Engine\Planning.ps1') -Raw -Encoding UTF8
+    $workflowCode=Get-Content (Join-Path $Root 'Engine\WorkflowUI.ps1') -Raw -Encoding UTF8
+    $measurementCode=Get-Content (Join-Path $Root 'Engine\Measurements.ps1') -Raw -Encoding UTF8
+    $presentationCode=Get-Content (Join-Path $Root 'Engine\Presentation.ps1') -Raw -Encoding UTF8
+    $operationCode=Get-Content (Join-Path $Root 'Engine\Operations.ps1') -Raw -Encoding UTF8
     $protocolCode = Get-Content (Join-Path $Root 'IsometryProtocol.ps1') -Raw -Encoding UTF8
     $protocolCode = $protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Core\.ps1"', '# . "$PSScriptRoot\Engine\Core.ps1"'
     $protocolCode = $protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Catalog\.ps1"', '# . "$PSScriptRoot\Engine\Catalog.ps1"'
     $protocolCode = $protocolCode -replace '(?m)^if \(-not \(Test-Admin\) -and \$env:ISOMETRIA_NOSHOW', 'if (-not $script:IsConsolidated -and -not (Test-Admin) -and $env:ISOMETRIA_NOSHOW'
 
-    return ($header + "`n" + $coreCode + "`n" + $catalogCode + "`n" + $protocolCode)
+    $protocolCode = $protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Operations\.ps1"', '# Operations embedded above'
+    $protocolCode = $protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Presentation\.ps1"', '# Presentation embedded above'
+    $protocolCode = $protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Planning\.ps1"', '# Planning embedded above'
+    $protocolCode = $protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\Measurements\.ps1"', '# Measurements embedded above'
+    $protocolCode = $protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\WorkflowUI\.ps1"', $workflowCode.Replace('$','$$')
+    foreach($module in @('GameSession','GameConfig','Gaming','Capture','Network')){$protocolCode=$protocolCode -replace ('(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\'+$module+'\.ps1"'), '# Gaming engine embedded above'}
+    $protocolCode=$protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\ExperienceUI\.ps1"', $experienceCode.Replace('$','$$')
+    $networkUI=Get-Content (Join-Path $Root 'Engine\NetworkUI.ps1') -Raw -Encoding UTF8
+    $protocolCode=$protocolCode -replace '(?m)^\s*\.\s*"\$PSScriptRoot\\Engine\\NetworkUI\.ps1"', $networkUI.Replace('$','$$')
+    $workerHeader="`n`$script:EmbeddedWorkerSourceBase64 = '$workerBase64'`n"
+    return ($header + $workerHeader + "`n" + $coreCode + "`n" + $catalogCode + "`n" + $operationCode + "`n" + $presentationCode + "`n" + $planningCode + "`n" + $measurementCode + "`n" + $gamingCode + "`n" + $protocolCode)
 }

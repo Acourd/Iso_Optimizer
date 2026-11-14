@@ -12,7 +12,10 @@
 # ----------------------------------------------------------------------------
 #  Rutas
 # ----------------------------------------------------------------------------
-if ($script:IsConsolidated) {
+if ($script:RuntimeRoot) {
+    $script:Root = [IO.Path]::GetFullPath($script:RuntimeRoot).TrimEnd('\')
+    $script:EngineDir = if($script:IsConsolidated){$script:Root}else{Join-Path $script:Root 'Engine'}
+} elseif ($script:IsConsolidated) {
     $script:Root      = [System.AppDomain]::CurrentDomain.BaseDirectory.TrimEnd('\')
     $script:EngineDir = $script:Root
 } else {
@@ -143,12 +146,11 @@ function Assert-Admin {
 function New-RestorePointSafe {
     param([string]$Description = 'ISOMETRIA Tuner')
     try {
-        # System Restore suele estar limitado a 1 punto cada 24h; saltamos ese limite.
-        $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
-        New-Item -Path $key -Force -ErrorAction SilentlyContinue | Out-Null
-        New-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
-        Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue
-        Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
+        Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
+        $before = @(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object SequenceNumber)
+        Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction Stop
+        $created = @(Get-ComputerRestorePoint -ErrorAction Stop | Where-Object { $_.SequenceNumber -notin $before -and $_.Description -eq $Description })
+        if ($created.Count -eq 0) { throw 'Windows no creo un punto de restauracion nuevo (limite de frecuencia o proteccion desactivada).' }
         Write-Log "Punto de restauracion creado: $Description" 'OK'
         return $true
     } catch {
@@ -173,6 +175,7 @@ function Backup-RegistryHives {
     foreach ($name in $hives.Keys) {
         $file = Join-Path $dir "$name.reg"
         reg export $hives[$name] "$file" /y *> $null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) { throw "Backup incompleto: no se pudo exportar $($hives[$name])" }
     }
     Write-Log "Backup de registro en: $dir" 'OK'
     return $dir
@@ -192,7 +195,7 @@ function Backup-RegistryHives {
 
 # Ids que no viven en el catalogo visible (utilidades de la UI) pero que si
 # pueden journalizarse de forma segura.
-$script:ExtraTweakIds = @('util-dns-benchmark', 'util-network-rescue')
+$script:ExtraTweakIds = @('util-dns-benchmark', 'util-network-rescue', 'util-game-session', 'util-game-config')
 
 function Get-KnownTweakIds {
     if ($null -ne $script:KnownTweakIds) { return $script:KnownTweakIds }
@@ -919,6 +922,14 @@ function Import-Journal {
 # ----------------------------------------------------------------------------
 #  Helpers de registro con journaling automatico
 # ----------------------------------------------------------------------------
+function ConvertTo-RegistryPath {
+    param([string]$Path)
+    $value = $Path -replace '^Microsoft\.PowerShell\.Core\\Registry::', '' -replace '^Registry::', ''
+    $value = $value -replace '^HKEY_LOCAL_MACHINE\\', 'HKLM:\' -replace '^HKEY_CURRENT_USER\\', 'HKCU:\'
+    if ($value -notmatch '^HK(LM|CU):\\' -or $value -match '(^|\\)\.{1,2}(\\|$)|[\*\?]') { throw "Ruta de registro no permitida: $Path" }
+    return $value.TrimEnd('\')
+}
+
 function Get-RegValue {
     param([string]$Path, [string]$Name)
     try { return (Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop).$Name }
@@ -927,11 +938,27 @@ function Get-RegValue {
 
 function Test-ValueEqual {
     param($A, $B)
-    if ($null -eq $A -and $null -eq $B) { return $true }
-    if ($null -eq $A -or $null -eq $B) { return $false }
-    $sa = if ($A -is [System.Array]) { @($A) -join ',' } else { "$A" }
-    $sb = if ($B -is [System.Array]) { @($B) -join ',' } else { "$B" }
-    return ($sa -eq $sb)
+    if ($null -eq $A -or $null -eq $B) { return ($null -eq $A -and $null -eq $B) }
+    if ($A -is [System.Array] -or $B -is [System.Array]) {
+        if ($A -isnot [System.Array] -or $B -isnot [System.Array] -or $A.Count -ne $B.Count) { return $false }
+        for ($i = 0; $i -lt $A.Count; $i++) { if (-not (Test-ValueEqual $A[$i] $B[$i])) { return $false } }
+        return $true
+    }
+    return ("$A" -ceq "$B")
+}
+
+function Get-RegistrySnapshot {
+    param([string]$Path, [string]$Name)
+    if (-not (Test-Path -LiteralPath $Path -ErrorAction Stop)) { return @{ KeyExisted=$false; Existed=$false; Value=$null; Type='String' } }
+    $key = Get-Item -LiteralPath $Path -ErrorAction Stop
+    $exists = @($key.GetValueNames()) -contains $Name
+    $value = $null; $kind = 'String'
+    if ($exists) {
+        $kind = $key.GetValueKind($Name).ToString()
+        if ($kind -notin @('DWord','QWord','String','ExpandString','Binary','MultiString')) { throw "Tipo de registro no recuperable: $kind" }
+        $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    }
+    return @{ KeyExisted=$true; Existed=$exists; Value=$value; Type=$kind }
 }
 
 function Restore-RegState {
@@ -943,13 +970,14 @@ function Restore-RegState {
         if ($Existed) {
             $t = "$OldType"
             if ($t -notin @('DWord','QWord','String','ExpandString','Binary','MultiString')) { $t = 'DWord' }
+            if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
             New-ItemProperty -Path $Path -Name $Name -Value $OldValue -PropertyType $t -Force -ErrorAction Stop | Out-Null
-            if (-not (Test-ValueEqual (Get-RegValue $Path $Name) $OldValue)) { return $false }
+            $restored = Get-RegistrySnapshot $Path $Name
+            if ($restored.Type -ne $t -or -not (Test-ValueEqual $restored.Value $OldValue)) { return $false }
         } else {
-            if ($null -ne (Get-RegValue $Path $Name)) {
-                Remove-ItemProperty -Path $Path -Name $Name -ErrorAction Stop | Out-Null
-            }
-            if ($null -ne (Get-RegValue $Path $Name)) { return $false }
+            $current = Get-RegistrySnapshot $Path $Name
+            if ($current.Existed) { Remove-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction Stop | Out-Null }
+            if ((Get-RegistrySnapshot $Path $Name).Existed) { return $false }
         }
         if (-not $KeyExisted -and (Test-Path $Path)) {
             $k = Get-Item -Path $Path -ErrorAction Stop
@@ -979,20 +1007,15 @@ function Set-RegValue {
         [ValidateSet('DWord','QWord','String','ExpandString','Binary','MultiString')]
         [string]$Type = 'DWord'
     )
-    $keyExisted = Test-Path $Path
-    $existed = $null -ne (Get-ItemProperty -Path $Path -Name $Name -ErrorAction SilentlyContinue)
-    $old = if ($existed) { (Get-ItemProperty -Path $Path -Name $Name).$Name } else { $null }
-    # Guardar el tipo REAL del valor previo (no el del nuevo): si el original
-    # era String y el tweak escribe DWord, la reversion debe recrear String.
-    $oldType = $Type
-    if ($existed) {
-        try {
-            $kind = (Get-Item -Path $Path).GetValueKind($Name).ToString()
-            if ($kind -notin @('Unknown','None')) { $oldType = $kind }
-        } catch {}
-    }
+    $Path = ConvertTo-RegistryPath $Path
+    $snapshot = Get-RegistrySnapshot $Path $Name
+    $keyExisted = $snapshot.KeyExisted
+    $existed = $snapshot.Existed
+    $old = $snapshot.Value
+    $oldType = if ($existed) { $snapshot.Type } else { $Type }
 
     Assert-RegContract -TweakId $TweakId -Path $Path -Name $Name -Type $Type -Existed $existed
+    if ($existed -and $oldType -eq $Type -and (Test-ValueEqual $old $Value)) { return }
 
     # Cada operacion journaliza su PROPIO estado previo, aunque el recurso ya
     # tuviera entradas: asi el rollback puede reponer lo cambiado en esta
@@ -1011,8 +1034,9 @@ function Set-RegValue {
     try {
         if (-not $keyExisted) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
         New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
-        $now = (Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop).$Name
-        if (-not (Test-ValueEqual $now $Value)) { throw "verificacion fallida: quedo '$now'" }
+        $written = Get-RegistrySnapshot $Path $Name
+        $now = $written.Value
+        if ($written.Type -ne $Type -or -not (Test-ValueEqual $now $Value)) { throw "verificacion fallida: quedo '$now'" }
     } catch {
         $rollbackOk = Restore-RegState -Path $Path -Name $Name -Existed $existed -OldValue $old -OldType $oldType -KeyExisted $keyExisted
         if ($rollbackOk -and $addedId) { Remove-JournalEntryById -Id $addedId -TweakId $TweakId }
@@ -1044,10 +1068,11 @@ function Restore-ServiceState {
         }
         $cur = Get-Service -Name $ServiceName -ErrorAction Stop
         if ($WasRunning -and $cur.Status -ne 'Running') { Start-Service -Name $ServiceName -ErrorAction Stop }
-        if (-not $WasRunning -and $cur.Status -eq 'Running' -and $cur.StartType -ne 'Automatic') { Stop-Service -Name $ServiceName -Force -ErrorAction Stop }
+        if (-not $WasRunning -and $cur.Status -eq 'Running') { Stop-Service -Name $ServiceName -Force -ErrorAction Stop }
         $mode = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction Stop).StartMode
         $exp = if ($st -eq 'Automatic') { 'Auto' } else { $st }
-        return ("$mode" -eq "$exp")
+        $running = ((Get-Service -Name $ServiceName -ErrorAction Stop).Status -eq 'Running')
+        return ("$mode" -eq "$exp" -and $running -eq $WasRunning)
     } catch { return $false }
 }
 
@@ -1071,6 +1096,9 @@ function Set-ServiceStartup {
     $wasRunning = ("$($svc.Status)" -eq 'Running')
 
     Assert-ServiceContract -TweakId $TweakId -ServiceName $ServiceName
+    if ($oldStart -eq 'Unknown') { throw "No se pudo capturar el estado original de $ServiceName" }
+    $expectedMode=if($StartType -eq 'Automatic'){'Auto'}else{$StartType}
+    if ($oldStart -eq $expectedMode -and ($StartType -ne 'Disabled' -or -not $wasRunning)) { return }
 
     # Entrada por operacion (aunque el servicio ya tuviera journal).
     $addedId = Add-JournalEntry @{
@@ -1084,9 +1112,11 @@ function Set-ServiceStartup {
     }
     try {
         Set-Service -Name $ServiceName -StartupType $StartType -ErrorAction Stop
-        if ($StartType -eq 'Disabled') { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue }
+        if ($StartType -eq 'Disabled' -and $wasRunning) { Stop-Service -Name $ServiceName -Force -ErrorAction Stop }
         $mode = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" -ErrorAction Stop).StartMode
-        if ("$mode" -ne "$StartType") { throw "verificacion fallida: quedo en '$mode'" }
+        $expected = if ($StartType -eq 'Automatic') { 'Auto' } else { $StartType }
+        if ("$mode" -ne "$expected") { throw "verificacion fallida: quedo en '$mode'" }
+        if ($StartType -eq 'Disabled' -and (Get-Service -Name $ServiceName -ErrorAction Stop).Status -ne 'Stopped') { throw 'El servicio sigue ejecutandose' }
     } catch {
         $rollbackOk = Restore-ServiceState -ServiceName $ServiceName -OldStart $oldStart -WasRunning $wasRunning
         if ($rollbackOk -and $addedId) { Remove-JournalEntryById -Id $addedId -TweakId $TweakId }
@@ -1102,30 +1132,8 @@ function Set-ServiceStartup {
 # ----------------------------------------------------------------------------
 function Invoke-RegEntryRevert {
     param($e)
-    try {
-        $t = "$($e.OldType)"
-        if ($t -notin @('DWord','QWord','String','ExpandString','Binary','MultiString')) { $t = 'DWord' }
-        if ([bool]$e.Existed) {
-            New-ItemProperty -Path "$($e.Path)" -Name "$($e.Name)" -Value $e.OldValue -PropertyType $t -Force -ErrorAction Stop | Out-Null
-            $now = Get-RegValue "$($e.Path)" "$($e.Name)"
-            if (-not (Test-ValueEqual $now $e.OldValue)) { return @{ Ok=$false; Message="quedo '$now'" } }
-        } else {
-            Remove-ItemProperty -Path "$($e.Path)" -Name "$($e.Name)" -ErrorAction Stop | Out-Null
-            if ($null -ne (Get-RegValue "$($e.Path)" "$($e.Name)")) { return @{ Ok=$false; Message='no se pudo eliminar' } }
-        }
-        # Si la clave la creo el tweak y quedo vacia, eliminarla (no dejar restos).
-        if ("$($e.KeyExisted)" -eq 'False') {
-            try {
-                $k = Get-Item -Path "$($e.Path)" -ErrorAction Stop
-                if ($k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0) {
-                    Remove-Item -Path "$($e.Path)" -Force -ErrorAction Stop
-                }
-            } catch {}
-        }
-        return @{ Ok=$true; Message='' }
-    } catch {
-        return @{ Ok=$false; Message=$_.Exception.Message }
-    }
+    $ok = Restore-RegState -Path "$($e.Path)" -Name "$($e.Name)" -Existed ([bool]$e.Existed) -OldValue $e.OldValue -OldType "$($e.OldType)" -KeyExisted ("$($e.KeyExisted)" -ne 'False')
+    return @{ Ok=$ok; Message=$(if ($ok) { '' } else { 'No se pudo verificar la restauracion del registro' }) }
 }
 
 function Invoke-ServiceEntryRevert {
@@ -1147,11 +1155,13 @@ function Invoke-ServiceEntryRevert {
         if ("$($e.WasRunning)" -eq 'True') {
             if ($cur.Status -ne 'Running') { Start-Service -Name "$($e.Name)" -ErrorAction Stop }
         } else {
-            if ($cur.Status -eq 'Running' -and $cur.StartType -ne 'Automatic') { Stop-Service -Name "$($e.Name)" -Force -ErrorAction Stop }
+            if ($cur.Status -eq 'Running') { Stop-Service -Name "$($e.Name)" -Force -ErrorAction Stop }
         }
         $mode = (Get-CimInstance Win32_Service -Filter "Name='$($e.Name)'" -ErrorAction Stop).StartMode
         $exp = if ($st -eq 'Automatic') { 'Auto' } else { $st }
         if ("$mode" -ne "$exp") { return @{ Ok=$false; Message="quedo en $mode" } }
+        $running = ((Get-Service -Name "$($e.Name)" -ErrorAction Stop).Status -eq 'Running')
+        if ($running -ne [bool]$e.WasRunning) { return @{ Ok=$false; Message='estado de ejecucion no restaurado' } }
         return @{ Ok=$true; Message='' }
     } catch {
         return @{ Ok=$false; Message=$_.Exception.Message }
@@ -1178,15 +1188,16 @@ function Invoke-CmdEntryRevert {
         $cmd = & $def.BuildRevert $rp
         if ($cmd -is [array]) { $cmd = $cmd -join '; ' }
         if ([string]::IsNullOrWhiteSpace($cmd)) { return @{ Ok=$false; Message='comando de recuperacion vacio' } }
-        return Invoke-TweakCommand $cmd
+        return Invoke-ActionCommand -Definition $def -Command $cmd -Params $rp -Revert
     }
     if ("$($e.Reversible)" -eq 'False') { return @{ Ok=$false; Message='sin reversion automatica' } }
     $parms = ConvertTo-ParamTable $e.Params
     if ($def.Validate -and -not (& $def.Validate $parms)) { return @{ Ok=$false; Message='parametros invalidos' } }
+    if ($parms.ContainsKey('Thumbs') -and @($parms.Thumbs).Count -eq 0) { return @{ Ok=$true; Message='' } }
     $cmd = & $def.BuildRevert $parms
     if ($cmd -is [array]) { $cmd = $cmd -join '; ' }
     if ([string]::IsNullOrWhiteSpace($cmd)) { return @{ Ok=$false; Message='comando de reversion vacio' } }
-    $r = Invoke-TweakCommand $cmd
+    $r = Invoke-ActionCommand -Definition $def -Command $cmd -Params $parms -Revert
     if (-not $r.Ok) { return @{ Ok=$false; Message=$r.Message } }
     return @{ Ok=$true; Message='' }
 }
@@ -1195,7 +1206,7 @@ function Invoke-CmdEntryRevert {
 # fallidas, marca las revertidas como consumidas (anti-replay) y actualiza el
 # journal. Base comun de Restore-Tweak y de la compensacion transaccional.
 function Restore-JournalEntries {
-    param([string]$TweakId, [object[]]$Entries)
+    param([string]$TweakId, [object[]]$Entries, $CancellationState=$null)
     $list = @($Entries)
     if ($list.Count -eq 0) {
         return [pscustomobject]@{ TweakId = $TweakId; Ok = $true; Reverted = 0; Failed = 0; NotFound = $true }
@@ -1205,20 +1216,32 @@ function Restore-JournalEntries {
     $lock = Enter-JournalLock
     try {
         [array]::Reverse($list)
-        $done = @(); $failed = @()
+        $done = @(); $failed = @(); $blocked = @{}
+        $cancelled=$false
         foreach ($e in $list) {
+            if($CancellationState -and $CancellationState.CancelRequested){$cancelled=$true;break}
+            if($CancellationState){$CancellationState.CurrentId=$e.TweakId;$CancellationState.Completed=$done.Count+$failed.Count}
+            $resources = @(Get-JournalResourceKeys $e)
+            if (@($resources | Where-Object { $blocked.ContainsKey($_) }).Count -gt 0) {
+                $failed += $e
+                Write-Log "Reversion diferida [$($e.TweakId)]: depende de una entrada fallida mas reciente." 'WARN'
+                continue
+            }
+            try {
             $r = switch ("$($e.Kind)") {
                 'reg'     { Invoke-RegEntryRevert $e }
                 'service' { Invoke-ServiceEntryRevert $e }
                 'cmd'     { Invoke-CmdEntryRevert $e }
                 default   { @{ Ok=$false; Message="tipo no soportado: $($e.Kind)" } }
             }
+            } catch {$r=@{Ok=$false;Message=$_.Exception.Message}}
             if ($r.Ok) {
                 $done += $e
                 Add-JournalTombstone -Id "$($e.Id)" -TweakId "$($e.TweakId)"
                 Write-Log "revert $($e.Kind) [$TweakId] $($e.Path)\$($e.Name)" 'OK'
             } else {
                 $failed += $e
+                foreach ($resource in $resources) { $blocked[$resource] = $true }
                 Write-Log "Error revert $($e.Kind) [$TweakId]: $($r.Message)" 'ERROR'
             }
         }
@@ -1227,20 +1250,74 @@ function Restore-JournalEntries {
         $j = @(Get-Journal)
         $remaining = @($j | Where-Object { $doneIds -notcontains "$($_.Id)" })
         Save-Journal $remaining
-        if ($failed.Count -eq 0) { Write-Log "Tweak revertido: $TweakId" 'OK' }
+        if ($cancelled) { Write-Log "Reversion detenida entre entradas: $TweakId" 'WARN' }
+        elseif ($failed.Count -eq 0) { Write-Log "Tweak revertido: $TweakId" 'OK' }
         else { Write-Log "Reversion incompleta: $TweakId ($($failed.Count) pendiente(s))" 'WARN' }
-        return [pscustomobject]@{ TweakId = $TweakId; Ok = ($failed.Count -eq 0); Reverted = $done.Count; Failed = $failed.Count; NotFound = $false }
+        return [pscustomobject]@{ TweakId = $TweakId; Ok = ($failed.Count -eq 0 -and -not $cancelled); Reverted = $done.Count; Failed = $failed.Count; NotFound = $false; Cancelled=$cancelled; Pending=($list.Count-$done.Count-$failed.Count) }
     } finally { Exit-JournalLock $lock }
 }
 
 function Restore-Tweak {
     param([string]$TweakId)
-    $mine = @(Get-Journal | Where-Object { $_.TweakId -eq $TweakId })
+    $lock = Enter-JournalLock
+    try {
+    $journal = @(Get-Journal)
+    $mine = @($journal | Where-Object { $_.TweakId -eq $TweakId })
     if ($mine.Count -eq 0) {
         Write-Log "Nada que revertir para $TweakId" 'WARN'
         return [pscustomobject]@{ TweakId = $TweakId; Ok = $false; Reverted = 0; Failed = 0; NotFound = $true }
     }
+    $seen = @{}
+    foreach ($entry in $journal) {
+        foreach ($resource in @(Get-JournalResourceKeys $entry)) {
+            if ($entry.TweakId -eq $TweakId) { $seen[$resource] = $true }
+            elseif ($seen.ContainsKey($resource)) {
+                throw "Reversion bloqueada: $($entry.TweakId) modifico el mismo recurso despues. Revierte primero ese ajuste o usa Revertir todo."
+            }
+        }
+    }
     return Restore-JournalEntries -TweakId $TweakId -Entries $mine
+    } finally { Exit-JournalLock $lock }
+}
+
+function Restore-SelectedTweaks {
+    param([string[]]$TweakIds,$CancellationState=$null)
+    $lock=Enter-JournalLock
+    try {
+        $journal=@(Get-Journal); $selected=@($journal | Where-Object { $_.TweakId -in $TweakIds })
+        $seen=@{}
+        foreach($entry in $journal){
+            foreach($resource in @(Get-JournalResourceKeys $entry)){
+                if($entry.TweakId -in $TweakIds){ $seen[$resource]=$true }
+                elseif($seen.ContainsKey($resource)){ throw "Reversion bloqueada por $($entry.TweakId). Incluye ese ajuste en la seleccion o usa Revertir todo." }
+            }
+        }
+        return Restore-JournalEntries -TweakId 'SELECTED' -Entries $selected -CancellationState $CancellationState
+    } finally { Exit-JournalLock $lock }
+}
+
+function Restore-AllTweaks {
+    param($CancellationState=$null)
+    $lock = Enter-JournalLock
+    try { return Restore-JournalEntries -TweakId 'ALL' -Entries @(Get-Journal) -CancellationState $CancellationState }
+    finally { Exit-JournalLock $lock }
+}
+
+function Get-JournalResourceKeys {
+    param($Entry)
+    switch ($Entry.Kind) {
+        'reg' { return ('reg|' + (ConvertTo-RegistryPath $Entry.Path).ToLowerInvariant() + '|' + $Entry.Name.ToLowerInvariant()) }
+        'service' { return ('service|' + $Entry.Name.ToLowerInvariant()) }
+        'cmd' {
+            if ($Entry.Action -like 'power.*' -or $Entry.Action -eq 'session.power') { return 'cmd|power' }
+            if($Entry.Action -eq 'game.config'){return ('cmd|game.config|'+$Entry.Params.GameId+'|'+$Entry.Params.Variant)}
+            if($Entry.Action -eq 'session.priority'){return ('cmd|session.priority|'+$Entry.Params.ProcessId+'|'+$Entry.Params.StartTicks)}
+            if ($Entry.Action -eq 'time.ntp') { return 'service|w32time' }
+            if ($Entry.Action -like 'dns.*') { return 'cmd|dns' }
+            if ($Entry.Action -eq 'bcd.setvalue') { return ('cmd|bcd|' + $Entry.Params.Name) }
+            return ('cmd|' + $Entry.Action)
+        }
+    }
 }
 
 # ----------------------------------------------------------------------------
@@ -1264,8 +1341,12 @@ function Invoke-TweakTransaction {
             if ($e.Id) { $beforeIds["$($e.Id)"] = $true }
         }
         try {
-            & $Apply @ApplyArgs
-            return [pscustomobject]@{ Ok = $true; Error = ''; Compensated = $false; RollbackFailed = 0 }
+            # Non-terminating errors must trigger compensation too; suppress incidental output.
+            $ErrorActionPreference = 'Stop'
+            $script:TransientTweakChanged = $false
+            & $Apply @ApplyArgs | Out-Null
+            $changed = @(Get-Journal | Where-Object { $_.TweakId -eq $TweakId -and -not $beforeIds.ContainsKey("$($_.Id)") }).Count
+            return [pscustomobject]@{ Ok = $true; Changed = $changed; Skipped = ($changed -eq 0 -and -not $script:TransientTweakChanged); Error = ''; Compensated = $false; RollbackFailed = 0 }
         } catch {
             $err = $_.Exception.Message
             Write-Log "tweak [$TweakId] fallo: $err; compensando..." 'WARN'
@@ -1291,25 +1372,35 @@ function Test-TweakApplied {
 # Solo evalua entradas que tienen NewValue (las creadas a partir de v2.1);
 # las antiguas se ignoran (no se puede saber que valor escribio el tweak).
 function Get-TweakDrift {
-    $j = @(Get-Journal)
+    param([object[]]$Entries=$null)
+    $j = if($PSBoundParameters.ContainsKey('Entries')){@($Entries)}else{@(Get-Journal)}
     if ($j.Count -eq 0) { return @() }
     $svcModes = $null
     $drift = @{}
+    $latest = @{}
     foreach ($e in $j) {
+        if ($e.Kind -in @('reg','service')) { $latest[(Get-JournalResourceKeys $e)] = $e }
+    }
+    foreach ($e in $latest.Values) {
         if ($null -eq $e.NewValue) { continue }
         if ($drift.ContainsKey($e.TweakId)) { continue }
         switch ($e.Kind) {
             'reg' {
-                $cur = Get-RegValue $e.Path $e.Name
-                $curS = if ($cur -is [System.Array]) { $cur -join ' ' } else { "$cur" }
-                $newS = if ($e.NewValue -is [System.Array]) { $e.NewValue -join ' ' } else { "$($e.NewValue)" }
-                if ($curS -ne $newS) { $drift[$e.TweakId] = $true }
+                try {
+                    $cur = (Get-RegistrySnapshot $e.Path $e.Name).Value
+                    if (-not (Test-ValueEqual $cur $e.NewValue)) { $drift[$e.TweakId] = $true }
+                } catch { $drift[$e.TweakId] = $true }
             }
             'service' {
                 if ($null -eq $svcModes) {
                     $svcModes = @{}
-                    foreach ($s in (Get-CimInstance Win32_Service -ErrorAction SilentlyContinue)) { $svcModes[$s.Name] = $s.StartMode }
+                    $serviceNames=@($j | Where-Object Kind -eq 'service' | ForEach-Object Name | Select-Object -Unique | Where-Object {Test-SafeServiceName $_})
+                    if($serviceNames.Count -gt 0){
+                        $filter=($serviceNames | ForEach-Object {"Name='$_'"}) -join ' OR '
+                        foreach($s in (Get-CimInstance Win32_Service -Filter $filter -Property Name,StartMode -ErrorAction SilentlyContinue)){$svcModes[$s.Name]=$s.StartMode}
+                    }
                 }
+                if (-not $svcModes.ContainsKey($e.Name)) { $drift[$e.TweakId] = $true }
                 if ($svcModes.ContainsKey($e.Name)) {
                     # Win32_Service.StartMode reporta 'Auto', no 'Automatic'
                     $expected = if ($e.NewValue -eq 'Automatic') { 'Auto' } else { $e.NewValue }
@@ -1337,7 +1428,9 @@ function Register-CmdAction {
         [scriptblock]$Validate,                       # param($p) -> bool
         [scriptblock]$PreSnapshot,
         [scriptblock]$PostSnapshot,
-        [scriptblock]$Recover                         # param($before) -> revert params (crashes)
+        [scriptblock]$Recover,                        # param($before) -> revert params (crashes)
+        [scriptblock]$VerifyApply,
+        [scriptblock]$VerifyRevert
     )
     $script:CmdActions[$Key] = [pscustomobject]@{
         Build        = $Build
@@ -1346,6 +1439,8 @@ function Register-CmdAction {
         PreSnapshot  = $PreSnapshot
         PostSnapshot = $PostSnapshot
         Recover      = $Recover
+        VerifyApply  = $VerifyApply
+        VerifyRevert = $VerifyRevert
     }
 }
 
@@ -1388,6 +1483,7 @@ function Test-IPv4Address { param([string]$Text) $ip = $null; return ([System.Ne
 # --- Capturas de estado original (siempre ANTES de aplicar) ------------------
 function Get-ActivePowerSchemeGuid {
     $out = (& powercfg /getactivescheme 2>$null | Out-String)
+    if($LASTEXITCODE -ne 0){throw 'No se pudo leer el plan activo'}
     if ($out -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { return $matches[1].ToLower() }
     return $null
 }
@@ -1396,8 +1492,8 @@ function Get-ActivePowerSchemeGuid {
 # valores "actuales" van en hex (0x...) y son los ultimos dos de la salida:
 # primero AC, luego DC. Si la clave no esta en el plan, respaldo por registro.
 function Get-PowerSettingIndex {
-    param([string]$SubGroup, [string]$Setting)
-    $raw = (& powercfg /q SCHEME_CURRENT $SubGroup $Setting 2>$null | Out-String)
+    param([string]$SubGroup, [string]$Setting, [string]$Scheme='SCHEME_CURRENT')
+    $raw = (& powercfg /q $Scheme $SubGroup $Setting 2>$null | Out-String)
     $hex = [regex]::Matches($raw, '0x([0-9a-fA-F]+)')
     if ($hex.Count -ge 2) {
         return @{
@@ -1411,7 +1507,7 @@ function Get-PowerSettingIndex {
     }
     if ($alias.ContainsKey($SubGroup)) { $SubGroup = $alias[$SubGroup] }
     if ($alias.ContainsKey($Setting)) { $Setting = $alias[$Setting] }
-    $guid = Get-ActivePowerSchemeGuid
+    $guid = if($Scheme -eq 'SCHEME_CURRENT'){Get-ActivePowerSchemeGuid}else{$Scheme}
     if ($guid) {
         $base = "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$guid\$SubGroup\$Setting"
         $ac = Get-RegValue $base 'ACSettingIndex'
@@ -1423,6 +1519,12 @@ function Get-PowerSettingIndex {
 
 # Enumeracion .NET (independiente del idioma de certutil). Falla en cerrado:
 # si no se puede leer el almacen, la recuperacion NO debe asumir "sin cambios".
+function Get-FsutilLastAccessIndex {
+    $output=(& fsutil behavior query disablelastaccess 2>$null | Out-String)
+    if($LASTEXITCODE -ne 0 -or $output -notmatch '=\s*([0-3])(?:\s|$)'){throw 'No se pudo leer el estado NTFS de ultimo acceso'}
+    return [int]$matches[1]
+}
+
 function Get-RootCertThumbprints {
     $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
     $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
@@ -1455,6 +1557,7 @@ function Get-ScheduledTaskState {
 function Get-BcdValue {
     param([string]$Name)
     $out = & bcdedit /enum '{current}' 2>$null
+    if($LASTEXITCODE -ne 0){throw 'No se pudo leer la configuracion BCD original'}
     foreach ($line in @($out)) {
         if ("$line" -match "^\s*$([regex]::Escape($Name))\s+(\S+)\s*$") { return "$($matches[1])".ToLower() }
     }
@@ -1462,10 +1565,11 @@ function Get-BcdValue {
 }
 
 function Get-TcpAutotuningLevel {
-    $out = & netsh int tcp show global 2>$null
-    foreach ($line in @($out)) {
-        if ("$line" -match ':\s*(disabled|highlyrestricted|restricted|normal|experimental)\s*$') { return $matches[1].ToLower() }
-    }
+    try {
+        $setting=Get-NetTCPSetting -SettingName Internet -ErrorAction Stop | Select-Object -First 1
+        $value=([string]$setting.AutoTuningLevelLocal).ToLowerInvariant()
+        if($value -in @('disabled','highlyrestricted','restricted','normal','experimental')){return $value}
+    } catch {}
     return $null
 }
 
@@ -1492,24 +1596,48 @@ Register-CmdAction -Key 'power.setactive' `
     -Build { param($p) "powercfg /setactive $($p.Scheme); if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
 
 Register-CmdAction -Key 'power.ultimate' `
-    -Validate { param($p) return ("$($p.Previous)" -match '^(SCHEME_(MIN|MAX|CURRENT)|[0-9a-fA-F-]{36})$') } `
-    -Build { param($p)
-        $guid = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
-        $have = ((powercfg /list | Out-String) -match [regex]::Escape($guid))
-        if ($have) { "powercfg /setactive $guid; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
-        else { "powercfg -duplicatescheme $guid | Out-Null; powercfg /setactive $guid; if (`$LASTEXITCODE -ne 0) { throw 'powercfg ultimate fallo' }" }
+    -Validate { param($p)
+        if ("$($p.Previous)" -notmatch '^(SCHEME_(MIN|MAX|CURRENT)|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$') { return $false }
+        return (-not $p.ContainsKey('Created') -or "$($p.Created)" -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
     } `
-    -BuildRevert { param($p) "powercfg /setactive $($p.Previous); if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
-
-Register-CmdAction -Key 'power.usb-suspend' `
-    -Validate { param($p) return ((Test-ParamInt $p.Ac 0 10) -and (Test-ParamInt $p.Dc 0 10)) } `
     -Build { param($p)
-        $sub = '2a737441-1930-4402-8d77-b2bebba308a3'; $set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
-        "powercfg /setacvalueindex SCHEME_CURRENT $sub $set 0; if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setdcvalueindex SCHEME_CURRENT $sub $set 0; if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }"
+        if ("$($p.Created)" -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { throw 'GUID de plan invalido' }
+        "powercfg /duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 $($p.Created) | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'powercfg duplicate fallo' }; powercfg /setactive $($p.Created); if (`$LASTEXITCODE -ne 0) { throw 'powercfg ultimate fallo' }"
     } `
     -BuildRevert { param($p)
+        $cmd = "powercfg /setactive $($p.Previous); if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }"
+        if ($p.Created) {
+            $cmd += "; if ((powercfg /list | Out-String) -match '$($p.Created)') { powercfg /delete $($p.Created); if (`$LASTEXITCODE -ne 0) { throw 'powercfg delete fallo' } }"
+        }
+        return $cmd
+    }
+
+function Test-PowerSchemeParam {
+    param($p)
+    return (-not $p.ContainsKey('Scheme') -or "$($p.Scheme)" -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+}
+
+Register-CmdAction -Key 'power.usb-suspend' `
+    -Validate { param($p) return ((Test-ParamInt $p.Ac 0 10) -and (Test-ParamInt $p.Dc 0 10) -and (Test-PowerSchemeParam $p)) } `
+    -Build { param($p)
+        $scheme = if ($p.Scheme) { $p.Scheme } else { 'SCHEME_CURRENT' }
         $sub = '2a737441-1930-4402-8d77-b2bebba308a3'; $set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
-        "powercfg /setacvalueindex SCHEME_CURRENT $sub $set $($p.Ac); if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setdcvalueindex SCHEME_CURRENT $sub $set $($p.Dc); if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }"
+        "powercfg /setacvalueindex $scheme $sub $set 0; if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setdcvalueindex $scheme $sub $set 0; if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setactive $scheme; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }"
+    } `
+    -BuildRevert { param($p)
+        $scheme = if ($p.Scheme) { $p.Scheme } else { 'SCHEME_CURRENT' }
+        $sub = '2a737441-1930-4402-8d77-b2bebba308a3'; $set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+        "powercfg /setacvalueindex $scheme $sub $set $($p.Ac); if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }; powercfg /setdcvalueindex $scheme $sub $set $($p.Dc); if (`$LASTEXITCODE -ne 0) { throw 'powercfg USB fallo' }"
+    }
+
+Register-CmdAction -Key 'power.core-parking' `
+    -Validate { param($p) return ((Test-PowerSchemeParam $p) -and (Test-ParamInt $p.Ac 0 100) -and (Test-ParamInt $p.Dc 0 100)) } `
+    -Build { param($p)
+        if (-not $p.Scheme -or -not (Test-PowerSchemeParam $p)) { throw 'Sin plan de energia capturado' }
+        "powercfg /setacvalueindex $($p.Scheme) 54533251-82be-4824-96c1-47b60b740d00 0cc5b647-c1df-4637-891a-dec35c318583 100; if (`$LASTEXITCODE -ne 0) { throw 'powercfg core parking fallo' }; powercfg /setactive $($p.Scheme); if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }"
+    } `
+    -BuildRevert { param($p)
+        "powercfg /setacvalueindex $($p.Scheme) 54533251-82be-4824-96c1-47b60b740d00 0cc5b647-c1df-4637-891a-dec35c318583 $($p.Ac); if (`$LASTEXITCODE -ne 0) { throw 'powercfg core parking revert fallo' }; powercfg /setdcvalueindex $($p.Scheme) 54533251-82be-4824-96c1-47b60b740d00 0cc5b647-c1df-4637-891a-dec35c318583 $($p.Dc); if (`$LASTEXITCODE -ne 0) { throw 'powercfg core parking revert fallo' }"
     }
 
 Register-CmdAction -Key 'power.hibernate' `
@@ -1520,13 +1648,18 @@ Register-CmdAction -Key 'power.hibernate' `
         if (Test-ParamInt $p.FastStartup 0 1) {
             $cmd += "; Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -Value $($p.FastStartup) -Type DWord -ErrorAction Stop"
         }
+        if ([int]$p.FastStartup -eq -1) { $cmd += "; Remove-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -ErrorAction SilentlyContinue" }
         return $cmd
     }
 
 Register-CmdAction -Key 'power.boostmode' `
-    -Validate { param($p) return ((Test-ParamInt $p.Ac 0 10) -and (Test-ParamInt $p.Dc 0 10)) } `
-    -Build { param($p) "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2; if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" } `
-    -BuildRevert { param($p) "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE $($p.Ac); if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE $($p.Dc); if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setactive SCHEME_CURRENT; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" }
+    -Validate { param($p) return ((Test-ParamInt $p.Ac 0 10) -and (Test-ParamInt $p.Dc 0 10) -and (Test-PowerSchemeParam $p)) } `
+    -Build { param($p)
+        $scheme = if ($p.Scheme) { $p.Scheme } else { 'SCHEME_CURRENT' }
+        "powercfg /setacvalueindex $scheme SUB_PROCESSOR PERFBOOSTMODE 2; if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setactive $scheme; if (`$LASTEXITCODE -ne 0) { throw 'powercfg /setactive fallo' }" } `
+    -BuildRevert { param($p)
+        $scheme = if ($p.Scheme) { $p.Scheme } else { 'SCHEME_CURRENT' }
+        "powercfg /setacvalueindex $scheme SUB_PROCESSOR PERFBOOSTMODE $($p.Ac); if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }; powercfg /setdcvalueindex $scheme SUB_PROCESSOR PERFBOOSTMODE $($p.Dc); if (`$LASTEXITCODE -ne 0) { throw 'powercfg boost fallo' }" }
 
 Register-CmdAction -Key 'schtasks.state' `
     -Validate { param($p)
@@ -1560,11 +1693,11 @@ Register-CmdAction -Key 'net.rss' `
         return $true
     } `
     -Build { param($p)
-        $cmds = foreach ($k in $p.Map.Keys) { "Set-NetAdapterRss -Name '$k' -Profile NUMAStatic -ErrorAction Stop" }
+        $cmds = foreach ($k in $p.Map.Keys) { "Set-NetAdapterRss -Name '$([WildcardPattern]::Escape($k))' -Profile NUMAStatic -ErrorAction Stop" }
         return ($cmds -join '; ')
     } `
     -BuildRevert { param($p)
-        $cmds = foreach ($k in $p.Map.Keys) { "Set-NetAdapterRss -Name '$k' -Profile $($p.Map[$k]) -ErrorAction Stop" }
+        $cmds = foreach ($k in $p.Map.Keys) { "Set-NetAdapterRss -Name '$([WildcardPattern]::Escape($k))' -Profile $($p.Map[$k]) -ErrorAction Stop" }
         return ($cmds -join '; ')
     }
 
@@ -1573,18 +1706,39 @@ Register-CmdAction -Key 'net.nic-powersave' `
         if (-not (Test-ParamMap $p.Map)) { return $false }
         foreach ($k in $p.Map.Keys) {
             if (-not (Test-AdapterName "$k")) { return $false }
-            if ("$($p.Map[$k])" -notin @('Enabled','Disabled')) { return $false }
+            # Legacy signed journals contain only one enabled/disabled flag.
+            if ($p.Map[$k] -is [string]) {
+                if ($p.Map[$k] -notin @('Enabled','Disabled')) { return $false }
+                continue
+            }
+            $settings = ConvertTo-ParamTable $p.Map[$k]
+            if ($settings.Count -lt 1 -or $settings.Count -gt 2) { return $false }
+            foreach ($prop in $settings.Keys) {
+                if ($prop -notin @('SelectiveSuspend','DeviceSleepOnDisconnect') -or $settings[$prop] -notin @('Enabled','Disabled')) { return $false }
+            }
         }
         return $true
     } `
     -Build { param($p)
-        $cmds = foreach ($k in $p.Map.Keys) { "Disable-NetAdapterPowerManagement -Name '$k' -ErrorAction Stop" }
+        if (-not (& $script:CmdActions['net.nic-powersave'].Validate $p)) { throw 'Snapshot NIC invalido' }
+        $cmds = foreach ($k in $p.Map.Keys) {
+            $settings = ConvertTo-ParamTable $p.Map[$k]
+            if ($settings.Count -eq 0) { throw 'Se requiere un snapshot completo de energia NIC' }
+            $argsText = ($settings.Keys | Sort-Object | ForEach-Object { "-$_ Disabled" }) -join ' '
+            "Set-NetAdapterPowerManagement -Name '$([WildcardPattern]::Escape($k))' $argsText -NoRestart -ErrorAction Stop"
+        }
         return ($cmds -join '; ')
     } `
     -BuildRevert { param($p)
         $cmds = foreach ($k in $p.Map.Keys) {
-            if ("$($p.Map[$k])" -eq 'Enabled') { "Enable-NetAdapterPowerManagement -Name '$k' -ErrorAction Stop" }
-            else { "Disable-NetAdapterPowerManagement -Name '$k' -ErrorAction Stop" }
+            if ($p.Map[$k] -is [string]) {
+                $verb = if ($p.Map[$k] -eq 'Enabled') { 'Enable' } else { 'Disable' }
+                "$verb-NetAdapterPowerManagement -Name '$([WildcardPattern]::Escape($k))' -NoRestart -ErrorAction Stop"
+            } else {
+                $settings = ConvertTo-ParamTable $p.Map[$k]
+                $argsText = ($settings.Keys | Sort-Object | ForEach-Object { "-$_ $($settings[$_])" }) -join ' '
+                "Set-NetAdapterPowerManagement -Name '$([WildcardPattern]::Escape($k))' $argsText -NoRestart -ErrorAction Stop"
+            }
         }
         return ($cmds -join '; ')
     }
@@ -1690,7 +1844,7 @@ Register-CmdAction -Key 'time.ntp' `
         if (-not (Test-ParamBoolish $p.WasRunning)) { return $false }
         return $true
     } `
-    -Build { param($p) "Set-Service -Name w32time -StartupType Automatic -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; w32tm /config /manualpeerlist:`"time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1`" /syncfromflags:manual /reliable:YES /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; w32tm /resync /force | Out-Null" } `
+    -Build { param($p) "Set-Service -Name w32time -StartupType Automatic -ErrorAction Stop; Start-Service w32time -ErrorAction SilentlyContinue; w32tm /config /manualpeerlist:`"time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1`" /syncfromflags:manual /update; if (`$LASTEXITCODE -ne 0) { throw 'w32tm config fallo' }; Restart-Service w32time -Force -ErrorAction Stop; w32tm /resync /force | Out-Null" } `
     -BuildRevert { param($p)
         $type = "$($p.Type)"; $ns = "$($p.NtpServer)"; $had = "$($p.HadNtpServer)"; $wasRunning = "$($p.WasRunning)"
         $pkey = 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters'
@@ -1771,7 +1925,7 @@ Register-CmdAction -Key 'bcd.setvalue' `
 
 Register-CmdAction -Key 'tcp.autotuning' `
     -Validate { param($p) return ("$($p.Level)" -in @('disabled','highlyrestricted','restricted','normal','experimental')) } `
-    -Build { param($p) "netsh int tcp set global autotuninglevel=disabled; if (`$LASTEXITCODE -ne 0) { throw 'netsh autotuning fallo' }" } `
+    -Build { param($p) if($p.Level -notin @('disabled','highlyrestricted','restricted','normal','experimental')){throw 'TCP_PARAMS'}; "netsh int tcp set global autotuninglevel=$($p.Level); if (`$LASTEXITCODE -ne 0) { throw 'netsh autotuning fallo' }" } `
     -BuildRevert { param($p) "netsh int tcp set global autotuninglevel=$($p.Level); if (`$LASTEXITCODE -ne 0) { throw 'netsh autotuning fallo' }" }
 
 Register-CmdAction -Key 'mmagent.memcompression' `
@@ -1786,8 +1940,8 @@ Register-CmdAction -Key 'fsutil.lastaccess' `
     -Validate { param($p) return ((Test-ParamInt $p.Value 0 3) -and (Test-ParamBoolish $p.HadValue)) } `
     -Build { param($p) "fsutil behavior set disablelastaccess 1 | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'fsutil fallo' }" } `
     -BuildRevert { param($p)
-        if (Test-ParamBool $p.HadValue) { "fsutil behavior set disablelastaccess $($p.Value) | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'fsutil fallo' }" }
-        else { "Remove-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'DisableLastAccess' -ErrorAction SilentlyContinue" }
+        if (Test-ParamBool $p.Captured) { "fsutil behavior set disablelastaccess $($p.Value) | Out-Null; if (`$LASTEXITCODE -ne 0) { throw 'fsutil fallo' }" }
+        else { "throw 'El journal anterior no capturo el estado NTFS real. Se conserva para recuperacion manual.'" }
     }
 
 # Reset de red del Network Rescue: no es reversible (queda journalizado como
@@ -1801,6 +1955,131 @@ Register-CmdAction -Key 'net.winsock-reset' `
 # ----------------------------------------------------------------------------
 # Solo se invoca con comandos construidos internamente (catalogo o registro de
 # acciones), nunca con texto proveniente del journal importado.
+# Read-back checks are trusted code; callbacks are never read from a journal.
+function Test-PowerActiveState([string]$Scheme){
+    $expected=switch($Scheme){'SCHEME_MIN'{'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'};'SCHEME_MAX'{'a1841308-3541-4fab-bc81-f71556f20b4a'};'SCHEME_CURRENT'{Get-ActivePowerSchemeGuid};default{$Scheme}}
+    $actual=Get-ActivePowerSchemeGuid
+    return [bool]($actual -and $expected -and $actual -eq $expected)
+}
+function Test-PowerIndexState($Params,[string]$SubGroup,[string]$Setting,$Ac,$Dc){
+    $scheme=if($Params.Scheme){$Params.Scheme}else{'SCHEME_CURRENT'}
+    $current=Get-PowerSettingIndex $SubGroup $Setting $scheme
+    if($null -ne $Ac -and ($null -eq $current.Ac -or [int]$current.Ac -ne [int]$Ac)){return $false}
+    if($null -ne $Dc -and ($null -eq $current.Dc -or [int]$current.Dc -ne [int]$Dc)){return $false}
+    return $true
+}
+function Test-DnsServerState([string]$Adapter,[string[]]$Servers){
+    $actual=@((Get-DnsClientServerAddress -InterfaceAlias ([WildcardPattern]::Escape($Adapter)) -AddressFamily IPv4 -ErrorAction Stop).ServerAddresses)
+    return (Test-ValueEqual $actual @($Servers))
+}
+function Test-DnsRestoreState($Map){
+    foreach($name in $Map.Keys){
+        $value=ConvertTo-ParamTable $Map[$name]
+        if($value.Mode -eq 'dhcp'){
+            $adapter=Get-NetAdapter -Name ([WildcardPattern]::Escape($name)) -ErrorAction Stop
+            $key="HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($adapter.InterfaceGuid)"
+            $snapshot=Get-RegistrySnapshot $key 'NameServer'
+            if($snapshot.Existed -and -not [string]::IsNullOrWhiteSpace("$($snapshot.Value)")){return $false}
+        } elseif(-not (Test-DnsServerState $name @($value.Servers))){return $false}
+    }
+    return $true
+}
+function Test-NicPowerState($Map,[bool]$Revert){
+    foreach($name in $Map.Keys){
+        $current=Get-NetAdapterPowerManagement -Name ([WildcardPattern]::Escape($name)) -ErrorAction Stop
+        $settings=ConvertTo-ParamTable $Map[$name]
+        if($settings.Count -eq 0){
+            if(-not $Revert -or "$($current.AllowComputerToTurnOffDevice)" -ne "$($Map[$name])"){return $false}
+        } else {
+            foreach($property in $settings.Keys){
+                $expected=if($Revert){$settings[$property]}else{'Disabled'}
+                if("$($current.$property)" -ne "$expected"){return $false}
+            }
+        }
+    }
+    return $true
+}
+function Test-ScheduledTaskStates($Tasks){
+    foreach($item in @($Tasks)){
+        $state=Get-ScheduledTaskState $item.Path
+        if($state -eq 'Unknown'){return $false}
+        if((Test-ParamBool $item.Enable) -eq ($state -eq 'Disabled')){return $false}
+    }
+    return $true
+}
+function Test-BcdState($Params){
+    $actual="$(Get-BcdValue $Params.Name)".ToLowerInvariant()
+    $expected="$($Params.Value)".ToLowerInvariant()
+    if($actual -eq 'true'){$actual='yes'}elseif($actual -eq 'false'){$actual='no'}
+    if($expected -eq 'true'){$expected='yes'}elseif($expected -eq 'false'){$expected='no'}
+    return ($actual -eq $expected)
+}
+$script:CmdActions['power.setactive'].VerifyApply={param($p,$snap) Test-PowerActiveState $p.Scheme}
+$script:CmdActions['power.setactive'].VerifyRevert={param($p,$snap) Test-PowerActiveState $p.Scheme}
+$script:CmdActions['power.ultimate'].VerifyApply={param($p,$snap) Test-PowerActiveState $p.Created}
+$script:CmdActions['power.ultimate'].VerifyRevert={param($p,$snap)
+    if(-not (Test-PowerActiveState $p.Previous)){return $false}
+    if($p.Created){$list=(& powercfg /list | Out-String);if($LASTEXITCODE -ne 0 -or $list -match [regex]::Escape($p.Created)){return $false}}
+    return $true
+}
+$script:CmdActions['power.usb-suspend'].VerifyApply={param($p,$snap) Test-PowerIndexState $p '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' 0 0}
+$script:CmdActions['power.usb-suspend'].VerifyRevert={param($p,$snap) Test-PowerIndexState $p '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226' $p.Ac $p.Dc}
+$script:CmdActions['power.boostmode'].VerifyApply={param($p,$snap) Test-PowerIndexState $p 'SUB_PROCESSOR' 'PERFBOOSTMODE' 2 $null}
+$script:CmdActions['power.boostmode'].VerifyRevert={param($p,$snap) Test-PowerIndexState $p 'SUB_PROCESSOR' 'PERFBOOSTMODE' $p.Ac $p.Dc}
+$script:CmdActions['power.core-parking'].VerifyApply={param($p,$snap) Test-PowerIndexState $p '54533251-82be-4824-96c1-47b60b740d00' '0cc5b647-c1df-4637-891a-dec35c318583' 100 $null}
+$script:CmdActions['power.core-parking'].VerifyRevert={param($p,$snap) Test-PowerIndexState $p '54533251-82be-4824-96c1-47b60b740d00' '0cc5b647-c1df-4637-891a-dec35c318583' $p.Ac $p.Dc}
+$script:CmdActions['power.hibernate'].VerifyApply={param($p,$snap) $v=Get-RegistrySnapshot 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'; return [bool]($v.Existed -and [int]$v.Value -eq 0)}
+$script:CmdActions['power.hibernate'].VerifyRevert={param($p,$snap)
+    $v=Get-RegistrySnapshot 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
+    if(-not $v.Existed -or [int]$v.Value -ne [int]$p.Enabled){return $false}
+    $fast=Get-RegistrySnapshot 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled'
+    if([int]$p.FastStartup -eq -1){return (-not $fast.Existed)}
+    return [bool]($fast.Existed -and [int]$fast.Value -eq [int]$p.FastStartup)
+}
+$script:CmdActions['schtasks.state'].VerifyApply={param($p,$snap) Test-ScheduledTaskStates $p.Tasks}
+$script:CmdActions['schtasks.state'].VerifyRevert={param($p,$snap) Test-ScheduledTaskStates $p.Tasks}
+$script:CmdActions['net.rss'].VerifyApply={param($p,$snap)
+    foreach($name in $p.Map.Keys){if("$((Get-NetAdapterRss -Name ([WildcardPattern]::Escape($name)) -ErrorAction Stop).Profile)" -ne 'NUMAStatic'){return $false}};return $true
+}
+$script:CmdActions['net.rss'].VerifyRevert={param($p,$snap)
+    foreach($name in $p.Map.Keys){if("$((Get-NetAdapterRss -Name ([WildcardPattern]::Escape($name)) -ErrorAction Stop).Profile)" -ne "$($p.Map[$name])"){return $false}};return $true
+}
+$script:CmdActions['net.nic-powersave'].VerifyApply={param($p,$snap) Test-NicPowerState $p.Map $false}
+$script:CmdActions['net.nic-powersave'].VerifyRevert={param($p,$snap) Test-NicPowerState $p.Map $true}
+$script:CmdActions['net.mtu'].VerifyApply={param($p,$snap)
+    foreach($name in $p.Map.Keys){$current=Get-NetIPInterface -InterfaceAlias ([WildcardPattern]::Escape($name)) -AddressFamily IPv4 -ErrorAction Stop;if($current.NlMtu -ne 1420){return $false}};return $true
+}
+$script:CmdActions['net.mtu'].VerifyRevert={param($p,$snap)
+    foreach($name in $p.Map.Keys){$current=Get-NetIPInterface -InterfaceAlias ([WildcardPattern]::Escape($name)) -AddressFamily IPv4 -ErrorAction Stop;if($current.NlMtu -ne $p.Map[$name]){return $false}};return $true
+}
+$script:CmdActions['dns.set'].VerifyApply={param($p,$snap) foreach($name in $p.Map.Keys){if(-not (Test-DnsServerState $name @('1.1.1.1','8.8.8.8'))){return $false}};return $true}
+$script:CmdActions['dns.set'].VerifyRevert={param($p,$snap) Test-DnsRestoreState $p.Map}
+$script:CmdActions['dns.set-servers'].VerifyApply={param($p,$snap) foreach($name in $p.Adapters){if(-not (Test-DnsServerState $name @($p.Servers))){return $false}};return $true}
+$script:CmdActions['dns.set-servers'].VerifyRevert={param($p,$snap) Test-DnsRestoreState $p.Map}
+$script:CmdActions['time.ntp'].VerifyApply={param($p,$snap)
+    $svc=Get-Service -Name w32time -ErrorAction Stop
+    return [bool]($svc.Status -eq 'Running' -and $svc.StartType -eq 'Automatic' -and (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'Type') -eq 'NTP' -and (Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' 'NtpServer') -eq 'time.google.com,0x1 time.cloudflare.com,0x1 pool.ntp.org,0x1')
+}
+$script:CmdActions['time.ntp'].VerifyRevert={param($p,$snap)
+    $svc=Get-Service -Name w32time -ErrorAction Stop
+    $key='HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters'
+    $ns=Get-RegistrySnapshot $key 'NtpServer'
+    if((Test-ParamBool $p.HadNtpServer) -ne [bool]$ns.Existed){return $false}
+    if($ns.Existed -and -not (Test-ValueEqual $ns.Value $p.NtpServer)){return $false}
+    return [bool]("$($svc.StartType)" -eq "$($p.StartType)" -and (($svc.Status -eq 'Running') -eq (Test-ParamBool $p.WasRunning)) -and "$(Get-RegValue $key 'Type')" -eq "$($p.Type)")
+}
+$script:CmdActions['cert.rootsync'].VerifyApply={param($p,$snap) $actual=@(Get-RootCertThumbprints);return (@($snap.Expected | Where-Object {$_ -notin $actual}).Count -eq 0)}
+$script:CmdActions['cert.rootsync'].VerifyRevert={param($p,$snap) $actual=@(Get-RootCertThumbprints);return (@($p.Thumbs | Where-Object {$_ -in $actual}).Count -eq 0)}
+$script:CmdActions['bcd.setvalue'].VerifyApply={param($p,$snap) Test-BcdState $p}
+$script:CmdActions['bcd.setvalue'].VerifyRevert={param($p,$snap) Test-BcdState $p}
+$script:CmdActions['tcp.autotuning'].VerifyApply={param($p,$snap) return ((Get-TcpAutotuningLevel) -eq $p.Level)}
+$script:CmdActions['tcp.autotuning'].VerifyRevert={param($p,$snap) return ((Get-TcpAutotuningLevel) -eq $p.Level)}
+$script:CmdActions['mmagent.memcompression'].VerifyApply={param($p,$snap) return (-not (Get-MMAgent -ErrorAction Stop).MemoryCompression)}
+$script:CmdActions['mmagent.memcompression'].VerifyRevert={param($p,$snap) return ((Get-MMAgent -ErrorAction Stop).MemoryCompression -eq (Test-ParamBool $p.Enabled))}
+$script:CmdActions['fsutil.lastaccess'].VerifyApply={param($p,$snap) return ((Get-FsutilLastAccessIndex) -eq 1)}
+$script:CmdActions['fsutil.lastaccess'].VerifyRevert={param($p,$snap) return ((Test-ParamBool $p.Captured) -and (Get-FsutilLastAccessIndex) -eq [int]$p.Value)}
+
+
 function Invoke-TweakCommand {
     param([string]$Command)
     if ([string]::IsNullOrWhiteSpace($Command)) { return @{ Ok = $false; Message = 'comando vacio' } }
@@ -1823,6 +2102,21 @@ function Invoke-TweakCommand {
 # ----------------------------------------------------------------------------
 #  Aplicar acciones allowlist con journaling y verificacion
 # ----------------------------------------------------------------------------
+function Invoke-ActionCommand {
+    param($Definition,[string]$Command,$Params,$Snapshot=$null,[switch]$Revert)
+    $r=Invoke-TweakCommand $Command
+    if(-not $r.Ok){return $r}
+    $verify=if($Revert){$Definition.VerifyRevert}else{$Definition.VerifyApply}
+    if($verify){
+        try {
+            $ErrorActionPreference='Stop'
+            $verified=& $verify $Params $Snapshot
+            if($verified -isnot [bool] -or -not $verified){return @{Ok=$false;Message='El comando termino pero el estado no coincide con lo solicitado'}}
+        } catch {return @{Ok=$false;Message="No se pudo verificar el estado: $($_.Exception.Message)"}}
+    }
+    return @{Ok=$true;Message=''}
+}
+
 function Invoke-TweakCmd {
     param(
         [Parameter(Mandatory)][string]$TweakId,
@@ -1846,6 +2140,9 @@ function Invoke-TweakCmd {
         throw "Faltan parametros de reversion para $Action"
     }
 
+    if($Action -eq 'dns.set-servers'){
+        if(-not $rp -or @($ap.Adapters).Count -ne @($rp.Map.Keys).Count -or @($ap.Adapters | Where-Object { -not $rp.Map.ContainsKey($_) }).Count -gt 0){throw 'Los adaptadores DNS no coinciden con el snapshot original'}
+    }
     $snap = $null
     if ($def.PreSnapshot) { $snap = & $def.PreSnapshot $ap }
     $cmd = & $def.Build $ap $snap
@@ -1873,7 +2170,7 @@ function Invoke-TweakCmd {
         }
     }
 
-    $r = Invoke-TweakCommand $cmd
+    $r = Invoke-ActionCommand -Definition $def -Command $cmd -Params $ap -Snapshot $snap
     if (-not $r.Ok) {
         Write-Log "cmd [$TweakId] fallo: $($r.Message)" 'ERROR'
         $rollbackOk = $false
@@ -1884,13 +2181,15 @@ function Invoke-TweakCmd {
                 if ($rpNow -and $def.Validate -and (& $def.Validate $rpNow) -and @($rpNow['Thumbs']).Count -gt 0) {
                     $revCmd = & $def.BuildRevert $rpNow
                     if ($revCmd -is [array]) { $revCmd = $revCmd -join '; ' }
-                    $rollbackOk = (Invoke-TweakCommand $revCmd).Ok
-                } else { $rollbackOk = $true }
+                    $rollbackOk = (Invoke-ActionCommand -Definition $def -Command $revCmd -Params $rpNow -Revert).Ok
+                } elseif ($rpNow -and (-not $def.Validate -or (& $def.Validate $rpNow)) -and $rpNow.ContainsKey('Thumbs') -and @($rpNow.Thumbs).Count -eq 0) {
+                    $rollbackOk = $true
+                } else { $rollbackOk = $false }
             } catch { $rollbackOk = $false }
         } elseif ($null -ne $rp) {
             $revCmd = & $def.BuildRevert $rp
             if ($revCmd -is [array]) { $revCmd = $revCmd -join '; ' }
-            $rollbackOk = (Invoke-TweakCommand $revCmd).Ok
+            $rollbackOk = (Invoke-ActionCommand -Definition $def -Command $revCmd -Params $rp -Revert).Ok
         } else { $rollbackOk = $true }
         if ($rollbackOk) {
             if ($addedId -and -not $NoRevert) { Remove-JournalEntryById -Id $addedId -TweakId $TweakId }
@@ -1905,8 +2204,7 @@ function Invoke-TweakCmd {
     if ($def.PostSnapshot) {
         $rp = ConvertTo-ParamTable (& $def.PostSnapshot $snap $ap)
         if ($def.Validate -and -not (& $def.Validate $rp)) {
-            Write-Log "cmd [$TweakId] aplicado pero el estado de reversion no valida" 'WARN'
-            $rp = $null
+            throw "Estado de reversion invalido para $Action; se conserva la entrada pendiente para recuperar."
         }
         if ($pendingId) {
             if ($null -eq $rp -or ($rp.ContainsKey('Thumbs') -and @($rp['Thumbs']).Count -eq 0)) {
@@ -1935,25 +2233,26 @@ function Invoke-TweakCmd {
 #  Deteccion de hardware
 # ----------------------------------------------------------------------------
 function Get-HardwareInfo {
-    $gpu = (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic|Remote|Meta' }).Name
-    $chassis = (Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue).ChassisTypes
-    $isLaptopChassis = $chassis -in @(8, 9, 10, 11, 12, 14, 30, 31, 32)
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    $system = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $gpu = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Basic|Remote|Meta' } | ForEach-Object Name)
+    $chassis = @((Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue).ChassisTypes)
+    $isLaptopChassis = @($chassis | Where-Object { $_ -in @(8,9,10,11,12,14,30,31,32) }).Count -gt 0
     $isLaptopBattery = $null -ne (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
     $activeNic = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | Select-Object -First 1
-    
+    $cpuName = if ($cpu.Name) { "$($cpu.Name)".Trim() } else { 'Unknown' }
     [pscustomobject]@{
-        CPU      = (Get-CimInstance Win32_Processor).Name.Trim()
-        IsAMD    = ((Get-CimInstance Win32_Processor).Name -match 'AMD|Ryzen')
-        IsIntel  = ((Get-CimInstance Win32_Processor).Name -match 'Intel')
-        GPUs     = @($gpu)
-        HasNvidia= ($gpu -match 'NVIDIA').Count -gt 0
-        HasAMDGpu= ($gpu -match 'Radeon|AMD').Count -gt 0
-        RamGB    = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB)
-        IsLaptop = ($isLaptopChassis -or $isLaptopBattery)
-        ActiveNIC= if ($activeNic) { $activeNic.InterfaceDescription } else { 'Desconocido' }
-        IsWifi   = if ($activeNic) { $activeNic.InterfaceDescription -match 'Wireless|Wi-Fi|802.11' } else { $false }
-        Build    = (Get-CimInstance Win32_OperatingSystem).BuildNumber
-        OS       = (Get-CimInstance Win32_OperatingSystem).Caption
+        CPU=$cpuName; IsAMD=($cpuName -match 'AMD|Ryzen'); IsIntel=($cpuName -match 'Intel')
+        GPUs=$gpu
+        HasNvidia=(@($gpu | Where-Object { $_ -match 'NVIDIA' }).Count -gt 0)
+        HasAMDGpu=(@($gpu | Where-Object { $_ -match 'Radeon|AMD' }).Count -gt 0)
+        RamGB=[math]::Round($system.TotalPhysicalMemory/1GB)
+        IsLaptop=($isLaptopChassis -or $isLaptopBattery)
+        ActiveNIC=$(if ($activeNic) { $activeNic.InterfaceDescription } else { 'Unknown' })
+        IsWifi=($activeNic -and $activeNic.InterfaceDescription -match 'Wireless|Wi-Fi|802.11')
+        Build=$os.BuildNumber; OS=$os.Caption
+        Available=($null -ne $cpu -and $null -ne $system -and $null -ne $os)
     }
 }
 
@@ -1964,8 +2263,24 @@ function Get-HardwareInfo {
 # Start-BackgroundTask y un DispatcherTimer lee $store sin tocar hilos.
 $script:BgTasks = @()
 
+function Stop-BackgroundTasks {
+    foreach ($task in @($script:BgTasks)) {
+        try { if (-not $task.Handle.IsCompleted) { $task.PS.Stop() }; $task.PS.EndInvoke($task.Handle) | Out-Null } catch {}
+        try { $task.PS.Dispose(); $task.Runspace.Dispose() } catch {}
+    }
+    $script:BgTasks=@()
+}
+
 function Start-BackgroundTask {
     param([scriptblock]$Script, $Store)
+    $pending=@()
+    foreach($task in @($script:BgTasks)){
+        if($task.Handle.IsCompleted){
+            try { $task.PS.EndInvoke($task.Handle) | Out-Null } catch {}
+            $task.PS.Dispose(); $task.Runspace.Dispose()
+        } else { $pending+=,$task }
+    }
+    $script:BgTasks=$pending
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'MTA'
     $rs.Open()
@@ -2081,13 +2396,12 @@ public class MemoryManager {
     public static extern UInt32 NtSetSystemInformation(int InfoClass, IntPtr Info, int Length);
 
     public static void PurgeStandby() {
+        IntPtr pCommand = Marshal.AllocHGlobal(sizeof(int));
         try {
-            int command = 4; // MemoryPurgeStandbyList
-            IntPtr pCommand = Marshal.AllocHGlobal(sizeof(int));
-            Marshal.WriteInt32(pCommand, command);
-            NtSetSystemInformation(80, pCommand, sizeof(int));
-            Marshal.FreeHGlobal(pCommand);
-        } catch {}
+            Marshal.WriteInt32(pCommand, 4);
+            UInt32 status = NtSetSystemInformation(80, pCommand, sizeof(int));
+            if (status != 0) throw new InvalidOperationException("Standby purge failed (NTSTATUS 0x" + status.ToString("X8") + ")");
+        } finally { Marshal.FreeHGlobal(pCommand); }
     }
 }
 "@ -ErrorAction SilentlyContinue
@@ -2095,7 +2409,7 @@ public class MemoryManager {
 
 function Get-RamStats {
     try {
-        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        $os = Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory,TotalVisibleMemorySize -ErrorAction SilentlyContinue
         $freeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
         $totalGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
         $usedGB = [math]::Round($totalGB - $freeGB, 2)
@@ -2110,16 +2424,7 @@ function Clear-StandbyMemory {
     $before = Get-RamStats
     [System.GC]::Collect()
     [System.GC]::WaitForPendingFinalizers()
-    try { [MemoryManager]::PurgeStandby() } catch {}
-    $myPid = $PID
-    $processes = Get-Process -ErrorAction SilentlyContinue
-    foreach ($p in $processes) {
-        if ($null -ne $p -and $p.Id -gt 4 -and $p.Id -ne $myPid) {
-            try {
-                [MemoryManager]::EmptyWorkingSet($p.Handle) | Out-Null
-            } catch {}
-        }
-    }
+    [MemoryManager]::PurgeStandby()
     $after = Get-RamStats
     $freedMB = [math]::Max(0, [math]::Round(($after.FreeGB - $before.FreeGB) * 1024))
     Write-Log "RAM Purge ejecutado. Liberados: ${freedMB} MB (Libre: $($after.FreeGB) GB / Total: $($after.TotalGB) GB)" 'OK'
@@ -2139,25 +2444,48 @@ function Test-TimerPrecision {
 #  MANTENIMIENTO DE LA PROPIA APP (logs y backups antiguos)
 # ============================================================
 function Invoke-AppMaintenance {
-    param([int]$Days = 30)
-    $cut = (Get-Date).AddDays(-$Days)
-    $bytes = 0; $n = 0
-    foreach ($f in (Get-ChildItem $script:LogDir -File -ErrorAction SilentlyContinue)) {
-        if ($f.LastWriteTime -lt $cut -and $f.FullName -ne $script:LogFile) {
-            $bytes += $f.Length; $n++
-            Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue
+    param([ValidateRange(1,3650)][int]$Days=30,$CancellationState=$null)
+    $cut=(Get-Date).AddDays(-$Days);[long]$bytes=0;$n=0;$failed=0;$skipped=0;$cancelled=$false
+    $files=New-Object 'System.Collections.Generic.List[object]'
+    $directories=@()
+    if(-not (Test-CleanerReparsePath $script:LogDir)){
+        foreach($file in @(Get-ChildItem -LiteralPath $script:LogDir -File -Force -ErrorAction SilentlyContinue)){
+            if($file.Name -like 'session_*.log' -and $file.LastWriteTime -lt $cut -and $file.FullName -ne $script:LogFile -and -not ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){$files.Add($file)}
         }
     }
-    foreach ($d in (Get-ChildItem $script:BackupDir -Directory -ErrorAction SilentlyContinue)) {
-        if ($d.LastWriteTime -lt $cut) {
-            $sz = (Get-ChildItem $d.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
-            if ($sz) { $bytes += $sz }
-            $n++
-            Remove-Item $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    if(-not (Test-CleanerReparsePath $script:BackupDir)){
+        $backups=@(Get-ChildItem -LiteralPath $script:BackupDir -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^reg_\d{8}_\d{6}$' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Sort-Object LastWriteTime -Descending)
+        # Preserve the newest backup, and never recurse into an unexpected layout.
+        foreach($directory in @($backups | Select-Object -Skip 1)){
+            if($directory.LastWriteTime -ge $cut){continue}
+            $children=@(Get-ChildItem -LiteralPath $directory.FullName -Force -ErrorAction Stop)
+            if(@($children | Where-Object {$_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.LastWriteTime -ge $cut -or $_.Extension -ne '.reg'}).Count -gt 0){$skipped++;continue}
+            foreach($file in $children){$files.Add($file)}
+            $directories+=,$directory
         }
     }
-    Write-Log "Mantenimiento: $n elementos antiguos eliminados" 'OK'
-    return @{ Items = $n; Bytes = $bytes }
+    if($CancellationState){$CancellationState.Total=$files.Count}
+    foreach($file in $files){
+        if($CancellationState -and $CancellationState.CancelRequested){$cancelled=$true;break}
+        if($CancellationState){$CancellationState.CurrentId=$file.Name;$CancellationState.Completed=$n+$failed}
+        try {
+            if(Test-CleanerReparsePath $file.FullName){throw 'Ruta redirigida: omitida'}
+            Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop
+            if(Test-Path -LiteralPath $file.FullName){throw 'El archivo sigue presente'}
+            $n++;$bytes+=$file.Length
+        } catch {$failed++}
+    }
+    if(-not $cancelled){
+        foreach($directory in $directories){
+            try {
+                $resolved=[IO.Path]::GetFullPath($directory.FullName)
+                if([IO.Path]::GetDirectoryName($resolved) -ne [IO.Path]::GetFullPath($script:BackupDir).TrimEnd('\') -or (Test-CleanerReparsePath $resolved)){continue}
+                if(@(Get-ChildItem -LiteralPath $resolved -Force -ErrorAction Stop).Count -eq 0){Remove-Item -LiteralPath $resolved -Force -ErrorAction Stop}
+            } catch {$failed++}
+        }
+    }
+    Write-Log "Mantenimiento: $n archivos eliminados; $failed errores; $skipped copias conservadas por formato inesperado" $(if($failed){'WARN'}else{'INFO'})
+    return @{Items=$n;Bytes=$bytes;Failed=$failed;Skipped=$skipped;Cancelled=$cancelled}
 }
 
 # Benchmark DNS: mide latencia media de resolucion contra Cloudflare/Google/Quad9
@@ -2194,61 +2522,96 @@ $script:DnsBenchmarkScript = {
 # ============================================================
 
 function Get-CleanerPaths {
+    $firefox = Join-Path $env:LOCALAPPDATA 'Mozilla\Firefox\Profiles'
+    $ffRoots = @(if (Test-Path -LiteralPath $firefox) {
+        Get-ChildItem -LiteralPath $firefox -Directory -ErrorAction SilentlyContinue |
+            Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+            ForEach-Object { Join-Path $_.FullName 'cache2' }
+    })
     return @{
-        'win-temp'     = @("$env:TEMP\*", "$env:WINDIR\Temp\*")
-        'win-prefetch' = @("$env:WINDIR\Prefetch\*")
-        'chrome-cache' = @("$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Cache\Cache_Data\*")
-        'firefox-cache'= @("$env:LOCALAPPDATA\Mozilla\Firefox\Profiles\*\cache2\*")
-        'edge-cache'   = @("$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Cache\Cache_Data\*")
-        'brave-cache'  = @("$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Cache\Cache_Data\*")
+        'win-temp' = @($env:TEMP, (Join-Path $env:WINDIR 'Temp'))
+        'win-prefetch' = @((Join-Path $env:WINDIR 'Prefetch'))
+        'chrome-cache' = @((Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Default\Cache\Cache_Data'))
+        'firefox-cache' = $ffRoots
+        'edge-cache' = @((Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default\Cache\Cache_Data'))
+        'brave-cache' = @((Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data\Default\Cache\Cache_Data'))
+    }
+}
+
+function Test-CleanerReparsePath {
+    param([string]$Path)
+    $current = [IO.Path]::GetFullPath($Path)
+    while ($current) {
+        if (Test-Path -LiteralPath $current) {
+            if ((Get-Item -LiteralPath $current -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
+        }
+        $current = [IO.Path]::GetDirectoryName($current)
+    }
+    return $false
+}
+
+function Get-CleanerFiles {
+    param([string[]]$Items)
+    $paths = Get-CleanerPaths
+    $seen = @{}
+    $cutoff = (Get-Date).AddDays(-1)
+    foreach ($item in @($Items | Select-Object -Unique)) {
+        if ($item -eq 'win-recycle') { continue }
+        if (-not $paths.ContainsKey($item)) { throw "Categoria de limpieza desconocida: $item" }
+        foreach ($rootPath in $paths[$item]) {
+            if ([string]::IsNullOrWhiteSpace($rootPath) -or -not (Test-Path -LiteralPath $rootPath -PathType Container)) { continue }
+            $rootPath = [IO.Path]::GetFullPath($rootPath).TrimEnd('\')
+            if ($rootPath -eq [IO.Path]::GetPathRoot($rootPath).TrimEnd('\')) { throw 'No se permite limpiar una unidad completa' }
+            if (Test-CleanerReparsePath $rootPath) { continue }
+            $pending = New-Object 'System.Collections.Generic.Stack[string]'
+            $pending.Push($rootPath)
+            while ($pending.Count -gt 0) {
+                $dir = $pending.Pop()
+                foreach ($file in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+                    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                    $full = $file.FullName
+                    # Preserve the running app, its recovery data and all signing keys.
+                    $appRoot = [IO.Path]::GetFullPath($script:Root).TrimEnd('\')
+                    if ($full.Equals($appRoot, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($appRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+                    if ($file.PSIsContainer) { $pending.Push($full); continue }
+                    if ($file.LastWriteTime -gt $cutoff -or $seen.ContainsKey($full)) { continue }
+                    $seen[$full] = $true
+                    $file
+                }
+            }
+        }
     }
 }
 
 function Get-CleanerAnalysis([string[]]$Items) {
-    $paths = Get-CleanerPaths
-    $totalBytes = 0
-    foreach ($item in $Items) {
-        if ($item -eq 'win-recycle') {
-            continue
-        }
-        if ($paths.ContainsKey($item)) {
-            foreach ($p in $paths[$item]) {
-                $resolved = $ExecutionContext.InvokeCommand.ExpandString($p)
-                $dir = Split-Path $resolved
-                if (Test-Path $dir) {
-                    $files = Get-ChildItem -Path $resolved -Recurse -File -ErrorAction SilentlyContinue
-                    if ($null -ne $files) {
-                        $size = ($files | Measure-Object -Property Length -Sum).Sum
-                        if ($size) { $totalBytes += $size }
-                    }
-                }
-            }
-        }
-    }
-    return $totalBytes
+    $sum = (Get-CleanerFiles $Items | Measure-Object -Property Length -Sum).Sum
+    if ($null -eq $sum) { return [long]0 }
+    return [long]$sum
 }
 
-function Invoke-Cleaner([string[]]$Items) {
-    $paths = Get-CleanerPaths
-    foreach ($item in $Items) {
-        if ($item -eq 'win-recycle') {
-            Clear-RecycleBin -Force -ErrorAction SilentlyContinue
-            continue
-        }
-        if ($paths.ContainsKey($item)) {
-            foreach ($p in $paths[$item]) {
-                $resolved = $ExecutionContext.InvokeCommand.ExpandString($p)
-                $dir = Split-Path $resolved
-                if (Test-Path $dir) {
-                    $files = Get-ChildItem -Path $resolved -Recurse -Force -ErrorAction SilentlyContinue
-                    if ($null -ne $files) {
-                        foreach ($f in $files) {
-                            Remove-Item -Path $f.FullName -Recurse -Force -ErrorAction SilentlyContinue
-                        }
-                    }
-                }
-            }
-        }
+function Invoke-Cleaner {
+    param([string[]]$Items,$CancellationState=$null)
+    $files = @(Get-CleanerFiles $Items)
+    $deleted = 0; $failed = 0; [long]$bytes = 0; $cancelled=$false
+    if($CancellationState){$CancellationState.Total=$files.Count}
+    foreach ($file in $files) {
+        if($CancellationState -and $CancellationState.CancelRequested){$cancelled=$true;break}
+        if($CancellationState){$CancellationState.Completed=$deleted+$failed;$CancellationState.CurrentId=$file.Name}
+        try {
+            # Recheck ancestors immediately before deleting; never recurse through links.
+            if (Test-CleanerReparsePath $file.FullName) { throw 'Ruta redirigida: omitida' }
+            Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop
+            if (Test-Path -LiteralPath $file.FullName) { throw 'El archivo sigue presente' }
+            $deleted++; $bytes += $file.Length
+        } catch { $failed++; Write-Log "Cleaner: $($file.FullName): $($_.Exception.Message)" 'WARN' }
     }
-    return $true
+    $recycle = $false
+    if (-not $cancelled -and $Items -contains 'win-recycle') {
+        if($CancellationState -and $CancellationState.CancelRequested){ $cancelled=$true }
+        else {
+        try { Clear-RecycleBin -Force -ErrorAction Stop; $recycle = $true }
+        catch { $failed++; Write-Log "Papelera: $($_.Exception.Message)" 'WARN' }
+    }
+        }
+    return [pscustomobject]@{ Ok=($failed -eq 0 -and -not $cancelled); Deleted=$deleted; Failed=$failed; Bytes=$bytes; RecycleBin=$recycle; Cancelled=$cancelled }
 }

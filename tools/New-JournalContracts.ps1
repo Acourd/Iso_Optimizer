@@ -1,4 +1,4 @@
-<#
+﻿<#
   New-JournalContracts.ps1
   ------------------------
   Genera Engine\Contracts.json: el contrato EXACTO de mutaciones de cada
@@ -134,8 +134,9 @@ function Get-ArrayItems {
         foreach ($el in $Expr.PipelineElements) {
             if ($el -is [System.Management.Automation.Language.CommandExpressionAst]) {
                 $found = Get-ArrayItems $el.Expression $Scope
-            } elseif ($el -is [System.Management.Automation.Language.ArgumentAst]) {
-                $found = Get-ArrayItems $el.Expression $Scope
+            } elseif ($el -is [System.Management.Automation.Language.CommandAst]) {
+                # Commands are not literal arrays and must never be evaluated.
+                return $null
             }
         }
         return $found
@@ -340,11 +341,25 @@ foreach ($h in $hashtables) {
     $contracts[$id] = [pscustomobject]@{ Reg = @(); Service = @(); Action = @() }
     $script:CurrentTweakId = $id
     Walk-Statements $applyAst.ScriptBlock.EndBlock.Statements @{} $contracts
+    # Exact legacy targets remain accepted for signed journals from earlier releases.
+    $legacy=Get-HashtableValue $h 'LegacyRegistry'
+    if($legacy){
+        if($legacy -isnot [System.Management.Automation.Language.HashtableAst]){ throw "Invalid legacy registry declaration: $id" }
+        $legacyPath=Resolve-ExprPattern (Get-HashtableValue $legacy 'Path') @{}
+        $legacyName=Resolve-ExprPattern (Get-HashtableValue $legacy 'Name') @{}
+        $legacyType=Resolve-ExprPattern (Get-HashtableValue $legacy 'Type') @{}
+        if(-not $legacyPath -or -not $legacyName -or -not $legacyType){ throw "Incomplete legacy registry declaration: $id" }
+        Add-RegContract $contracts $id $legacyPath $legacyName $legacyType
+    }
 }
 
 # Ids de utilidades de la UI que no viven en el catalogo visible.
 $contracts['util-dns-benchmark'] = [pscustomobject]@{ Reg = @(); Service = @(); Action = @('dns.set-servers') }
 $contracts['util-network-rescue'] = [pscustomobject]@{ Reg = @(); Service = @(); Action = @('net.winsock-reset') }
+
+$contracts['util-game-session'] = [pscustomobject]@{ Reg=@(); Service=@(); Action=@('session.priority','session.power') }
+
+$contracts['util-game-config']=[pscustomobject]@{Reg=@();Service=@();Action=@('game.config')}
 
 # Orden determinista
 $ordered = [ordered]@{}

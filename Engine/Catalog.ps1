@@ -15,12 +15,20 @@
 #>
 
 function Get-TaskEnableParams([string[]]$Tasks, [bool]$Enable) {
-    $out = @(foreach ($t in $Tasks) { @{ Path = $t; Enable = $Enable } })
+    $out = @(foreach ($t in $Tasks) {
+        $state=Get-ScheduledTaskState $t
+        if($state -ne 'Unknown'){ @{ Path = $t; Enable = $Enable } }
+    })
+    if($out.Count -eq 0){ throw 'No se encontraron tareas programadas compatibles' }
     return ,$out
 }
 
 function Get-TaskOriginalParams([string[]]$Tasks) {
-    $out = @(foreach ($t in $Tasks) { @{ Path = $t; Enable = ((Get-ScheduledTaskState $t) -ne 'Disabled') } })
+    $out = @(foreach ($t in $Tasks) {
+        $state=Get-ScheduledTaskState $t
+        if($state -ne 'Unknown'){ @{ Path = $t; Enable = ($state -ne 'Disabled') } }
+    })
+    if($out.Count -eq 0){ throw 'No se pudo capturar el estado original de las tareas programadas' }
     return ,$out
 }
 
@@ -49,7 +57,8 @@ $script:Catalog = @(
         Why='Evita que la CPU baje de frecuencia entre inputs (downclock = pico de latencia al responder). En laptop, usalo enchufado; en bateria sube consumo y temperatura.'
         Why_EN='Prevents CPU from downclocking between inputs (downclock = latency spike on response). On laptops, use plugged in; on battery it increases power draw and heat.'
         Apply={ param($id)
-            $cur=(powercfg /getactivescheme) -replace '.*: ([0-9a-f-]+).*','$1'
+            $cur=Get-ActivePowerSchemeGuid
+            if (-not $cur) { throw 'No se pudo capturar el plan de energia activo' }
             Invoke-TweakCmd -TweakId $id -Action 'power.setactive' -ApplyParams @{ Scheme='SCHEME_MIN' } -RevertParams @{ Scheme=$cur }
         }
     }
@@ -58,8 +67,10 @@ $script:Catalog = @(
         Why='Plan oculto de Windows sin ahorro de energia. En LAPTOP cocina el equipo si lo dejas en bateria -> thermal throttling -> PEOR latencia. Solo enchufado.'
         Why_EN='Hidden Windows power plan with zero power saving. On LAPTOPS it overheats the device if used on battery -> thermal throttling -> WORSE latency. Plugged in only.'
         Apply={ param($id)
-            $cur=(powercfg /getactivescheme) -replace '.*: ([0-9a-f-]+).*','$1'
-            Invoke-TweakCmd -TweakId $id -Action 'power.ultimate' -ApplyParams @{} -RevertParams @{ Previous=$cur }
+            $cur=Get-ActivePowerSchemeGuid
+            if (-not $cur) { throw 'No se pudo capturar el plan de energia activo' }
+            $created = [guid]::NewGuid().ToString()
+            Invoke-TweakCmd -TweakId $id -Action 'power.ultimate' -ApplyParams @{ Created=$created } -RevertParams @{ Previous=$cur; Created=$created }
         }
     }
     [pscustomobject]@{
@@ -71,7 +82,10 @@ $script:Catalog = @(
             # Sin valor explicito en el registro, el estado real es el default de Windows (habilitado).
             $ac=if($null -ne $orig.Ac){ [int]$orig.Ac } else { 1 }
             $dc=if($null -ne $orig.Dc){ [int]$orig.Dc } else { 1 }
-            Invoke-TweakCmd -TweakId $id -Action 'power.usb-suspend' -ApplyParams @{} -RevertParams @{ Ac=$ac; Dc=$dc }
+            if($null -eq $orig.Ac -or $null -eq $orig.Dc){ throw 'No se pudo leer el estado USB original' }
+            $scheme=Get-ActivePowerSchemeGuid
+            if(-not $scheme){ throw 'No se pudo leer el plan activo' }
+            Invoke-TweakCmd -TweakId $id -Action 'power.usb-suspend' -ApplyParams @{ Scheme=$scheme } -RevertParams @{ Scheme=$scheme; Ac=$ac; Dc=$dc }
         }
     }
     [pscustomobject]@{
@@ -103,10 +117,10 @@ $script:Catalog = @(
         Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' -Name 'PowerThrottlingOff' -Value 1 -Type DWord }
     }
     [pscustomobject]@{
-        Id='cpu-systemresponsiveness'; Name='SystemResponsiveness = 0 (mas CPU al juego)'; Name_EN='SystemResponsiveness = 0 (More CPU for game)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$true
-        Why='Windows reserva 20% de CPU para tareas multimedia/segundo plano. A 0 (algunos usan 10) el juego puede usar mas. Lo usan casi todas las guias competitivas.'
-        Why_EN='Windows reserves 20% of CPU for background tasks. At 0, the game can use 100%. Used in almost all competitive guides.'
-        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' -Name 'SystemResponsiveness' -Value 0 -Type DWord }
+        Id='cpu-systemresponsiveness'; Name='MMCSS: SystemResponsiveness = 10'; Name_EN='MMCSS: SystemResponsiveness = 10'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$true
+        Why='Establece la reserva MMCSS para tareas de baja prioridad en 10%. Windows interpreta los valores menores que 10 como 20; usar 0 no elimina la reserva. El efecto depende de aplicaciones que usen MMCSS. Requiere reinicio.'
+        Why_EN='Sets the MMCSS low-priority resource reservation to 10%. Windows treats values below 10 as 20; zero does not remove the reservation. Effects depend on MMCSS-aware apps. Requires reboot.'
+        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' -Name 'SystemResponsiveness' -Value 10 -Type DWord }
     }
     [pscustomobject]@{
         Id='cpu-svchost-split'; Name='Dividir SvcHost (Mas de 8GB RAM)'; Name_EN='Split SvcHost (More than 8GB RAM)'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
@@ -130,10 +144,14 @@ $script:Catalog = @(
     }
     [pscustomobject]@{
         Id='cpu-unpark'; Name='Desestacionar nucleos (CPU unpark)'; Name_EN='Unpark CPU Cores'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
-        Why='Mantiene todos los nucleos activos (sin park). En Ryzen moderno el beneficio es discutible y sube consumo/temperatura en laptop. Reversible.'
-        Why_EN='Keeps all cores active. On modern Ryzen the benefit is debatable and increases heat/power draw on laptops. Reversible.'
+        LegacyRegistry=@{ Path='HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\0cc5b647-c1df-4637-891a-dec35c318583'; Name='ValueMax'; Type='DWord' }
+        Why='Configura CPMinCores=100% en el plan activo solo conectado a corriente. Desactiva el core parking en ese plan; puede subir consumo y temperatura. El beneficio depende del equipo. Guarda los indices originales para revertir.'
+        Why_EN='Sets CPMinCores=100% on AC power in the active plan. Disables core parking for that plan; power draw and temperature may rise. Benefits depend on hardware. Original indexes are captured for undo.'
         Apply={ param($id)
-            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\0cc5b647-c1df-4637-891a-dec35c318583' -Name 'ValueMax' -Value 0 -Type DWord
+            $scheme=Get-ActivePowerSchemeGuid
+            $orig=Get-PowerSettingIndex '54533251-82be-4824-96c1-47b60b740d00' '0cc5b647-c1df-4637-891a-dec35c318583'
+            if(-not $scheme -or $null -eq $orig.Ac -or $null -eq $orig.Dc){ throw 'No se pudo capturar el core parking original' }
+            Invoke-TweakCmd -TweakId $id -Action 'power.core-parking' -ApplyParams @{Scheme=$scheme} -RevertParams @{Scheme=$scheme;Ac=$orig.Ac;Dc=$orig.Dc}
         }
     }
 
@@ -147,7 +165,9 @@ $script:Catalog = @(
                 '\NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}'
                 '\NvTmRepOnLogon_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}'
             )
-            Invoke-TweakCmd -TweakId $id -Action 'schtasks.state' -ApplyParams @{ Tasks=(Get-TaskEnableParams $tasks $false) } -RevertParams @{ Tasks=(Get-TaskOriginalParams $tasks) }
+            $original=Get-TaskOriginalParams $tasks
+            $disabled=@($original | ForEach-Object { @{ Path=$_.Path; Enable=$false } })
+            Invoke-TweakCmd -TweakId $id -Action 'schtasks.state' -ApplyParams @{ Tasks=$disabled } -RevertParams @{ Tasks=$original }
         }
     }
     [pscustomobject]@{
@@ -167,7 +187,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='nv-pstate-laptop-skip'; Name='[NO USAR en laptop] Lock P-State 0'; Name_EN='[DO NOT USE] Lock P-State 0'; Category='Gráficos'; Category_EN='Graphics'; Risk='Danger'; Hardware='NVIDIA'; Default=$false
+        Id='nv-pstate-laptop-skip'; Informational=$true; Name='[NO USAR en laptop] Lock P-State 0'; Name_EN='[DO NOT USE] Lock P-State 0'; Category='Gráficos'; Category_EN='Graphics'; Risk='Danger'; Hardware='NVIDIA'; Default=$false
         Why='Fijar la GPU a maximo reloj en LAPTOP sube temperatura constante -> thermal throttling de CPU+GPU -> PEOR latencia y FPS. Incluido solo como advertencia.'
         Why_EN='Locking GPU core clocks on laptops will overheat the device -> thermal throttling -> WORSE latency and FPS. Included only as a warning.'
         Apply={ param($id) Write-Log 'P-State lock omitido: contraproducente en laptop.' 'WARN' }
@@ -195,8 +215,8 @@ $script:Catalog = @(
     # ====================== RED ======================
     [pscustomobject]@{
         Id='net-qos-cs2'; Name='QoS DSCP 46 para CS2'; Name_EN='QoS DSCP 46 for CS2'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Asigna prioridad maxima (Expedited Forwarding) a los paquetes de red de cs2.exe. Le dice a Windows y al router que este trafico no debe hacer cola. Reduce variabilidad de ping.'
-        Why_EN='Assigns maximum priority (Expedited Forwarding) to cs2.exe network packets. Tells Windows and the router this traffic must not be queued. Reduces ping variance.'
+        Why='Marca el tráfico de cs2.exe con DSCP 46. El router y la red deben respetar la política para que tenga efecto; no garantiza eliminar colas ni reducir el ping.'
+        Why_EN='Marks cs2.exe traffic with DSCP 46. The router and network must honor the policy for it to have an effect; it does not guarantee shorter queues or lower ping.'
         Apply={ param($id)
             $p='HKLM:\SOFTWARE\Policies\Microsoft\Windows\QoS\CS2'
             Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
@@ -214,8 +234,8 @@ $script:Catalog = @(
     }
     [pscustomobject]@{
         Id='net-qos-valorant'; Name='QoS DSCP 46 para Valorant'; Name_EN='QoS DSCP 46 for Valorant'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Asigna prioridad maxima (Expedited Forwarding) a los paquetes de VALORANT-Win64-Shipping.exe. Reduce micro-cortes y fluctuacion de latencia.'
-        Why_EN='Assigns maximum priority (Expedited Forwarding) to VALORANT-Win64-Shipping.exe packets. Reduces micro-stutters and latency variance.'
+        Why='Configura marcado DSCP 46 para VALORANT-Win64-Shipping.exe. El efecto depende de que la red respete esa politica; no garantiza reducir ping ni tirones.'
+        Why_EN='Configures DSCP 46 marking for VALORANT-Win64-Shipping.exe. Effects depend on the network honoring that policy; lower ping or fewer stutters are not guaranteed.'
         Apply={ param($id)
             $p='HKLM:\SOFTWARE\Policies\Microsoft\Windows\QoS\Valorant'
             Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
@@ -247,8 +267,8 @@ $script:Catalog = @(
     }
     [pscustomobject]@{
         Id='net-nagle-off'; Name='Desactivar algoritmo de Nagle'; Name_EN='Disable Nagle Algorithm'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$true
-        Why='Nagle agrupa paquetes pequenos -> anade latencia en juegos. Desactivarlo (TcpAckFrequency=1, TCPNoDelay=1) reduce ping efectivo. Estandar en gaming.'
-        Why_EN='Nagle groups small packets -> adds latency in games. Disabling it (TcpAckFrequency=1, TCPNoDelay=1) reduces effective ping. Gaming standard.'
+        Why='Configura TcpAckFrequency=1 y TCPNoDelay=1 en interfaces con direccion DHCP. El efecto depende de la aplicacion y del protocolo; no se ha medido una reduccion de ping en este equipo.'
+        Why_EN='Sets TcpAckFrequency=1 and TCPNoDelay=1 on interfaces with a DHCP address. Effects depend on the application and protocol; a ping reduction has not been measured on this PC.'
         Apply={ param($id)
             $base='HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
             Get-ChildItem $base | ForEach-Object {
@@ -272,7 +292,14 @@ $script:Catalog = @(
             $map=@{}
             foreach($a in (Get-NetAdapter -Physical -ErrorAction SilentlyContinue)){
                 $pm=Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction SilentlyContinue
-                if($pm){ $map[$a.Name]= if("$($pm.AllowComputerToTurnOffDevice)" -eq 'Enabled'){ 'Enabled' } else { 'Disabled' } }
+                if($pm){
+                    $settings=@{}
+                    foreach($property in @('SelectiveSuspend','DeviceSleepOnDisconnect')) {
+                        $value="$($pm.$property)"
+                        if($value -in @('Enabled','Disabled')) { $settings[$property]=$value }
+                    }
+                    if($settings.Count -gt 0) { $map[$a.Name]=$settings }
+                }
             }
             if($map.Count -eq 0){ throw 'No se pudo leer la configuracion de energia de las NIC' }
             Invoke-TweakCmd -TweakId $id -Action 'net.nic-powersave' -ApplyParams @{ Map=$map } -RevertParams @{ Map=$map }
@@ -281,8 +308,8 @@ $script:Catalog = @(
 
     [pscustomobject]@{
         Id='net-nonbesteffort'; Name='Desactivar Limite QoS (NonBestEffortLimit)'; Name_EN='Disable QoS Bandwidth Limit'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$true
-        Why='Windows reserva un 20% del ancho de banda para QoS. Esto lo pone en 0 para entregar el 100% a tus aplicaciones.'
-        Why_EN='Windows reserves 20% of bandwidth for QoS. Setting this to 0 delivers 100% bandwidth to your apps.'
+        Why='Configura en cero el límite de ancho de banda reservable por políticas QoS. No es una mejora universal de velocidad; su efecto depende de las políticas y del tráfico de la red.'
+        Why_EN='Sets the bandwidth reservation policy limit to zero. This is not a universal speed improvement; its effect depends on network policy and traffic.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Psched' -Name 'NonBestEffortLimit' -Value 0 -Type DWord
         }
@@ -298,8 +325,8 @@ $script:Catalog = @(
     }
     [pscustomobject]@{
         Id='net-mtu-1420'; Name='Calibrar MTU a 1420 (Anti-Packet Loss / Fibra)'; Name_EN='Calibrate MTU to 1420 (Anti-Packet Loss / Fiber)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Ajusta el MTU a 1420 en adaptadores de red activos para evitar caidas de paquetes TLS/SSL con modems de fibra (Izzi, Totalplay, Megacable), resolviendo cortes en Riot Client, Discord y Claude.'
-        Why_EN='Sets MTU to 1420 on active adapters to prevent TLS/SSL packet drop on fiber ISPs, fixing disconnects in Riot Client, Discord and Claude.'
+        Why='Fija MTU IPv4 en 1420 en adaptadores activos. Úsalo solo para investigar un problema de tamaño de paquete: reduce la carga útil y puede ser inadecuado para tu ruta. Guarda el MTU anterior.'
+        Why_EN='Sets IPv4 MTU to 1420 on active adapters. Use only to investigate a packet-size issue: it reduces payload size and may be inappropriate for your route. Saves the prior MTU.'
         Apply={ param($id)
             $map=@{}
             foreach($a in (Get-NetAdapter | Where-Object Status -eq 'Up')) {
@@ -473,7 +500,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='exp-largesystemcache-WARN'; Name='[NO en 8GB] LargeSystemCache'; Name_EN='[NO on 8GB] LargeSystemCache'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
+        Id='exp-largesystemcache-WARN'; Informational=$true; Name='[NO en 8GB] LargeSystemCache'; Name_EN='[NO on 8GB] LargeSystemCache'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
         Why='Prioriza cache de sistema sobre apps. En equipos con 8GB como el tuyo provoca MAS paginacion y stutter. Incluido solo como advertencia; no lo actives.'
         Why_EN='Prioritizes system cache over apps. On 8GB systems this causes heavy pagefiling and stutter. Included only as warning.'
         Apply={ param($id) Write-Log 'LargeSystemCache omitido: perjudicial con 8GB RAM.' 'WARN' }
@@ -495,25 +522,8 @@ $script:Catalog = @(
         Why='Ejecuta codigo C# nativo para vaciar la Standby List, liberando RAM cacheada util en sistemas con 8GB.'
         Why_EN='Executes native C# code to clear the Windows Standby List, freeing cached RAM.'
         Apply={ param($id)
-            $code = @"
-using System;
-using System.Runtime.InteropServices;
-public class Standby {
-    [DllImport("ntdll.dll")]
-    public static extern int NtSetSystemInformation(int SystemInformationClass, IntPtr SystemInformation, int SystemInformationLength);
-    public static void Clear() {
-        int[] arr = new int[] { 4 }; // SystemMemoryListClass = 4
-        GCHandle handle = GCHandle.Alloc(arr, GCHandleType.Pinned);
-        try { NtSetSystemInformation(80, handle.AddrOfPinnedObject(), Marshal.SizeOf(typeof(int))); }
-        finally { handle.Free(); }
-    }
-}
-"@
-            try {
-                Add-Type -TypeDefinition $code -Language CSharp -ErrorAction Stop
-            } catch { }
-            [Standby]::Clear()
-            Write-Log 'Standby List limpiada nativamente.' 'OK'
+            Clear-StandbyMemory | Out-Null
+            $script:TransientTweakChanged = $true
         }
     }
     
@@ -563,13 +573,22 @@ public class Standby {
         }
     }
     [pscustomobject]@{
+        Id='net-autotuning-normal'; Name='TCP Auto-Tuning: nivel normal'; Name_EN='TCP Auto-Tuning: normal level'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Permite que Windows ajuste la ventana de recepción TCP. Puede recuperar capacidad de transferencia si fue restringida por otra herramienta. No cambia la latencia UDP del juego ni garantiza reducir el ping. Guarda el nivel anterior para revertir.'
+        Why_EN='Lets Windows adjust the TCP receive window. May recover throughput when another tool restricted it. Does not change game UDP latency or guarantee lower ping. Saves the prior level for restoration.'
+        Apply={ param($id)
+            $level=Get-TcpAutotuningLevel;if(-not $level){throw 'No se pudo leer el nivel original de TCP Auto-Tuning'}
+            Invoke-TweakCmd -TweakId $id -Action 'tcp.autotuning' -ApplyParams @{Level='normal'} -RevertParams @{Level=$level}
+        }
+    }
+    [pscustomobject]@{
         Id='net-autotuning-off'; Name='TCP Autotuning: Desactivado'; Name_EN='TCP Autotuning: Disabled'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Medium'; Hardware='All'; Default=$false
-        Why='Fija la ventana TCP. Útil en juegos competitivos para estabilizar la latencia, aunque puede limitar la velocidad de descargas muy grandes.'
-        Why_EN='Fixes TCP window scaling. Useful in competitive games to stabilize latency, though it might limit peak download speeds.'
+        Why='Desactiva el ajuste de la ventana de recepción TCP. Reserva esta opción para diagnosticar incompatibilidades concretas: puede reducir la velocidad de transferencia y no demuestra menor latencia en juegos.'
+        Why_EN='Disables TCP receive window tuning. Use only to investigate a specific compatibility issue: it may reduce throughput and does not establish lower gaming latency.'
         Apply={ param($id)
             $lvl=Get-TcpAutotuningLevel
             if(-not $lvl){ throw 'No se pudo leer el nivel original de TCP autotuning' }
-            Invoke-TweakCmd -TweakId $id -Action 'tcp.autotuning' -ApplyParams @{} -RevertParams @{ Level=$lvl }
+            Invoke-TweakCmd -TweakId $id -Action 'tcp.autotuning' -ApplyParams @{ Level='disabled' } -RevertParams @{ Level=$lvl }
         }
     }
     [pscustomobject]@{
@@ -702,7 +721,9 @@ public class Standby {
                 '\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip'
                 '\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector'
             )
-            Invoke-TweakCmd -TweakId $id -Action 'schtasks.state' -ApplyParams @{ Tasks=(Get-TaskEnableParams $tasks $false) } -RevertParams @{ Tasks=(Get-TaskOriginalParams $tasks) }
+            $original=Get-TaskOriginalParams $tasks
+            $disabled=@($original | ForEach-Object { @{ Path=$_.Path; Enable=$false } })
+            Invoke-TweakCmd -TweakId $id -Action 'schtasks.state' -ApplyParams @{ Tasks=$disabled } -RevertParams @{ Tasks=$original }
         }
     }
     [pscustomobject]@{
@@ -714,6 +735,10 @@ public class Standby {
             Set-RegValue -TweakId $id -Path $p -Name 'Application Name' -Value 'FortniteClient-Win64-Shipping.exe' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Protocol' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP Prefix Length' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP Prefix Length' -Value '*' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Local Port' -Value '*' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Remote Port' -Value '*' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'DSCP Value' -Value '46' -Type String
@@ -729,6 +754,10 @@ public class Standby {
             Set-RegValue -TweakId $id -Path $p -Name 'Application Name' -Value 'Discovery.exe' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Version' -Value '1.0' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Protocol' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Local IP Prefix Length' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP' -Value '*' -Type String
+            Set-RegValue -TweakId $id -Path $p -Name 'Remote IP Prefix Length' -Value '*' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Local Port' -Value '*' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'Remote Port' -Value '*' -Type String
             Set-RegValue -TweakId $id -Path $p -Name 'DSCP Value' -Value '46' -Type String
@@ -736,15 +765,12 @@ public class Standby {
         }
     }
     [pscustomobject]@{
-        Id='sys-ntfs-lastaccess-off'; Name='NTFS: desactivar timestamp de ultimo acceso'; Name_EN='NTFS: Disable Last Access Timestamp'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Evita que NTFS escriba la fecha de ultimo acceso en cada lectura de archivo: menos escrituras de disco en segundo plano. Casi ninguna app lo usa.'
-        Why_EN='Stops NTFS from writing the last-access date on every file read: fewer background disk writes. Almost no app relies on it.'
+        Id='sys-ntfs-lastaccess-off'; Name='NTFS: desactivar timestamp de ultimo acceso'; Name_EN='NTFS: Disable Last Access Timestamp'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Desactiva actualizaciones de la hora de ultimo acceso. Puede afectar aplicaciones de backup y archivo. Captura el estado real con fsutil y lo restaura al revertir; no asume el valor de una clave ausente.'
+        Why_EN='Disables last-access timestamp updates. May affect backup and archival software. Captures and restores the real fsutil state instead of assuming a missing registry value.'
         Apply={ param($id)
-            $base='HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
-            $v=Get-RegValue $base 'DisableLastAccess'
-            $had=($null -ne $v)
-            $val=if($had){ [int]$v } else { 0 }
-            Invoke-TweakCmd -TweakId $id -Action 'fsutil.lastaccess' -ApplyParams @{} -RevertParams @{ Value=$val; HadValue=$had }
+            $value=Get-FsutilLastAccessIndex
+            Invoke-TweakCmd -TweakId $id -Action 'fsutil.lastaccess' -ApplyParams @{} -RevertParams @{Value=$value;HadValue=$true;Captured=$true}
         }
     }
     [pscustomobject]@{
@@ -765,7 +791,10 @@ public class Standby {
             # Default de Windows cuando no hay valor explicito: boost "Enabled" (1).
             $ac=if($null -ne $orig.Ac){ [int]$orig.Ac } else { 1 }
             $dc=if($null -ne $orig.Dc){ [int]$orig.Dc } else { 1 }
-            Invoke-TweakCmd -TweakId $id -Action 'power.boostmode' -ApplyParams @{} -RevertParams @{ Ac=$ac; Dc=$dc }
+            if($null -eq $orig.Ac -or $null -eq $orig.Dc){ throw 'No se pudo leer el boost original' }
+            $scheme=Get-ActivePowerSchemeGuid
+            if(-not $scheme){ throw 'No se pudo leer el plan activo' }
+            Invoke-TweakCmd -TweakId $id -Action 'power.boostmode' -ApplyParams @{ Scheme=$scheme } -RevertParams @{ Scheme=$scheme; Ac=$ac; Dc=$dc }
         }
     }
     [pscustomobject]@{
@@ -823,8 +852,8 @@ public class Standby {
     }
     [pscustomobject]@{
         Id='net-tcp-latency'; Name='Optimizar latencia TCP (NoDelay + ACK Frequency)'; Name_EN='Optimize TCP Latency (NoDelay + ACK Frequency)'; Category='Conectividad'; Category_EN='Connectivity'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Desactiva el algoritmo de Nagle (coalescencia de paquetes). Windows enviara los paquetes de red del juego inmediatamente sin esperar, reduciendo el lag a costa de un ligero aumento de consumo de red. Reversible via journal.'
-        Why_EN='Disables Nagles algorithm (packet bundling). Windows will send game packets immediately without waiting, reducing lag at the cost of a minor increase in network overhead. Reversible via journal.'
+        Why='Configura TCPNoDelay y TcpAckFrequency en las interfaces. Afecta tráfico TCP y depende de la aplicación; no modifica directamente los paquetes UDP de los juegos ni garantiza reducir lag.'
+        Why_EN='Sets TCPNoDelay and TcpAckFrequency on interfaces. Affects TCP traffic and depends on the application; does not directly change game UDP packets or guarantee lower lag.'
         Apply={ param($id)
             $paths = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
             foreach($p in $paths){
@@ -837,7 +866,7 @@ public class Standby {
 
 function Get-Catalog {
     if ($script:Lang -eq 'EN') {
-        $script:Catalog | Select-Object Id, Risk, Hardware, Default, Apply, 
+        $script:Catalog | Select-Object Id, Risk, Hardware, Default, Apply, Informational, 
             @{Name='Name';Expression={$_.Name_EN}}, 
             @{Name='Category';Expression={$_.Category_EN}}, 
             @{Name='Why';Expression={$_.Why_EN}}
