@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>ISOMETRY AETHER v5 — Expressive Motion Graphic Trailer</title>
+<title>ISOMETRY AETHER v5 — 1080p 60fps Launch Trailer (128 BPM + Audio)</title>
 <style>
   @font-face {
     font-family: "Plus Jakarta Sans";
@@ -13,71 +13,236 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%;
-    background: #050508; color: #F5F3FF;
+    background: #040407; color: #F5F3FF;
     font-family: "Plus Jakarta Sans", "Segoe UI", -apple-system, sans-serif;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
     overflow: hidden;
   }
   .stage-wrap {
     position: relative;
-    width: min(1280px, 94vw);
+    width: min(1280px, 95vw);
     aspect-ratio: 16 / 9;
-    border-radius: 26px;
+    border-radius: 22px;
     overflow: hidden;
-    box-shadow: 0 36px 96px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(196, 181, 253, 0.24);
-    background: #07070B;
+    box-shadow: 0 36px 100px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(196, 181, 253, 0.22);
+    background: #06060A;
   }
   canvas { width: 100%; height: 100%; display: block; }
   .controls {
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-    background: rgba(20, 17, 34, 0.88);
+    background: rgba(18, 16, 30, 0.90);
     border: 1px solid rgba(196, 181, 253, 0.24);
-    border-radius: 999px; padding: 8px 14px;
-    backdrop-filter: blur(14px);
+    border-radius: 999px; padding: 8px 16px;
+    backdrop-filter: blur(16px);
   }
   .btn {
     appearance: none; border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.06); color: #F5F3FF;
     font-family: inherit; font-size: 13px; font-weight: 600;
     padding: 8px 16px; border-radius: 999px; cursor: pointer;
-    transition: background 0.16s, border-color 0.16s, transform 0.12s;
+    transition: background 0.15s, border-color 0.15s, transform 0.12s;
   }
-  .btn:hover { background: rgba(167, 139, 250, 0.22); border-color: rgba(196, 181, 253, 0.45); transform: scale(1.03); }
-  .btn.primary { background: #C4B5FD; color: #120E20; border-color: transparent; font-weight: 800; }
+  .btn:hover { background: rgba(167, 139, 250, 0.22); border-color: rgba(196, 181, 253, 0.48); transform: scale(1.03); }
+  .btn.primary { background: #C4B5FD; color: #110D1F; border-color: transparent; font-weight: 800; }
   .btn.primary:hover { background: #DDD6FE; }
-  .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+  .btn:disabled { opacity: 0.52; cursor: not-allowed; transform: none; }
   .status { font-size: 12.5px; color: #C4B5FD; padding: 0 8px; font-weight: 600; }
 </style>
 </head>
 <body>
   <div class="stage-wrap">
-    <canvas id="c" width="1280" height="720"></canvas>
+    <canvas id="c" width="1920" height="1080"></canvas>
   </div>
   <div class="controls">
-    <button class="btn" id="btn-replay">↺ Replay</button>
+    <button class="btn primary" id="btn-play-audio">▶ Play with Audio</button>
     <button class="btn" id="btn-toggle">⏸ Pause</button>
-    <button class="btn primary" id="btn-record">● Export 16s HD Video (.webm)</button>
-    <span class="status" id="status">60fps · Material 3 Expressive Motion · 1280×720</span>
+    <button class="btn" id="btn-mute">🔊 Sound: On</button>
+    <button class="btn primary" id="btn-record">● Export 1080p 60fps + Audio (.webm)</button>
+    <span class="status" id="status">1920×1080 Full HD · 60fps · 128 BPM Synth + SFX</span>
   </div>
 
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
-const W = 1280, H = 720, DURATION = 16.0;
+const W = 1920, H = 1080;
+const BPM = 128;
+const BEAT = 60 / BPM; // 0.46875s per beat
+const TOTAL_BEATS = 32; // 8 bars @ 128 BPM = 15.0s exact rhythmic loop!
+const DURATION = TOTAL_BEATS * BEAT; // 15.0s
 const FONT = '"Plus Jakarta Sans", "Segoe UI", -apple-system, sans-serif';
 
 let playing = true;
+let muted = false;
 let elapsed = 0;
 let lastTs = performance.now();
 
-// Damped spring physics (Material 3 Expressive feel: snappy overshoot + settle)
-function spring(t, freq = 11.5, damp = 6.2) {
+// =========================================================================
+// WEB AUDIO API — 128 BPM PROCEDURAL LAUNCH SOUNDTRACK + SYNCED UI SFX
+// =========================================================================
+let audioCtx = null;
+let masterGain = null;
+let recordDest = null;
+let lastScheduledStep = -1;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = muted ? 0 : 0.78;
+    recordDest = audioCtx.createMediaStreamDestination();
+    masterGain.connect(audioCtx.destination);
+    masterGain.connect(recordDest);
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playKick(time, punch = 1.0) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(145 * punch, time);
+  osc.frequency.exponentialRampToValueAtTime(38, time + 0.14);
+  gain.gain.setValueAtTime(0.65 * punch, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.24);
+  osc.connect(gain); gain.connect(masterGain);
+  osc.start(time); osc.stop(time + 0.26);
+}
+
+function playHat(time, accent = false) {
+  if (!audioCtx) return;
+  const len = Math.floor(audioCtx.sampleRate * (accent ? 0.08 : 0.04));
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const hp = audioCtx.createBiquadFilter();
+  hp.type = 'highpass'; hp.frequency.value = 7200;
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(accent ? 0.16 : 0.08, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + (accent ? 0.08 : 0.04));
+  src.connect(hp); hp.connect(gain); gain.connect(masterGain);
+  src.start(time);
+}
+
+function playBass(time, freq, dur = 0.22) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const filt = audioCtx.createBiquadFilter();
+  const gain = audioCtx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(freq, time);
+  filt.type = 'lowpass';
+  filt.frequency.setValueAtTime(620, time);
+  filt.frequency.exponentialRampToValueAtTime(140, time + dur);
+  gain.gain.setValueAtTime(0.24, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+  osc.connect(filt); filt.connect(gain); gain.connect(masterGain);
+  osc.start(time); osc.stop(time + dur + 0.02);
+}
+
+function playGlassPluck(time, freq, vol = 0.15, dur = 0.32) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const osc2 = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'triangle'; osc.frequency.setValueAtTime(freq, time);
+  osc2.type = 'sine'; osc2.frequency.setValueAtTime(freq * 2, time);
+  gain.gain.setValueAtTime(vol, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+  osc.connect(gain); osc2.connect(gain); gain.connect(masterGain);
+  osc.start(time); osc2.start(time);
+  osc.stop(time + dur + 0.02); osc2.stop(time + dur + 0.02);
+}
+
+function playSwitchClick(time, pitch = 1.0) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(920 * pitch, time);
+  osc.frequency.exponentialRampToValueAtTime(1840 * pitch, time + 0.045);
+  gain.gain.setValueAtTime(0.22, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.075);
+  osc.connect(gain); gain.connect(masterGain);
+  osc.start(time); osc.stop(time + 0.08);
+}
+
+function playWhoosh(time, dur = 0.28) {
+  if (!audioCtx) return;
+  const len = Math.floor(audioCtx.sampleRate * dur);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const bp = audioCtx.createBiquadFilter();
+  bp.type = 'bandpass'; bp.Q.value = 2.4;
+  bp.frequency.setValueAtTime(320, time);
+  bp.frequency.exponentialRampToValueAtTime(2800, time + dur);
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.001, time);
+  gain.gain.linearRampToValueAtTime(0.16, time + dur * 0.6);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+  src.connect(bp); bp.connect(gain); gain.connect(masterGain);
+  src.start(time);
+}
+
+// 16th-note step sequencer (64 steps across 16 beats -> 128 steps across 32 beats)
+const BASS_SEQ = [55, 55, 65.4, 73.4, 55, 55, 82.4, 73.4]; // A1 - C2 - D2 - E2 dark obsidian groove
+const ARP_SEQ  = [440, 523.25, 659.25, 783.99, 659.25, 523.25, 587.33, 493.88]; // Am9 glassy arpeggio
+
+function triggerStep(stepIndex) {
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  const now = audioCtx.currentTime + 0.005;
+  const beat = Math.floor(stepIndex / 4); // 0..31
+  const sub = stepIndex % 4; // 0, 1, 2, 3
+
+  // Driving 128 BPM beat
+  if (sub === 0) {
+    // Punchy drop kicks on scene cuts & four-on-the-floor groove
+    const isDrop = [0, 2, 4, 6, 12, 18, 24, 28].includes(beat);
+    playKick(now, isDrop ? 1.25 : 0.92);
+    playBass(now, BASS_SEQ[beat % BASS_SEQ.length], 0.24);
+  }
+  if (sub === 2) {
+    playHat(now, true);
+    if (beat >= 6 && beat < 28) playBass(now, BASS_SEQ[(beat + 2) % BASS_SEQ.length] * 1.5, 0.14);
+  } else if (sub === 1 || sub === 3) {
+    if (beat >= 6 && beat < 28) playHat(now, false);
+  }
+
+  // Glassy obsidian synth arpeggio
+  if ((sub === 0 || sub === 2) && beat >= 6 && beat < 28) {
+    playGlassPluck(now, ARP_SEQ[stepIndex % ARP_SEQ.length], 0.11, 0.26);
+  }
+
+  // Scene-synced SFX hits!
+  if (stepIndex === 0 || stepIndex === 8 || stepIndex === 16) playGlassPluck(now, 220 * (1 + stepIndex / 32), 0.22, 0.38);
+  if (stepIndex === 22 || stepIndex === 46 || stepIndex === 70 || stepIndex === 94 || stepIndex === 110) playWhoosh(now, 0.24);
+  // Beat 14 (tap Competitive FPS): crisp tactile click + chime
+  if (stepIndex === 56) { playSwitchClick(now, 1.15); playGlassPluck(now, 880, 0.22, 0.45); }
+  // Beat 24-27: 4 domino switches flipping ON
+  if (stepIndex === 98) playSwitchClick(now, 0.95);
+  if (stepIndex === 101) playSwitchClick(now, 1.08);
+  if (stepIndex === 104) playSwitchClick(now, 1.22);
+  if (stepIndex === 107) { playSwitchClick(now, 1.38); playGlassPluck(now, 1046.5, 0.22, 0.55); }
+  // Beat 28: Final resonant Am9 lockup chord
+  if (stepIndex === 112) {
+    [220, 329.63, 440, 523.25, 659.25].forEach(f => playGlassPluck(now, f, 0.12, 1.6));
+  }
+}
+
+// =========================================================================
+// MOTION & DRAWING PRIMITIVES (1920x1080 FULL HD · CRISTAL VISIONOS)
+// =========================================================================
+function spring(t, freq = 13.0, damp = 6.5) {
   if (t <= 0) return 0;
-  if (t > 1.6) return 1;
+  if (t > 1.4) return 1;
   return 1 - Math.exp(-damp * t) * Math.cos(freq * t);
 }
-function springSoft(t) { return spring(t, 9.2, 5.8); }
-function springSnap(t) { return spring(t, 14.0, 6.6); }
+function springSoft(t) { return spring(t, 9.5, 6.2); }
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -92,65 +257,50 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
-// Expressive scalloped burst / cookie shape (Material 3 Expressive motif)
-function drawScallop(cx, cy, rOuter, rInner, lobes, rot, fill, stroke = null) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rot);
-  ctx.beginPath();
-  const steps = lobes * 16;
-  for (let i = 0; i <= steps; i++) {
-    const a = (i / steps) * Math.PI * 2;
-    const wave = 0.5 + 0.5 * Math.cos(a * lobes);
-    const r = lerp(rInner, rOuter, wave);
-    const x = Math.cos(a) * r;
-    const y = Math.sin(a) * r;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
-  ctx.restore();
-}
-
 function drawGlassCard(x, y, w, h, r, accent = false) {
   const g = ctx.createLinearGradient(x, y, x + w, y + h);
   if (accent) {
     g.addColorStop(0, 'rgba(196, 181, 253, 0.24)');
-    g.addColorStop(0.55, 'rgba(36, 26, 66, 0.88)');
-    g.addColorStop(1, 'rgba(18, 13, 36, 0.96)');
+    g.addColorStop(0.45, 'rgba(34, 24, 62, 0.88)');
+    g.addColorStop(1, 'rgba(14, 11, 28, 0.96)');
   } else {
-    g.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
-    g.addColorStop(0.55, 'rgba(24, 21, 38, 0.82)');
-    g.addColorStop(1, 'rgba(15, 13, 26, 0.94)');
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.095)');
+    g.addColorStop(0.5, 'rgba(22, 19, 36, 0.82)');
+    g.addColorStop(1, 'rgba(12, 11, 22, 0.94)');
   }
   roundRect(x, y, w, h, r);
   ctx.fillStyle = g;
   ctx.fill();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = accent ? 'rgba(221, 214, 254, 0.52)' : 'rgba(255, 255, 255, 0.18)';
+
+  // Top specular glass highlight edge
+  ctx.lineWidth = 2;
+  const bg = ctx.createLinearGradient(x, y, x, y + h);
+  bg.addColorStop(0, accent ? 'rgba(237, 233, 254, 0.65)' : 'rgba(255, 255, 255, 0.28)');
+  bg.addColorStop(0.5, accent ? 'rgba(167, 139, 250, 0.30)' : 'rgba(255, 255, 255, 0.10)');
+  bg.addColorStop(1, 'rgba(255, 255, 255, 0.05)');
+  ctx.strokeStyle = bg;
   ctx.stroke();
 }
 
-// Exact official ISOMETRY wireframe emblem
-function drawOfficialLogo(cx, cy, size, rxRatio = 0.28) {
+// Exact official ISOMETRY wireframe emblem (scaled cleanly to 1080p)
+function drawOfficialLogo(cx, cy, size, rxRatio = 0.26) {
   ctx.save();
   const half = size / 2;
   const g = ctx.createLinearGradient(cx - half, cy - half, cx + half, cy + half);
-  g.addColorStop(0, '#3B2B6B');
-  g.addColorStop(1, '#161028');
+  g.addColorStop(0, '#3D2C6E');
+  g.addColorStop(1, '#151026');
   roundRect(cx - half, cy - half, size, size, size * rxRatio);
   ctx.fillStyle = g;
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(221, 214, 254, 0.62)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(221, 214, 254, 0.65)';
   ctx.stroke();
 
   const s = (size * 0.56) / 24;
   ctx.translate(cx - 12 * s, cy - 12 * s);
   ctx.scale(s, s);
   ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = 1.75;
+  ctx.lineWidth = 1.65;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -162,145 +312,174 @@ function drawOfficialLogo(cx, cy, size, rxRatio = 0.28) {
   ctx.restore();
 }
 
+// ISOMETRY signature geometric isometric hexagon ring (replaces Material cookies!)
+function drawIsoHexRing(cx, cy, radius, rot, stroke, lineW = 2) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+    const x = Math.cos(a) * radius;
+    const y = Math.sin(a) * radius;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = lineW;
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawSwitch(x, y, progress) {
-  const w = 60, h = 32;
-  roundRect(x, y, w, h, 16);
+  const w = 84, h = 44;
+  roundRect(x, y, w, h, 22);
   ctx.fillStyle = progress > 0.5 ? '#C4B5FD' : 'rgba(255,255,255,0.12)';
   ctx.fill();
-  const cx = x + 16 + (w - 32) * progress;
-  const r = lerp(9, 12, progress);
+  const cx = x + 22 + (w - 44) * progress;
+  const r = lerp(13, 17, progress);
   ctx.beginPath();
   ctx.arc(cx, y + h / 2, r, 0, Math.PI * 2);
-  ctx.fillStyle = progress > 0.5 ? '#140E26' : '#8E8EA6';
+  ctx.fillStyle = progress > 0.5 ? '#120C22' : '#8E8EA6';
   ctx.fill();
 }
 
-function drawBackdrop(t) {
+function drawBackdrop(t, beatPulse) {
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#07060C');
-  bg.addColorStop(0.5, '#0D0B18');
-  bg.addColorStop(1, '#16102A');
+  bg.addColorStop(0, '#050509');
+  bg.addColorStop(0.5, '#0B0915');
+  bg.addColorStop(1, '#140F24');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Moving subtle dot matrix (Expressive background texture)
-  const ox = (t * 26) % 48;
-  ctx.fillStyle = 'rgba(196, 181, 253, 0.08)';
-  for (let x = -48 + ox; x < W + 48; x += 48) {
-    for (let y = 24; y < H; y += 48) {
-      ctx.fillRect(x, y, 2, 2);
-    }
+  // Subtle precision architectural grid moving with rhythm
+  const shift = (t * 44) % 72;
+  ctx.strokeStyle = 'rgba(196, 181, 253, 0.032)';
+  ctx.lineWidth = 1;
+  for (let x = -72 + shift; x <= W + 72; x += 72) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y <= H; y += 72) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  // Dynamic orbiting violet glows
-  const ax = 640 + Math.cos(t * 0.9) * 340;
-  const ay = 360 + Math.sin(t * 1.2) * 160;
-  const g1 = ctx.createRadialGradient(ax, ay, 10, ax, ay, 420);
-  g1.addColorStop(0, 'rgba(139, 92, 246, 0.30)');
-  g1.addColorStop(1, 'rgba(7, 6, 12, 0)');
+  // Beat-reactive obsidian violet aura
+  const r = 540 + beatPulse * 110;
+  const g1 = ctx.createRadialGradient(W * 0.25, H * 0.48, 10, W * 0.25, H * 0.48, r);
+  g1.addColorStop(0, `rgba(139, 92, 246, ${0.20 + beatPulse * 0.14})`);
+  g1.addColorStop(1, 'rgba(5, 5, 9, 0)');
   ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(W * 0.78, H * 0.52, 10, W * 0.78, H * 0.52, r * 0.9);
+  g2.addColorStop(0, `rgba(196, 181, 253, ${0.14 + beatPulse * 0.10})`);
+  g2.addColorStop(1, 'rgba(5, 5, 9, 0)');
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
 }
 
 function drawFrame(t) {
-  drawBackdrop(t);
+  const beatF = t / BEAT; // 0..32
+  const beatFrac = beatF - Math.floor(beatF);
+  const beatPulse = Math.exp(-beatFrac * 5.2); // Crisp beat kick envelope!
+
+  drawBackdrop(t, beatPulse);
 
   // =========================================================================
-  // BEAT 1 (0.0 - 2.3s): KINETIC TYPOGRAPHY SLAM (Material 3 Expressive cuts)
+  // SCENE 1 (Beats 0–6 · 0.00–2.81s): 3 ULTRA-SNAPPY BEAT-LOCKED WORD SLAMS
   // =========================================================================
-  if (t < 2.3) {
-    const step = t < 0.75 ? 0 : (t < 1.5 ? 1 : 2);
-    const localT = t - step * 0.75;
-    const sp = springSnap(localT);
-    const words = [
-      { big: 'LESS BLOAT.', pill: 'WINDOWS 10 / 11', color: '#C4B5FD', lobes: 8 },
-      { big: 'MORE FPS.', pill: '1% LOWS STABILITY', color: '#A78BFA', lobes: 10 },
-      { big: 'ZERO TRACE.', pill: '1-CLICK ROLLBACK', color: '#DDD6FE', lobes: 12 }
-    ][step];
+  if (beatF < 6) {
+    const idx = beatF < 2 ? 0 : (beatF < 4 ? 1 : 2);
+    const localT = (beatF - idx * 2) * BEAT;
+    const sp = spring(localT, 16, 7.2);
+    const slides = [
+      { tag: 'WINDOWS 10 / 11', word: 'LESS BLOAT.', sub: 'Zero resident background processes' },
+      { tag: 'FPS STABILITY', word: 'MORE FPS.', sub: 'Adaptive CPU & GPU tuning for 1% lows' },
+      { tag: 'HMAC TRANSACTIONAL', word: 'ZERO TRACE.', sub: 'Exact 1-click rollback on every change' }
+    ][idx];
 
-    // Rotating expressive scallop behind text
-    drawScallop(W / 2, H / 2, 260 * sp, 224 * sp, words.lobes, t * 0.8, 'rgba(139, 92, 246, 0.14)', 'rgba(196, 181, 253, 0.30)');
+    // Rotating precision isometric wireframe hexagons synced to beat
+    drawIsoHexRing(W / 2, H / 2, (340 + beatPulse * 28) * sp, t * 0.4, 'rgba(196, 181, 253, 0.22)', 2);
+    drawIsoHexRing(W / 2, H / 2, (410 + beatPulse * 18) * sp, -t * 0.25, 'rgba(139, 92, 246, 0.14)', 1.5);
 
     ctx.save();
     ctx.translate(W / 2, H / 2);
-    const sc = lerp(0.65, 1.0, sp);
+    const sc = lerp(0.72, 1.0, sp) + beatPulse * 0.025;
     ctx.scale(sc, sc);
-    // Pill badge above
-    roundRect(-140, -110, 280, 42, 21);
-    ctx.fillStyle = words.color;
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.font = `800 16px ${FONT}`;
-    ctx.fillStyle = '#120C22';
-    ctx.fillText(words.pill, 0, -83);
 
-    // Oversized kinetic headline
-    ctx.font = `800 108px ${FONT}`;
+    // Top frosted pill
+    drawGlassCard(-210, -172, 420, 56, 28, true);
+    ctx.textAlign = 'center';
+    ctx.font = `800 20px ${FONT}`;
+    ctx.fillStyle = '#EDE9FE';
+    ctx.fillText(slides.tag, 0, -137);
+
+    // Giant kinetic title
+    ctx.font = `800 164px ${FONT}`;
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(words.big, 0, 34);
+    ctx.fillText(slides.word, 0, 42);
+
+    ctx.font = `500 32px ${FONT}`;
+    ctx.fillStyle = '#B8B4CE';
+    ctx.fillText(slides.sub, 0, 118);
     ctx.restore();
   }
 
   // =========================================================================
-  // BEAT 2 (2.3 - 4.5s): OFFICIAL LOGO MORPH & BRAND REVEAL
+  // SCENE 2 (Beats 6–12 · 2.81–5.62s): BRAND REVEAL — OFFICIAL ISOMETRY LOGO
   // =========================================================================
-  else if (t < 4.5) {
-    const lt = t - 2.3;
-    const sp = springSnap(lt);
-    const sp2 = springSoft(lt - 0.22);
-    const zoomOut = t > 4.15 ? 1 + (t - 4.15) * 1.4 : 1;
+  else if (beatF < 12) {
+    const lt = (beatF - 6) * BEAT;
+    const sp = spring(lt, 13, 6.2);
+    const sp2 = springSoft(lt - 0.18);
+    const whip = beatF > 11.3 ? 1 + (beatF - 11.3) * 1.1 : 1;
 
     ctx.save();
     ctx.translate(W / 2, H / 2);
-    ctx.scale(zoomOut, zoomOut);
-    ctx.globalAlpha = t > 4.15 ? clamp01(1 - (t - 4.15) / 0.35) : 1;
+    ctx.scale(whip, whip);
+    ctx.globalAlpha = beatF > 11.3 ? clamp01(1 - (beatF - 11.3) / 0.7) : 1;
 
-    // Expanding expressive rings
-    drawScallop(0, -68, 126 * sp, 112 * sp, 10, lt * 0.9, 'rgba(167, 139, 250, 0.18)', 'rgba(221, 214, 254, 0.38)');
-    // Morph squircle corner radius dynamically from circle (0.5) to official squircle (0.26)
-    const rx = lerp(0.5, 0.26, clamp01(sp));
-    drawOfficialLogo(0, -68, 148 * sp, rx);
+    drawIsoHexRing(0, -100, (190 + beatPulse * 16) * sp, lt * 0.35, 'rgba(221, 214, 254, 0.32)', 2.2);
+    drawIsoHexRing(0, -100, (240 + beatPulse * 12) * sp, -lt * 0.2, 'rgba(139, 92, 246, 0.18)', 1.5);
+    drawOfficialLogo(0, -100, 210 * sp, lerp(0.46, 0.26, clamp01(sp)));
 
     ctx.textAlign = 'center';
-    ctx.font = `800 72px ${FONT}`;
+    ctx.font = `800 108px ${FONT}`;
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('ISOMETRY AETHER', 0, 92 + (1 - sp2) * 34);
+    ctx.fillText('ISOMETRY AETHER', 0, 134 + (1 - sp2) * 44);
 
-    // Expressive violet pill morphing wide
-    const pw = 420 * clamp01(sp2);
-    if (pw > 30) {
-      roundRect(-pw / 2, 118, pw, 48, 24);
+    const pw = 560 * clamp01(sp2);
+    if (pw > 40) {
+      roundRect(-pw / 2, 174, pw, 64, 32);
       ctx.fillStyle = '#C4B5FD';
       ctx.fill();
-      ctx.font = `800 19px ${FONT}`;
-      ctx.fillStyle = '#140E26';
-      ctx.fillText('v5  ·  BUILT IN RUST + TAURI v2', 0, 149);
+      ctx.font = `800 25px ${FONT}`;
+      ctx.fillStyle = '#110D1F';
+      ctx.fillText('v5  ·  RUST + TAURI v2  ·  CLEAN-ROOM', 0, 215);
     }
     ctx.restore();
   }
 
   // =========================================================================
-  // BEAT 3 (4.5 - 7.3s): ADAPTIVE PROFILES — INTERACTIVE TAP & SWELL
+  // SCENE 3 (Beats 12–18 · 5.62–8.44s): ADAPTIVE PROFILES + BEAT-14 TAP ZOOM
   // =========================================================================
-  else if (t < 7.3) {
-    const lt = t - 4.5;
-    const hSp = springSnap(lt);
-    const tapT = lt - 1.05; // Tap moment!
+  else if (beatF < 18) {
+    const lt = (beatF - 12) * BEAT;
+    const hSp = spring(lt, 14, 6.8);
+    const tapT = (beatF - 14) * BEAT; // Exact Beat 14 tap!
     const tapped = tapT > 0;
-    const tapSp = springSnap(tapT);
+    const tapSp = spring(tapT, 14, 6.4);
 
     ctx.save();
-    // Subtle kinetic camera zoom-in on tap!
-    const camZ = 1 + (tapped ? 0.05 * tapSp : 0);
+    const camZ = 1 + (tapped ? 0.045 * tapSp : 0);
     ctx.translate(W / 2, H / 2);
     ctx.scale(camZ, camZ);
     ctx.translate(-W / 2, -H / 2);
 
-    ctx.font = `800 15px ${FONT}`;
+    ctx.font = `800 22px ${FONT}`;
     ctx.fillStyle = '#C4B5FD';
-    ctx.fillText('ADAPTIVE HARDWARE PROFILES', 72, 92 + (1 - hSp) * 20);
-    ctx.font = `800 50px ${FONT}`;
+    ctx.fillText('ADAPTIVE HARDWARE PROFILES', 108, 134 + (1 - hSp) * 28);
+    ctx.font = `800 74px ${FONT}`;
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('Auto-tuned to your exact PC.', 72, 152 + (1 - hSp) * 26);
+    ctx.fillText('Auto-tuned to your exact PC.', 108, 224 + (1 - hSp) * 34);
 
     const cards = [
       { title: 'Competitive FPS', sub: 'Input queue · Network · Per-game priority', tag: 'RECOMMENDED', target: true },
@@ -308,54 +487,50 @@ function drawFrame(t) {
       { title: 'Streaming & OBS', sub: 'Stable NVENC pacing · Audio protection', tag: 'CREATOR', target: false }
     ];
     cards.forEach((c, i) => {
-      const sp = springSnap(lt - 0.15 - i * 0.12);
+      const sp = spring(lt - 0.1 - i * 0.1, 14, 6.6);
       const isAct = c.target && tapped;
-      const swell = isAct ? 1 + 0.055 * tapSp : 1;
-      const cx = 72 + i * 388 + 180;
-      const cy = 385 + (1 - sp) * 90;
+      const swell = isAct ? 1 + 0.045 * tapSp : 1;
+      const cx = 108 + i * 582 + 270;
+      const cy = 580 + (1 - sp) * 110;
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(swell, swell);
-      drawGlassCard(-180, -150, 360, 300, isAct ? 32 : 24, isAct);
+      drawGlassCard(-270, -230, 540, 460, 34, isAct);
 
-      // Expressive pill tag
-      roundRect(-152, -122, 146, 32, 16);
+      roundRect(-228, -186, 210, 46, 23);
       ctx.fillStyle = isAct ? '#C4B5FD' : 'rgba(255,255,255,0.09)';
       ctx.fill();
       ctx.textAlign = 'center';
-      ctx.font = `800 12px ${FONT}`;
-      ctx.fillStyle = isAct ? '#140E26' : '#D4D4E4';
-      ctx.fillText(c.tag, -79, -101);
+      ctx.font = `800 17px ${FONT}`;
+      ctx.fillStyle = isAct ? '#110D1F' : '#D4D4E4';
+      ctx.fillText(c.tag, -123, -157);
       ctx.textAlign = 'left';
 
-      // Switch bounces ON at tapT!
-      drawSwitch(92, -122, isAct ? clamp01(tapSp) : 0);
+      drawSwitch(144, -185, isAct ? clamp01(tapSp) : 0);
 
-      ctx.font = `800 28px ${FONT}`;
+      ctx.font = `800 42px ${FONT}`;
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(c.title, -152, -18);
-      ctx.font = `500 16px ${FONT}`;
+      ctx.fillText(c.title, -228, -24);
+      ctx.font = `500 24px ${FONT}`;
       ctx.fillStyle = isAct ? '#EDE9FE' : '#9E9EB5';
-      ctx.fillText(c.sub, -152, 22);
+      ctx.fillText(c.sub, -228, 32);
 
-      // Ripple burst on tap
-      if (isAct && tapT < 0.7) {
+      if (isAct && tapT < 0.55) {
         ctx.beginPath();
-        ctx.arc(0, 0, tapT * 340, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(196, 181, 253, ${(1 - tapT / 0.7) * 0.65})`;
-        ctx.lineWidth = 4;
+        ctx.arc(0, 0, tapT * 520, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(196, 181, 253, ${(1 - tapT / 0.55) * 0.7})`;
+        ctx.lineWidth = 5;
         ctx.stroke();
       }
 
-      // Bottom active status bar inside card
-      roundRect(-152, 74, 304, 46, 23);
+      roundRect(-228, 118, 456, 66, 33);
       ctx.fillStyle = isAct ? 'rgba(196, 181, 253, 0.22)' : 'rgba(255,255,255,0.05)';
       ctx.fill();
       ctx.textAlign = 'center';
-      ctx.font = `700 14px ${FONT}`;
+      ctx.font = `700 20px ${FONT}`;
       ctx.fillStyle = isAct ? '#FFFFFF' : '#8E8EA6';
-      ctx.fillText(isAct ? '✓  ACTIVE ON YOUR HARDWARE' : 'Select Profile', 0, 102);
+      ctx.fillText(isAct ? '✓  ACTIVE ON YOUR HARDWARE' : 'Select Profile', 0, 158);
       ctx.textAlign = 'left';
       ctx.restore();
     });
@@ -363,162 +538,155 @@ function drawFrame(t) {
   }
 
   // =========================================================================
-  // BEAT 4 (7.3 - 10.2s): POWER FORGE + NIP FORGE SPLIT MOTION
+  // SCENE 4 (Beats 18–24 · 8.44–11.25s): POWER FORGE + NIP FORGE SPLIT MOTION
   // =========================================================================
-  else if (t < 10.2) {
-    const lt = t - 7.3;
-    const spL = springSnap(lt);
-    const spR = springSnap(lt - 0.16);
-    const barP = clamp01(springSoft(lt - 0.35));
+  else if (beatF < 24) {
+    const lt = (beatF - 18) * BEAT;
+    const spL = spring(lt, 14, 6.8);
+    const spR = spring(lt - 0.12, 14, 6.8);
+    const barP = clamp01(springSoft(lt - 0.25));
 
-    ctx.font = `800 15px ${FONT}`;
+    ctx.font = `800 22px ${FONT}`;
     ctx.fillStyle = '#C4B5FD';
-    ctx.fillText('CLEAN-ROOM SYNTHESIZERS', 72, 86);
-    ctx.font = `800 48px ${FONT}`;
+    ctx.fillText('CLEAN-ROOM SYNTHESIZERS', 108, 128);
+    ctx.font = `800 72px ${FONT}`;
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('POWER FORGE  +  NIP FORGE', 72, 144);
+    ctx.fillText('POWER FORGE  +  NIP FORGE', 108, 214);
 
-    // Left Card: POWER FORGE slides from left with spring
+    // Left: POWER FORGE
     ctx.save();
-    ctx.translate((1 - spL) * -140, 0);
-    drawGlassCard(72, 190, 552, 430, 30, true);
-    roundRect(104, 224, 240, 34, 17);
+    ctx.translate((1 - spL) * -180, 0);
+    drawGlassCard(108, 280, 828, 650, 38, true);
+    roundRect(156, 332, 340, 48, 24);
     ctx.fillStyle = '#C4B5FD'; ctx.fill();
-    ctx.font = `800 13px ${FONT}`; ctx.fillStyle = '#140E26'; ctx.textAlign = 'center';
-    ctx.fillText('AMD RYZEN · INTEL AUTO', 224, 246);
+    ctx.font = `800 18px ${FONT}`; ctx.fillStyle = '#110D1F'; ctx.textAlign = 'center';
+    ctx.fillText('AMD RYZEN · INTEL AUTO', 326, 362);
     ctx.textAlign = 'left';
 
-    ctx.font = `800 34px ${FONT}`; ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('POWER FORGE', 104, 306);
-    ctx.font = `500 17px ${FONT}`; ctx.fillStyle = '#DDD6FE';
-    ctx.fillText('• CPPC2 Boost + Laptop AC / DC separation', 104, 356);
-    ctx.fillText('• Intel Hybrid P-Core scheduler priority', 104, 392);
-    ctx.fillText('• Installed Windows power plan hygiene', 104, 428);
+    ctx.font = `800 52px ${FONT}`; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('POWER FORGE', 156, 456);
+    ctx.font = `500 25px ${FONT}`; ctx.fillStyle = '#DDD6FE';
+    ctx.fillText('• CPPC2 Boost + Laptop AC / DC separation', 156, 530);
+    ctx.fillText('• Intel Hybrid P-Core scheduler priority', 156, 582);
+    ctx.fillText('• Installed Windows power plan hygiene', 156, 634);
 
-    // Expressive animated Thermal Headroom bar
-    ctx.font = `700 15px ${FONT}`; ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('Thermal Headroom', 104, 496);
+    ctx.font = `700 22px ${FONT}`; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('Thermal Headroom', 156, 742);
     ctx.textAlign = 'right'; ctx.fillStyle = '#C4B5FD';
-    ctx.fillText('AC / DC SAFE · 5% MIN', 592, 496);
+    ctx.fillText('AC / DC SAFE · 5% MIN', 888, 742);
     ctx.textAlign = 'left';
-    roundRect(104, 514, 488, 22, 11); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill();
-    roundRect(104, 514, Math.max(24, 436 * barP), 22, 11); ctx.fillStyle = '#C4B5FD'; ctx.fill();
+    roundRect(156, 768, 732, 30, 15); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill();
+    roundRect(156, 768, Math.max(32, 650 * barP), 30, 15); ctx.fillStyle = '#C4B5FD'; ctx.fill();
     ctx.restore();
 
-    // Right Card: NIP FORGE slides from right with spring
+    // Right: NIP FORGE
     ctx.save();
-    ctx.translate((1 - spR) * 140, 0);
-    drawGlassCard(656, 190, 552, 430, 30, false);
-    roundRect(688, 224, 236, 34, 17);
-    ctx.fillStyle = 'rgba(196, 181, 253, 0.20)'; ctx.fill();
-    ctx.font = `800 13px ${FONT}`; ctx.fillStyle = '#EDE9FE'; ctx.textAlign = 'center';
-    ctx.fillText('RTX · GTX · AMD RADEON', 806, 246);
+    ctx.translate((1 - spR) * 180, 0);
+    drawGlassCard(984, 280, 828, 650, 38, false);
+    roundRect(1032, 332, 332, 48, 24);
+    ctx.fillStyle = 'rgba(196, 181, 253, 0.22)'; ctx.fill();
+    ctx.font = `800 18px ${FONT}`; ctx.fillStyle = '#EDE9FE'; ctx.textAlign = 'center';
+    ctx.fillText('RTX · GTX · AMD RADEON', 1198, 362);
     ctx.textAlign = 'left';
 
-    ctx.font = `800 34px ${FONT}`; ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('NIP FORGE', 688, 306);
-    ctx.font = `500 17px ${FONT}`; ctx.fillStyle = '#C4C0D8';
-    ctx.fillText('• Multi-monitor Hz & custom FPS cap', 688, 356);
-    ctx.fillText('• High-Performance Optimus GPU forcing', 688, 392);
-    ctx.fillText('• 1-click System32 NVAPI DRS restore', 688, 428);
+    ctx.font = `800 52px ${FONT}`; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('NIP FORGE', 1032, 456);
+    ctx.font = `500 25px ${FONT}`; ctx.fillStyle = '#C4C0D8';
+    ctx.fillText('• Multi-monitor Hz & custom FPS cap', 1032, 530);
+    ctx.fillText('• High-Performance Optimus GPU forcing', 1032, 582);
+    ctx.fillText('• 1-click System32 NVAPI DRS restore', 1032, 634);
 
-    // Expressive animated FPS Stability bar
-    ctx.font = `700 15px ${FONT}`; ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('FPS Stability (1% Lows)', 688, 496);
+    ctx.font = `700 22px ${FONT}`; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('FPS Stability (1% Lows)', 1032, 742);
     ctx.textAlign = 'right'; ctx.fillStyle = '#A78BFA';
-    const hz = Math.round(lerp(60, 240, clamp01(lt / 1.1)));
-    ctx.fillText(`${hz} Hz READY`, 1176, 496);
+    const hz = Math.round(lerp(60, 240, clamp01(lt / 0.9)));
+    ctx.fillText(`${hz} Hz READY`, 1764, 742);
     ctx.textAlign = 'left';
-    roundRect(688, 514, 488, 22, 11); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill();
-    roundRect(688, 514, Math.max(24, 462 * barP), 22, 11); ctx.fillStyle = '#A78BFA'; ctx.fill();
+    roundRect(1032, 768, 732, 30, 15); ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fill();
+    roundRect(1032, 768, Math.max(32, 690 * barP), 30, 15); ctx.fillStyle = '#A78BFA'; ctx.fill();
     ctx.restore();
   }
 
   // =========================================================================
-  // BEAT 5 (10.2 - 13.2s): CASCADE PURPLE SWITCHES + SYSTEM RING SURGE
+  // SCENE 5 (Beats 24–28 · 11.25–13.12s): DOMINO PURPLE SWITCHES + 100% RING
   // =========================================================================
-  else if (t < 13.2) {
-    const lt = t - 10.2;
-    const sp = springSnap(lt);
-    const ringP = clamp01(springSoft(lt - 0.2));
+  else if (beatF < 28) {
+    const lt = (beatF - 24) * BEAT;
+    const sp = spring(lt, 14, 6.6);
+    const ringP = clamp01(springSoft(lt - 0.1));
 
-    drawGlassCard(72, 108, 1136, 510, 32, true);
+    drawGlassCard(108, 156, 1704, 768, 42, true);
 
-    // Left: Expressive Rotating Scallop + Readiness Ring
-    const rx = 276, ry = 364;
-    drawScallop(rx, ry, 148 * sp, 134 * sp, 12, lt * 0.6, 'rgba(139, 92, 246, 0.16)');
-    ctx.beginPath(); ctx.arc(rx, ry, 108, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 16; ctx.stroke();
-    ctx.beginPath(); ctx.arc(rx, ry, 108, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ringP);
-    ctx.strokeStyle = '#C4B5FD'; ctx.lineWidth = 16; ctx.lineCap = 'round'; ctx.stroke();
+    const rx = 414, ry = 540;
+    drawIsoHexRing(rx, ry, (220 + beatPulse * 14) * sp, lt * 0.45, 'rgba(196, 181, 253, 0.26)', 2.2);
+    ctx.beginPath(); ctx.arc(rx, ry, 162, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 22; ctx.stroke();
+    ctx.beginPath(); ctx.arc(rx, ry, 162, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ringP);
+    ctx.strokeStyle = '#C4B5FD'; ctx.lineWidth = 22; ctx.lineCap = 'round'; ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.font = `800 54px ${FONT}`; ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(Math.round(100 * ringP) + '%', rx, ry + 14);
-    ctx.font = `700 13px ${FONT}`; ctx.fillStyle = '#C4B5FD';
-    ctx.fillText('REVERSIBLE', rx, ry + 44);
+    ctx.font = `800 80px ${FONT}`; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(Math.round(100 * ringP) + '%', rx, ry + 22);
+    ctx.font = `700 19px ${FONT}`; ctx.fillStyle = '#C4B5FD';
+    ctx.fillText('REVERSIBLE', rx, ry + 66);
     ctx.textAlign = 'left';
 
-    // Right: Domino-cascading purple switches
-    ctx.font = `800 14px ${FONT}`; ctx.fillStyle = '#C4B5FD';
-    ctx.fillText('REAL-TIME VERIFIED CONTRACTS', 476, 178);
-    ctx.font = `800 40px ${FONT}`; ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('77 Tweaks · 81 AST Contracts', 476, 232);
+    ctx.font = `800 20px ${FONT}`; ctx.fillStyle = '#C4B5FD';
+    ctx.fillText('REAL-TIME VERIFIED CONTRACTS', 710, 260);
+    ctx.font = `800 60px ${FONT}`; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('77 Tweaks · 81 AST Contracts', 710, 340);
 
     const items = [
       'Win32PrioritySeparation (Foreground Focus)',
       'USB Selective Suspend Off & Input Queue 16',
-      'Per-Game Snapshot Backup (Profiles/GameBackups)',
+      'Atomic Per-Game Backup (Profiles/GameBackups)',
       'HMAC-Signed Journal · Exact 1-Click Rollback'
     ];
     items.forEach((label, idx) => {
-      const rowSp = springSnap(lt - 0.15 - idx * 0.16);
-      const swP = clamp01(springSnap(lt - 0.45 - idx * 0.22));
-      const ry2 = 266 + idx * 78;
-      ctx.save();
-      ctx.translate((1 - rowSp) * 60, 0);
-      drawGlassCard(476, ry2, 686, 62, 20, swP > 0.5);
-      ctx.font = `700 17px ${FONT}`;
+      const triggerBeat = 24.5 + idx * 0.75; // Synced to audio clicks (steps 98, 101, 104, 107)!
+      const swP = clamp01(spring((beatF - triggerBeat) * BEAT, 16, 7));
+      const ry2 = 396 + idx * 116;
+      drawGlassCard(710, ry2, 1030, 92, 26, swP > 0.5);
+      ctx.font = `700 25px ${FONT}`;
       ctx.fillStyle = swP > 0.5 ? '#FFFFFF' : '#B4B4C7';
-      ctx.fillText(label, 504, ry2 + 37);
-      drawSwitch(1080, ry2 + 15, swP);
-      ctx.restore();
+      ctx.fillText(label, 752, ry2 + 55);
+      drawSwitch(1624, ry2 + 24, swP);
     });
   }
 
   // =========================================================================
-  // BEAT 6 (13.2 - 16.0s): FINAL EXPRESSIVE LOCKUP & CTA
+  // SCENE 6 (Beats 28–32 · 13.12–15.0s): FINAL OBSIDIAN LOCKUP
   // =========================================================================
   else {
-    const lt = t - 13.2;
-    const sp = springSnap(lt);
-    const sp2 = springSoft(lt - 0.2);
+    const lt = (beatF - 28) * BEAT;
+    const sp = spring(lt, 13, 6.2);
+    const sp2 = springSoft(lt - 0.14);
 
-    drawScallop(W / 2, 240, 118 * sp, 102 * sp, 10, lt * 0.7, 'rgba(139, 92, 246, 0.20)', 'rgba(221, 214, 254, 0.42)');
-    drawOfficialLogo(W / 2, 240, 128 * sp, 0.27);
+    drawIsoHexRing(W / 2, 350, (176 + beatPulse * 14) * sp, lt * 0.3, 'rgba(221, 214, 254, 0.34)', 2.4);
+    drawOfficialLogo(W / 2, 350, 196 * sp, 0.26);
 
     ctx.textAlign = 'center';
-    ctx.font = `800 62px ${FONT}`; ctx.fillStyle = '#FFFFFF';
-    ctx.fillText('Optimize once. Leave zero trace.', W / 2, 396 + (1 - sp2) * 24);
+    ctx.font = `800 92px ${FONT}`; ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('Optimize once. Leave zero trace.', W / 2, 588 + (1 - sp2) * 32);
 
-    ctx.font = `600 22px ${FONT}`; ctx.fillStyle = '#C4B5FD';
-    ctx.fillText('ISOMETRY AETHER v5  ·  Open Source MIT', W / 2, 448 + (1 - sp2) * 18);
+    ctx.font = `600 32px ${FONT}`; ctx.fillStyle = '#C4B5FD';
+    ctx.fillText('ISOMETRY AETHER v5  ·  Open Source MIT', W / 2, 662 + (1 - sp2) * 24);
 
-    const pillW = 420 * clamp01(sp2);
-    if (pillW > 40) {
-      roundRect(W / 2 - pillW / 2, 492, pillW, 60, 30);
+    const pillW = 620 * clamp01(sp2);
+    if (pillW > 50) {
+      roundRect(W / 2 - pillW / 2, 728, pillW, 84, 42);
       ctx.fillStyle = '#C4B5FD'; ctx.fill();
-      ctx.font = `800 19px ${FONT}`; ctx.fillStyle = '#120C22';
-      ctx.fillText('github.com/Acourd/Iso_Optimizer', W / 2, 529);
+      ctx.font = `800 28px ${FONT}`; ctx.fillStyle = '#110D1F';
+      ctx.fillText('github.com/Acourd/Iso_Optimizer', W / 2, 780);
     }
     ctx.textAlign = 'left';
   }
 
-  // Bottom minimal symmetrical progress bar
-  roundRect(72, H - 34, W - 144, 5, 2.5);
-  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  // Symmetrical Full-HD Progress Bar (108px margins)
+  roundRect(108, H - 48, W - 216, 7, 3.5);
+  ctx.fillStyle = 'rgba(255,255,255,0.09)';
   ctx.fill();
-  roundRect(72, H - 34, (W - 144) * (t / DURATION), 5, 2.5);
+  roundRect(108, H - 48, (W - 216) * (t / DURATION), 7, 3.5);
   ctx.fillStyle = '#C4B5FD';
   ctx.fill();
 }
@@ -526,39 +694,66 @@ function drawFrame(t) {
 function tick(now) {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
-  if (playing) elapsed = (elapsed + dt) % DURATION;
+  if (playing) {
+    elapsed = (elapsed + dt) % DURATION;
+    const step = Math.floor((elapsed / BEAT) * 4) % (TOTAL_BEATS * 4);
+    if (step !== lastScheduledStep) {
+      lastScheduledStep = step;
+      triggerStep(step);
+    }
+  }
   drawFrame(elapsed);
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
 
-document.getElementById('btn-replay').onclick = () => { elapsed = 0; playing = true; document.getElementById('btn-toggle').textContent = '⏸ Pause'; };
+document.getElementById('btn-play-audio').onclick = () => {
+  ensureAudio();
+  elapsed = 0; lastScheduledStep = -1; playing = true;
+  document.getElementById('btn-toggle').textContent = '⏸ Pause';
+  document.getElementById('status').textContent = 'Playing 1080p 60fps · 128 BPM Audio Synced';
+};
+
 document.getElementById('btn-toggle').onclick = () => {
   playing = !playing;
   document.getElementById('btn-toggle').textContent = playing ? '⏸ Pause' : '▶ Play';
 };
 
+document.getElementById('btn-mute').onclick = () => {
+  muted = !muted;
+  if (masterGain && audioCtx) masterGain.gain.setValueAtTime(muted ? 0 : 0.78, audioCtx.currentTime);
+  document.getElementById('btn-mute').textContent = muted ? '🔇 Sound: Off' : '🔊 Sound: On';
+};
+
 document.getElementById('btn-record').onclick = async () => {
+  ensureAudio();
   const btn = document.getElementById('btn-record');
   const status = document.getElementById('status');
   btn.disabled = true;
-  elapsed = 0; playing = true;
-  const stream = canvas.captureStream(60);
-  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+  elapsed = 0; lastScheduledStep = -1; playing = true;
+
+  const videoStream = canvas.captureStream(60);
+  const combined = new MediaStream([
+    ...videoStream.getVideoTracks(),
+    ...(recordDest ? recordDest.stream.getAudioTracks() : [])
+  ]);
+  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+    ? 'video/webm;codecs=vp9,opus'
+    : (MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus') ? 'video/webm;codecs=vp8,opus' : 'video/webm');
+  const rec = new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 12_000_000, audioBitsPerSecond: 192_000 });
   const chunks = [];
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
   rec.onstop = () => {
     const blob = new Blob(chunks, { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = 'ISOMETRY_AETHER_v5_Expressive_Trailer.webm';
+    a.href = url; a.download = 'ISOMETRY_AETHER_v5_Trailer_1080p60_Audio.webm';
     a.click();
     URL.revokeObjectURL(url);
     btn.disabled = false;
-    status.textContent = 'Exported ISOMETRY_AETHER_v5_Expressive_Trailer.webm';
+    status.textContent = 'Exported ISOMETRY_AETHER_v5_Trailer_1080p60_Audio.webm (1920×1080)';
   };
-  status.textContent = 'Recording 16s Expressive HD trailer (60fps)...';
+  status.textContent = 'Recording 15s Full HD 1080p 60fps + Audio...';
   rec.start();
   setTimeout(() => rec.stop(), DURATION * 1000);
 };
