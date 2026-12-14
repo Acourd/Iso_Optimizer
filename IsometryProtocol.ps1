@@ -11,6 +11,7 @@
 
 if ($env:ISOMETRIA_NOSHOW -eq '1' -or $env:ISOMETRIA_RENDER) { $ErrorActionPreference='Stop' }
 . "$PSScriptRoot\Engine\Core.ps1"
+if ($env:ISOMETRIA_NOSHOW -eq '1' -and $env:ISOMETRIA_TEST_JOURNAL) { $script:Journal = $env:ISOMETRIA_TEST_JOURNAL }
 . "$PSScriptRoot\Engine\Catalog.ps1"
 . "$PSScriptRoot\Engine\Operations.ps1"
 . "$PSScriptRoot\Engine\Planning.ps1"

@@ -7,47 +7,39 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Permisos minimos por defecto; solo el job de release eleva contents:write.
+# Minimal permissions by default; only the signed release job elevates contents:write.
 permissions:
   contents: read
 
 jobs:
-  # 1) Auditoria del artefacto COMPROMETIDO, antes de reconstruir: detecta un
-  #    EXE desactualizado o manipulado respecto a las fuentes del commit.
-  audit-committed:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Validate committed sources, journal security, contracts and EXE parity
-        shell: powershell
-        run: .\validate.ps1
-
-  # 2) Rebuild reproducible y validacion del artefacto recien construido.
+  # 1) Build ISOMETRY_v5_AETHER.exe from the exact commit SHA, run Rust tests and full validate.ps1
   build-and-validate:
-    needs: audit-committed
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Rebuild ISO_Optimizer.exe
+      - name: Run Rust unit & PowerShell bridge tests (ui-aether)
         shell: powershell
-        run: .\build.ps1
-      - name: Publish build log and SHA256
+        working-directory: ui-aether/src-tauri
+        run: cargo test
+      - name: Build ISOMETRY_v5_AETHER.exe from commit SHA
         shell: powershell
-        run: Get-Content .\build.log
-      - name: Validate rebuilt artifact
+        working-directory: ui-aether/src-tauri
+        run: |
+          cargo build --release
+          Copy-Item -Path .\target\release\isometry-protocol.exe -Destination ..\..\ISOMETRY_v5_AETHER.exe -Force
+      - name: Validate engine, contracts, journal security and built artifact
         shell: powershell
         run: .\validate.ps1
+      - name: Print SHA256 of built ISOMETRY_v5_AETHER.exe
+        shell: powershell
+        run: (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
 
-  # 3) Releases (tags v*): firma Authenticode obligatoria. Requiere los
-  #    secretos ISOMETRY_SIGN_PFX_BASE64 e ISOMETRY_SIGN_PASSWORD y el
-  #    environment "release" (permite exigir aprobacion manual).
+  # 2) Signed releases (tags v*): builds from the exact tagged SHA, signs with Authenticode, validates and publishes
   release-signed:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: audit-committed
+    needs: build-and-validate
     runs-on: windows-latest
     environment: release
     permissions:
@@ -62,19 +54,24 @@ jobs:
           if (-not $env:ISOMETRY_SIGN_PFX_BASE64) { throw 'Falta el secreto ISOMETRY_SIGN_PFX_BASE64: los releases exigen firma.' }
         env:
           ISOMETRY_SIGN_PFX_BASE64: ${{ secrets.ISOMETRY_SIGN_PFX_BASE64 }}
-      - name: Import signing certificate
+      - name: Build ISOMETRY_v5_AETHER.exe
         shell: powershell
+        working-directory: ui-aether/src-tauri
+        run: |
+          cargo test
+          cargo build --release
+          Copy-Item -Path .\target\release\isometry-protocol.exe -Destination ..\..\ISOMETRY_v5_AETHER.exe -Force
+      - name: Sign ISOMETRY_v5_AETHER.exe with Authenticode
+        shell: powershell
+        env:
+          ISOMETRY_SIGN_PFX_BASE64: ${{ secrets.ISOMETRY_SIGN_PFX_BASE64 }}
+          ISOMETRY_SIGN_PASSWORD: ${{ secrets.ISOMETRY_SIGN_PASSWORD }}
         run: |
           $pfx = Join-Path $env:RUNNER_TEMP 'isometry_signing.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:ISOMETRY_SIGN_PFX_BASE64))
-          "ISOMETRY_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-        env:
-          ISOMETRY_SIGN_PFX_BASE64: ${{ secrets.ISOMETRY_SIGN_PFX_BASE64 }}
-      - name: Sign and build
-        shell: powershell
-        run: .\build.ps1
-        env:
-          ISOMETRY_SIGN_PASSWORD: ${{ secrets.ISOMETRY_SIGN_PASSWORD }}
+          $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfx, $env:ISOMETRY_SIGN_PASSWORD)
+          Set-AuthenticodeSignature -FilePath .\ISOMETRY_v5_AETHER.exe -Certificate $cert -TimestampServer 'http://timestamp.digicert.com' -HashAlgorithm SHA256 | Out-Null
+          Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
       - name: Validate signed artifact (signature required)
         shell: powershell
         run: .\validate.ps1 -RequireSignature
@@ -83,6 +80,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $hash = (Get-FileHash .\ISO_Optimizer.exe -Algorithm SHA256).Hash
-          "$hash  ISO_Optimizer.exe" | Out-File -FilePath .\ISO_Optimizer.exe.sha256 -Encoding ascii
-          gh release create "$env:GITHUB_REF_NAME" .\ISO_Optimizer.exe .\ISO_Optimizer.exe.sha256 --title "ISOMETRY $env:GITHUB_REF_NAME" --notes "Firmado (Authenticode). SHA256: $hash"
+          $hash = (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
+          "$hash  ISOMETRY_v5_AETHER.exe" | Out-File -FilePath .\ISOMETRY_v5_AETHER.exe.sha256 -Encoding ascii
+          gh release create "$env:GITHUB_REF_NAME" .\ISOMETRY_v5_AETHER.exe .\ISOMETRY_v5_AETHER.exe.sha256 --title "ISOMETRY AETHER $env:GITHUB_REF_NAME" --notes "Firmado (Authenticode). SHA256: $hash"

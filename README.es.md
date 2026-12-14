@@ -9,7 +9,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Plataforma-Windows%2010%20%2F%2011-0A0A10?style=flat-square&logo=windows&logoColor=C4B5FD" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/Stack-Rust%20%2B%20Tauri%20v2-0A0A10?style=flat-square&logo=rust&logoColor=C4B5FD" alt="Rust + Tauri v2" />
-  <img src="https://img.shields.io/badge/Motor-78%20Contratos%20Verificados-0A0A10?style=flat-square&color=6D28D9" alt="78 Contratos Verificados" />
+  <img src="https://img.shields.io/badge/Motor-77%20Ajustes%20%C2%B7%2081%20Contratos-0A0A10?style=flat-square&color=6D28D9" alt="77 Ajustes · 81 Contratos" />
   <img src="https://img.shields.io/badge/Licencia-MIT-0A0A10?style=flat-square&color=8B5CF6" alt="Licencia MIT" />
 </p>
 
@@ -28,9 +28,9 @@
 | Módulo | Qué hace por tu equipo |
 | --- | --- |
 | **Resumen** | Diagnóstico en vivo de hardware (CPU, GPU, RAM, Hz de monitores, Laptop/Desktop), anillo de **Estado del Sistema** actualizado en tiempo real, 4 misiones adaptativas al hardware (*Competitivo FPS*, *Equilibrado Diario*, *Streaming / OBS*, *Laboratorio Avanzado*) y optimizador en 1 clic por juego detectado (`Riot / VALORANT`, `Steam`, `Epic`: prioridad CPU+I/O IFEO, GPU dedicada DirectX y FSO). |
-| **Ajustes (3 zonas)** | **78 contratos verificados** con barra lateral por categorías y filtros de riesgo (`Seguro`, `Medio`, `Avanzado`, `Peligro`, `Solo pendientes`), interruptores visuales donde los ajustes ya activos permanecen encendidos en morado (y se pueden apagar para revertir), Inspector detallado de impacto y ejecución por lote o individual con reversión exacta. |
-| **POWER FORGE (`Energía`)** | Sintetizador clean-room nativo vía `powercfg` (cero archivos `.pow` de terceros) con 4 modos (*Competitivo* con **autodetección Intel vs. AMD**, *Térmico / Equilibrado*, *AMD Ryzen*, *Intel Core*), selector **Desktop vs. Laptop**, controles adaptativos al CPU (**Boost Mode**, **EPP CPPC2/HWP**, **Core Parking**), mínimo de CPU fijo al **5%**, tabla desplegable AC vs. DC, exportación `.pow`, **gestor de higiene de planes instalados en Windows** (activar o eliminar planes duplicados en 1 clic con protección para *Windows Equilibrado*) y restauración rápida. |
-| **NIP FORGE (`Gráfica`)** | Sintetizador interactivo clean-room de perfiles `.nip` (RTX & GTX) con selector de Hz multi-monitor y tope FPS manual (`FRL V3`), **GPU Preferida (Optimus — Procesador NVIDIA de Alto Rendimiento)**, energía GPU, V-Sync, Baja Latencia (`ULL`), Shader Cache y filtrado de texturas, más restauración nativa vía **NVAPI DRS** y ajustes seguros para **AMD Radeon**. |
+| **Ajustes (3 zonas)** | **77 ajustes de catálogo** (2 informativos, respaldados por **81 contratos AST**) con barra lateral por categorías y filtros de riesgo (`Seguro`, `Medio`, `Avanzado`, `Peligro`, `Solo pendientes`), interruptores visuales donde los ajustes ya activos permanecen encendidos en morado (y se pueden apagar para revertir), Inspector detallado de impacto y ejecución por lote o individual con reversión exacta. |
+| **POWER FORGE (`Energía`)** | Sintetizador clean-room nativo vía `powercfg` (sin archivos `.pow` de terceros) con 4 modos (*Competitivo* con **autodetección Intel vs. AMD**, *Térmico / Equilibrado*, *AMD Ryzen*, *Intel Core*), selector **Desktop vs. Laptop**, controles adaptativos al CPU (**Boost Mode**, **EPP CPPC2/HWP**, **Core Parking**), mínimo de CPU fijo al **5%**, tabla desplegable AC vs. DC, exportación `.pow`, **gestor de higiene de planes instalados en Windows** (activar o eliminar planes duplicados en 1 clic con protección para *Windows Equilibrado*) y restauración rápida. |
+| **NIP FORGE (`Gráfica`)** | Sintetizador interactivo clean-room de perfiles `.nip` (RTX & GTX) importados mediante la utilidad open-source incluida `NvidiaProfileInspector.exe`, con selector de Hz multi-monitor y tope FPS manual (`FRL V3`), **GPU Preferida (Optimus — Procesador NVIDIA de Alto Rendimiento)**, energía GPU, V-Sync, Baja Latencia (`ULL`), Shader Cache y filtrado de texturas, más restauración nativa vía **NVAPI DRS** (`System32\nvapi64.dll`) y ajustes seguros para **AMD Radeon**. |
 | **Sistema** | **Bóveda de Seguridad** (punto de restauración de Windows y selección instantánea de ajustes aplicados para revertir) + accesos directos nativos a *Prepara Windows*. |
 | **Paleta `Ctrl+K`** | Navegación instantánea por teclado a cualquier contrato, misión, modo de Power Forge o ajuste de Windows, con cambio en vivo de idioma (`ES`/`EN`), paletas sobrias y modo Claro/Oscuro (Mica nativo). |
 
@@ -60,8 +60,8 @@ Iso_Optimizer/
 |   `-- src-tauri/             Puente Rust <-> PowerShell 5.1, NVAPI DRS, NIP FORGE y POWER FORGE
 |-- Engine/
 |   |-- Core.ps1               Motor transaccional, journal HMAC, backups y utilidades
-|   |-- Catalog.ps1            78 contratos de optimización verificados
-|   |-- Contracts.json         Contratos generados desde el AST del catálogo
+|   |-- Catalog.ps1            77 ajustes de catálogo (2 informativos)
+|   |-- Contracts.json         81 contratos generados desde el AST (incluye 4 utilitarios)
 |   |-- Planning.ps1           Validación de políticas y detección de conflictos
 |   `-- Gaming.ps1             Detección de biblioteca de juegos (Riot, Steam, Epic)
 |-- Profiles/
@@ -83,7 +83,7 @@ ISOMETRY modifica configuración de Windows y trata el journal de reversión com
 - **Contratos verificados (`Engine/Contracts.json`):** cada mutación valida su contrato exacto (generado desde el AST del catálogo por `tools\New-JournalContracts.ps1`) antes de tocar el sistema, limitando escrituras a rutas de registro, servicios o acciones permitidas.
 - **Journal firmado con HMAC + DPAPI:** cada entrada exige firma HMAC local de máquina, identidad de instalación y *nonce* de un solo uso (clave protegida con DPAPI, sin respaldo en texto plano). Las entradas revertidas registran *tombstones* firmados y se validan contra una cabecera versionada (`Journal.json.head`) con recuperación automática desde `.bak` o bloqueo *fail-closed* ante manipulación.
 - **Transacciones atómicas con bloqueo exclusivo:** cada ajuste captura su estado previo real antes de mutar, mantiene bloqueo exclusivo entre procesos durante `snapshot -> apply -> rollback` y conserva entradas pendientes para reintento si una compensación falla.
-- **100% Clean-Room:** tanto **NIP FORGE** (XML UTF-16LE + NVAPI DRS nativo) como **POWER FORGE** (`powercfg` nativo sobre *Windows Equilibrado*) sintetizan configuraciones transparentes sin binarios propietarios de terceros.
+- **Alcance de reversión y transparencia:** los ajustes del catálogo se registran en `Journal.json` firmado con HMAC para rollback exacto en 1 clic. Las optimizaciones por juego guardan un respaldo previo exacto en `Profiles/GameBackups/*.json` antes de mutar. Los sintetizadores directos (**POWER FORGE** vía `powercfg` nativo y **NIP FORGE** vía XML UTF-16LE clean-room + `NvidiaProfileInspector.exe` open-source incluido) se restauran directamente mediante *Windows Equilibrado* y valores de fábrica vía `System32\nvapi64.dll` DRS. La medición opcional utiliza `PresentMon` incluido.
 
 ---
 

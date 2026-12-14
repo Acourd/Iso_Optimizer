@@ -73,8 +73,10 @@ foreach ($f in @(Get-ChildItem -Path $root -Filter '*.ps1' -Recurse -File | Wher
 # 3) Selftest de la GUI (headless) ------------------------------------------
 Write-Host "`n[3/9] Construccion de la GUI (selftest)"
 $env:ISOMETRIA_NOSHOW = '1'
+$env:ISOMETRIA_TEST_JOURNAL = Join-Path $script:TestSandbox 'selftest_journal.json'
 $out = & powershell -NoProfile -ExecutionPolicy Bypass -STA -File "$root\IsometryProtocol.ps1" 2>&1
 $env:ISOMETRIA_NOSHOW = $null
+$env:ISOMETRIA_TEST_JOURNAL = $null
 $line = ($out | Where-Object { $_ -match 'SELFTEST' } | Select-Object -First 1)
 if ($LASTEXITCODE -eq 0 -and $line) {
     $script:SourceSelftest = ($line -replace '.*SELFTEST:\s*','').Trim()

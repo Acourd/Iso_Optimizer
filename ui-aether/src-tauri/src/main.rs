@@ -11,12 +11,8 @@ use tauri::Manager;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const JSON_MARKER: &str = "__ISO_JSON__";
 
-fn encode_ps_utf16le_base64(script: &str) -> String {
+fn encode_base64_bytes(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut bytes = Vec::with_capacity(script.len() * 2);
-    for unit in script.encode_utf16() {
-        bytes.extend_from_slice(&unit.to_le_bytes());
-    }
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = chunk[0] as u32;
@@ -37,6 +33,14 @@ fn encode_ps_utf16le_base64(script: &str) -> String {
         });
     }
     out
+}
+
+fn encode_ps_utf16le_base64(script: &str) -> String {
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    encode_base64_bytes(&bytes)
 }
 
 fn extract_json_from_stdout(stdout: &str) -> Result<Value, String> {
@@ -71,45 +75,75 @@ fn validate_nip_filename(filename: &str) -> Result<&str, String> {
     }
 }
 
-fn find_project_root() -> Result<PathBuf, String> {
-    if let Ok(exe) = std::env::current_exe() {
-        let mut cur = exe.parent().map(|p| p.to_path_buf());
-        while let Some(dir) = cur {
-            if dir.join("Engine").join("Core.ps1").exists() {
-                return Ok(dir);
-            }
-            cur = dir.parent().map(|p| p.to_path_buf());
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut cur = Some(cwd);
-        while let Some(dir) = cur {
-            if dir.join("Engine").join("Core.ps1").exists() {
-                return Ok(dir);
-            }
-            cur = dir.parent().map(|p| p.to_path_buf());
-        }
-    }
-    Err("No se encontro la carpeta Engine\\Core.ps1 de ISOMETRY Protocol.".to_string())
+fn is_valid_engine_root(dir: &Path) -> bool {
+    let core = dir.join("Engine").join("Core.ps1");
+    let contracts = dir.join("Engine").join("Contracts.json");
+    let core_ok = std::fs::symlink_metadata(&core)
+        .map(|m| m.is_file())
+        .unwrap_or(false);
+    let contracts_ok = std::fs::symlink_metadata(&contracts)
+        .map(|m| m.is_file())
+        .unwrap_or(false);
+    core_ok && contracts_ok
 }
 
-fn run_ps_json(root: &Path, script: &str) -> Result<Value, String> {
+fn find_project_root() -> Result<PathBuf, String> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            if is_valid_engine_root(exe_dir) {
+                return Ok(exe_dir.to_path_buf());
+            }
+            // Only allow walking parent dirs in test/debug builds (e.g. target/debug/deps)
+            if cfg!(any(test, debug_assertions)) {
+                let mut cur = exe_dir.parent().map(|p| p.to_path_buf());
+                while let Some(dir) = cur {
+                    if is_valid_engine_root(&dir) {
+                        return Ok(dir);
+                    }
+                    cur = dir.parent().map(|p| p.to_path_buf());
+                }
+            }
+        }
+    }
+    if cfg!(any(test, debug_assertions)) {
+        if let Ok(cwd) = std::env::current_dir() {
+            let mut cur = Some(cwd);
+            while let Some(dir) = cur {
+                if is_valid_engine_root(&dir) {
+                    return Ok(dir);
+                }
+                cur = dir.parent().map(|p| p.to_path_buf());
+            }
+        }
+    }
+    Err("No se encontro un directorio de instalacion valido con Engine\\Core.ps1 y Engine\\Contracts.json junto al ejecutable.".to_string())
+}
+
+fn run_ps_json_with_payload(
+    root: &Path,
+    script: &str,
+    payload_json: Option<&str>,
+) -> Result<Value, String> {
     let wrapped = format!(
         "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Set-Location -LiteralPath '{}';\n{}",
         root.display().to_string().replace('\'', "''"),
         script
     );
     let encoded = encode_ps_utf16le_base64(&wrapped);
-    let output = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-EncodedCommand",
-            &encoded,
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-EncodedCommand",
+        &encoded,
+    ])
+    .creation_flags(CREATE_NO_WINDOW);
+    if let Some(json_str) = payload_json {
+        cmd.env("ISO_PAYLOAD_B64", encode_base64_bytes(json_str.as_bytes()));
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("Error ejecutando PowerShell: {}", e))?;
 
@@ -125,6 +159,22 @@ fn run_ps_json(root: &Path, script: &str) -> Result<Value, String> {
     }
 
     extract_json_from_stdout(&stdout)
+}
+
+fn run_ps_json(root: &Path, script: &str) -> Result<Value, String> {
+    run_ps_json_with_payload(root, script, None)
+}
+
+fn validate_tweak_id(id: &str) -> Result<(), String> {
+    if id.is_empty()
+        || id.len() > 80
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err(format!("ID de contrato no valido: {}", id));
+    }
+    Ok(())
 }
 
 fn build_load_initial_data_script() -> &'static str {
@@ -177,17 +227,10 @@ $games = @($lib.Games | Where-Object { $_ } | ForEach-Object {
     }
     $isOpt = $false
     if($targetExe){
-        $ifeo = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$targetExe\PerfOptions"
-        try {
-            $cpuPrio = (Get-ItemProperty -LiteralPath $ifeo -Name 'CpuPriorityClass' -ErrorAction SilentlyContinue).CpuPriorityClass
-            if([int]$cpuPrio -eq 3){ $isOpt = $true }
-        } catch {}
-    }
-    if(-not $isOpt -and $targetPath -and $gpuPrefsProps){
-        try {
-            $gpVal = $gpuPrefsProps.PSObject.Properties[$targetPath].Value
-            if($gpVal -and ([string]$gpVal -match 'GpuPreference=2')){ $isOpt = $true }
-        } catch {}
+        $bkFile = Join-Path $PWD ("Profiles\GameBackups\$targetExe.json")
+        if(Test-Path -LiteralPath $bkFile -PathType Leaf){
+            $isOpt = $true
+        }
     }
     [ordered]@{
         key = [string]$_.Key
@@ -285,105 +328,102 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
 "#
 }
 
-fn build_apply_tweaks_script(ids: &[String]) -> Result<String, String> {
-    let ids_json = serde_json::to_string(ids).map_err(|e| e.to_string())?;
-    Ok(format!(
-        r#"
+fn build_tweak_ids_payload(ids: &[String]) -> Result<String, String> {
+    for id in ids {
+        validate_tweak_id(id)?;
+    }
+    serde_json::to_string(ids).map_err(|e| e.to_string())
+}
+
+const APPLY_TWEAKS_SCRIPT: &str = r#"
 . .\Engine\Core.ps1
 . .\Engine\Catalog.ps1
 . .\Engine\Planning.ps1
-$parsedIds = '{}' | ConvertFrom-Json
-$ids = @($parsedIds | ForEach-Object {{ [string]$_ }} | Where-Object {{ $_ }} | Select-Object -Unique)
+$rawJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$parsedIds = $rawJson | ConvertFrom-Json
+$ids = @($parsedIds | ForEach-Object { [string]$_ } | Where-Object { $_ } | Select-Object -Unique)
 $okCount = 0; $skipCount = 0; $failCount = 0; $msgs = @()
-try {{
-    if($ids.Count -eq 0){{ throw 'Seleccion vacia' }}
-    if(@(Get-Journal | Where-Object TweakId -eq 'util-game-session').Count){{ throw 'Deten primero la sesion de juego activa.' }}
-    $byId = @{{}}
-    foreach($t in $script:Catalog){{ $byId[$t.Id] = $t }}
-    foreach($id in $ids){{
-        if(-not $byId.ContainsKey($id) -or $byId[$id].Informational){{ throw ("Ajuste no aplicable: " + $id) }}
-    }}
+try {
+    if($ids.Count -eq 0){ throw 'Seleccion vacia' }
+    if(@(Get-Journal | Where-Object TweakId -eq 'util-game-session').Count){ throw 'Deten primero la sesion de juego activa.' }
+    $byId = @{}
+    foreach($t in $script:Catalog){ $byId[$t.Id] = $t }
+    foreach($id in $ids){
+        if(-not $byId.ContainsKey($id) -or $byId[$id].Informational){ throw ("Ajuste no aplicable: " + $id) }
+    }
     $policyCtx = Get-CompatibilityContext
     $plan = New-OptimizationPlan -Ids $ids -Context $policyCtx
     Assert-OptimizationPlan $plan
-    foreach($tweak in @($script:Catalog | Where-Object {{ $_.Id -in $ids }})){{
-        if($policyCtx.Hardware.IsLaptop){{ $policyCtx.Power = Get-AcPowerState }}
+    foreach($tweak in @($script:Catalog | Where-Object { $_.Id -in $ids })){
+        if($policyCtx.Hardware.IsLaptop){ $policyCtx.Power = Get-AcPowerState }
         $elig = Get-TweakEligibility $tweak $policyCtx
-        if(-not $elig.Allowed){{
+        if(-not $elig.Allowed){
             $failCount++
             $msgs += ("Bloqueado " + $tweak.Id + ": " + ($elig.Reasons -join ', '))
             continue
-        }}
+        }
         $tx = Invoke-TweakTransaction -TweakId $tweak.Id -Apply $tweak.Apply -ApplyArgs @($tweak.Id)
-        if($tx -and $tx.Ok -and $tx.Skipped){{
+        if($tx -and $tx.Ok -and $tx.Skipped){
             $skipCount++
             $msgs += ("Sin cambios: " + $tweak.Id)
-        }} elseif($tx -and $tx.Ok){{
+        } elseif($tx -and $tx.Ok){
             $okCount++
             $msgs += ("OK: " + $tweak.Id)
-        }} else {{
+        } else {
             $failCount++
-            $errText = if($tx -and $tx.Error){{ $tx.Error }} else {{ 'Error desconocido' }}
+            $errText = if($tx -and $tx.Error){ $tx.Error } else { 'Error desconocido' }
             $msgs += ("Error " + $tweak.Id + ": " + $errText)
-        }}
-    }}
-}} catch {{
+        }
+    }
+} catch {
     $failCount = [math]::Max(1, $ids.Count - $okCount - $skipCount)
     $msgs += $_.Exception.Message
-}}
-$out = [ordered]@{{
+}
+$out = [ordered]@{
     ok = ($failCount -eq 0 -and ($okCount -gt 0 -or $skipCount -gt 0))
     applied = $okCount
     skipped = $skipCount
     failed = $failCount
     messages = @($msgs)
-}}
-Write-Output ("__ISO_JSON__" + ($out | ConvertTo-Json -Depth 4 -Compress))
-"#,
-        ids_json.replace('\'', "''")
-    ))
 }
+Write-Output ("__ISO_JSON__" + ($out | ConvertTo-Json -Depth 4 -Compress))
+"#;
 
-fn build_revert_tweaks_script(ids: &[String]) -> Result<String, String> {
-    let ids_json = serde_json::to_string(ids).map_err(|e| e.to_string())?;
-    Ok(format!(
-        r#"
+const REVERT_TWEAKS_SCRIPT: &str = r#"
 . .\Engine\Core.ps1
 . .\Engine\Catalog.ps1
-$parsedIds = '{}' | ConvertFrom-Json
-$ids = @($parsedIds | ForEach-Object {{ [string]$_ }} | Where-Object {{ $_ }} | Select-Object -Unique)
+$rawJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$parsedIds = $rawJson | ConvertFrom-Json
+$ids = @($parsedIds | ForEach-Object { [string]$_ } | Where-Object { $_ } | Select-Object -Unique)
 $reverted = 0; $failed = 0; $pending = 0; $ok = $false; $msgs = @()
-try {{
-    if($ids.Count -eq 0){{ throw 'Seleccion vacia' }}
-    $entries = @(Get-Journal | Where-Object {{ $_.TweakId -in $ids }})
-    if($entries.Count -eq 0){{ throw 'Ninguno de los ajustes seleccionados esta aplicado en el journal.' }}
+try {
+    if($ids.Count -eq 0){ throw 'Seleccion vacia' }
+    $entries = @(Get-Journal | Where-Object { $_.TweakId -in $ids })
+    if($entries.Count -eq 0){ throw 'Ninguno de los ajustes seleccionados esta aplicado en el journal.' }
     $res = Restore-SelectedTweaks -TweakIds $ids
     $reverted = [int]$res.Reverted
     $failed = [int]$res.Failed
     $pending = [int]$res.Pending
     $ok = [bool]$res.Ok
-    if($ok){{
+    if($ok){
         $msgs += ("Revertidas " + $reverted + " entrada(s) del journal.")
-    }} else {{
+    } else {
         $msgs += ("Reversion incompleta: " + $reverted + " revertida(s), " + $failed + " fallo(s), " + $pending + " pendiente(s).")
-    }}
-}} catch {{
+    }
+} catch {
     $failed = [math]::Max(1, $ids.Count)
     $msgs += $_.Exception.Message
-}}
-$out = [ordered]@{{
+}
+$out = [ordered]@{
     ok = $ok
     applied = $reverted
     reverted = $reverted
     failed = $failed
     pending = $pending
     messages = @($msgs)
-}}
-Write-Output ("__ISO_JSON__" + ($out | ConvertTo-Json -Depth 4 -Compress))
-"#,
-        ids_json.replace('\'', "''")
-    ))
 }
+Write-Output ("__ISO_JSON__" + ($out | ConvertTo-Json -Depth 4 -Compress))
+"#;
 
 #[tauri::command]
 async fn load_initial_data() -> Result<Value, String> {
@@ -402,10 +442,10 @@ struct IdsPayload {
 
 #[tauri::command]
 async fn apply_tweaks(payload: IdsPayload) -> Result<Value, String> {
+    let payload_json = build_tweak_ids_payload(&payload.ids)?;
     tauri::async_runtime::spawn_blocking(move || {
         let root = find_project_root()?;
-        let script = build_apply_tweaks_script(&payload.ids)?;
-        run_ps_json(&root, &script)
+        run_ps_json_with_payload(&root, APPLY_TWEAKS_SCRIPT, Some(&payload_json))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -413,10 +453,10 @@ async fn apply_tweaks(payload: IdsPayload) -> Result<Value, String> {
 
 #[tauri::command]
 async fn revert_tweaks(payload: IdsPayload) -> Result<Value, String> {
+    let payload_json = build_tweak_ids_payload(&payload.ids)?;
     tauri::async_runtime::spawn_blocking(move || {
         let root = find_project_root()?;
-        let script = build_revert_tweaks_script(&payload.ids)?;
-        run_ps_json(&root, &script)
+        run_ps_json_with_payload(&root, REVERT_TWEAKS_SCRIPT, Some(&payload_json))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -501,9 +541,16 @@ mod nvapi_drs {
     const ID_NVAPI_DRS_GET_BASE_PROFILE: u32 = 0xDA8466A0;
     const ID_NVAPI_DRS_RESTORE_PROFILE_DEFAULT: u32 = 0xFA5F6134;
 
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x00000800;
+
     #[link(name = "kernel32")]
     extern "system" {
-        fn LoadLibraryW(lp_lib_file_name: *const u16) -> *mut c_void;
+        fn GetSystemDirectoryW(lp_buffer: *mut u16, u_size: u32) -> u32;
+        fn LoadLibraryExW(
+            lp_lib_file_name: *const u16,
+            h_file: *mut c_void,
+            dw_flags: u32,
+        ) -> *mut c_void;
         fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const c_char) -> *mut c_void;
         fn FreeLibrary(h_lib_module: *mut c_void) -> i32;
     }
@@ -542,8 +589,21 @@ mod nvapi_drs {
 
     impl NvApiBindings {
         fn load() -> Result<Self, String> {
-            let dll_wide: Vec<u16> = "nvapi64.dll\0".encode_utf16().collect();
-            let hmod = unsafe { LoadLibraryW(dll_wide.as_ptr()) };
+            let mut sys_buf = [0u16; 260];
+            let sys_len = unsafe { GetSystemDirectoryW(sys_buf.as_mut_ptr(), sys_buf.len() as u32) } as usize;
+            if sys_len == 0 || sys_len >= sys_buf.len() {
+                return Err("No se pudo resolver System32 para cargar nvapi64.dll.".to_string());
+            }
+            let sys_dir = String::from_utf16_lossy(&sys_buf[..sys_len]);
+            let dll_path = format!("{}\\nvapi64.dll\0", sys_dir.trim_end_matches('\\'));
+            let dll_wide: Vec<u16> = dll_path.encode_utf16().collect();
+            let hmod = unsafe {
+                LoadLibraryExW(
+                    dll_wide.as_ptr(),
+                    std::ptr::null_mut(),
+                    LOAD_LIBRARY_SEARCH_SYSTEM32,
+                )
+            };
             if hmod.is_null() {
                 return Err(
                     "No se detecto el driver NVIDIA (nvapi64.dll) en este equipo.".to_string(),
@@ -1654,8 +1714,8 @@ try {{
     }}
     if ($guid) {{
 {cmds}        powercfg /setactive $guid 2>$null | Out-Null
-        $ok = ($LASTEXITCODE -eq 0)
-        $msg = if ($ok) {{ "Plan forjado y activado: $name" }} else {{ "Error al activar $name (requiere Administrador)." }}
+        $ok = ($LASTEXITCODE -eq 0 -and $appliedParams -gt 0)
+        $msg = if ($ok -and $skippedParams -gt 0) {{ "Plan forjado y activado: $name ($appliedParams aplicados, $skippedParams omitidos por CPU/SO)" }} elseif ($ok) {{ "Plan forjado y activado: $name" }} else {{ "Error al activar $name (requiere Administrador)." }}
         if ($ok) {{{export_block}        }}
     }} else {{
         $msg = "No se pudo clonar el esquema base Windows Equilibrado."
@@ -1878,133 +1938,208 @@ fn sanitize_game_exe_name(raw: &str) -> Result<String, String> {
     Ok(leaf.to_string())
 }
 
-fn build_game_optimize_script(payload: &GameOptimizePayload) -> Result<String, String> {
+fn build_game_optimize_payload(payload: &GameOptimizePayload) -> Result<String, String> {
     let exe_leaf = sanitize_game_exe_name(&payload.executable)?;
     let preset = match payload.preset.as_str() {
         "balanced" => "balanced",
         _ => "competitive",
     };
-    let clean_full_path = payload
-        .executable
-        .trim()
-        .replace('\'', "''")
-        .replace(['\r', '\n'], "");
-    let clean_install_dir = payload
-        .install_dir
-        .trim()
-        .replace('\'', "''")
-        .replace(['\r', '\n'], "");
-    let clean_name = payload
-        .name
-        .trim()
-        .replace('\'', "''")
-        .replace(['\r', '\n'], "");
-    let revert_flag = if payload.revert { "$true" } else { "$false" };
+    let clean_full_path = payload.executable.trim().replace(['\r', '\n', '\0'], "");
+    let clean_install_dir = payload.install_dir.trim().replace(['\r', '\n', '\0'], "");
+    let clean_name = payload.name.trim().replace(['\r', '\n', '\0'], "");
+    if clean_name.len() > 160 || clean_full_path.len() > 400 || clean_install_dir.len() > 400 {
+        return Err("Parametros de juego fuera de rango permitido.".to_string());
+    }
+    let obj = serde_json::json!({
+        "exeLeaf": exe_leaf,
+        "exePath": clean_full_path,
+        "installDir": clean_install_dir,
+        "gameName": clean_name,
+        "preset": preset,
+        "revert": payload.revert,
+    });
+    serde_json::to_string(&obj).map_err(|e| e.to_string())
+}
 
-    Ok(format!(
-        r#"
-$exeLeaf = '{exe_leaf}'
-$exePath = '{clean_full_path}'
-$installDir = '{clean_install_dir}'
-$gameName = '{clean_name}'
-$preset = '{preset}'
-$revert = {revert_flag}
+const GAME_OPTIMIZE_SCRIPT: &str = r#"
+$rawJson = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $rawJson | ConvertFrom-Json
+$exeLeaf = [string]$req.exeLeaf
+$exePath = [string]$req.exePath
+$installDir = [string]$req.installDir
+$gameName = [string]$req.gameName
+$preset = [string]$req.preset
+$revert = [bool]$req.revert
 $ok = $false; $applied = 0; $msg = ''; $targetExe = $exeLeaf; $targetPath = $exePath
 $ErrorActionPreference = 'Continue'
-try {{
+try {
     # Resolve real shipping executable for Unreal/Riot launchers (e.g. VALORANT -> VALORANT-Win64-Shipping.exe)
-    if ($exeLeaf -ieq 'VALORANT.exe' -or $gameName -match '(?i)valorant') {{
+    if ($exeLeaf -ieq 'VALORANT.exe' -or $gameName -match '(?i)valorant') {
         $targetExe = 'VALORANT-Win64-Shipping.exe'
-        if ($installDir) {{
+        if ($installDir) {
             $ship = Join-Path $installDir 'ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe'
-            if (Test-Path -LiteralPath $ship -PathType Leaf) {{ $targetPath = $ship }}
-        }}
-    }} elseif (-not $targetPath -and $installDir -and (Test-Path -LiteralPath $installDir -PathType Container)) {{
+            if (Test-Path -LiteralPath $ship -PathType Leaf) { $targetPath = $ship }
+        }
+    } elseif (-not $targetPath -and $installDir -and (Test-Path -LiteralPath $installDir -PathType Container)) {
         $cand = Join-Path $installDir $exeLeaf
-        if (Test-Path -LiteralPath $cand -PathType Leaf) {{ $targetPath = $cand }}
-    }}
+        if (Test-Path -LiteralPath $cand -PathType Leaf) { $targetPath = $cand }
+    }
 
     $ifeoPath = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$targetExe\PerfOptions"
     $gpuPrefs = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
     $compatLayers = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+    $backupDir = Join-Path $PWD 'Profiles\GameBackups'
+    $backupFile = Join-Path $backupDir ("$targetExe.json")
     $ifeoErr = ''
 
-    if ($revert) {{
-        if (Test-Path -LiteralPath $ifeoPath) {{
-            try {{
-                Remove-ItemProperty -LiteralPath $ifeoPath -Name 'CpuPriorityClass' -ErrorAction SilentlyContinue
-                Remove-ItemProperty -LiteralPath $ifeoPath -Name 'IoPriority' -ErrorAction SilentlyContinue
-                $applied++
-            }} catch {{
-                $ifeoErr = $_.Exception.Message
-            }}
-        }}
-        if ($targetPath -and (Test-Path -LiteralPath $gpuPrefs)) {{
-            Remove-ItemProperty -LiteralPath $gpuPrefs -Name $targetPath -ErrorAction SilentlyContinue
-            $applied++
-        }}
-        if ($targetPath -and (Test-Path -LiteralPath $compatLayers)) {{
-            Remove-ItemProperty -LiteralPath $compatLayers -Name $targetPath -ErrorAction SilentlyContinue
-            $applied++
-        }}
-        if ($ifeoErr) {{
+    if ($revert) {
+        if (-not (Test-Path -LiteralPath $backupFile -PathType Leaf)) {
             $ok = $false
-            $msg = "Se requieren permisos de Administrador para revertir IFEO de $gameName ($targetExe)."
-        }} else {{
-            $ok = $true
-            $msg = "Optimizacion revertida para $gameName ($targetExe)"
-        }}
-    }} else {{
+            $msg = "No existe respaldo de ISOMETRY para $gameName ($targetExe); se conservan tus preferencias previas."
+        } else {
+            $snap = Get-Content -LiteralPath $backupFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $snapPath = if ($snap.targetPath) { [string]$snap.targetPath } else { $targetPath }
+            if ($snap.ifeoModified) {
+                try {
+                    if ($snap.ifeoCpuExisted) {
+                        if (-not (Test-Path -LiteralPath $ifeoPath)) { New-Item -Path $ifeoPath -Force -ErrorAction Stop | Out-Null }
+                        New-ItemProperty -LiteralPath $ifeoPath -Name 'CpuPriorityClass' -Value ([int]$snap.ifeoCpuValue) -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+                    } elseif (Test-Path -LiteralPath $ifeoPath) {
+                        Remove-ItemProperty -LiteralPath $ifeoPath -Name 'CpuPriorityClass' -ErrorAction SilentlyContinue
+                    }
+                    if ($snap.ifeoIoExisted) {
+                        if (-not (Test-Path -LiteralPath $ifeoPath)) { New-Item -Path $ifeoPath -Force -ErrorAction Stop | Out-Null }
+                        New-ItemProperty -LiteralPath $ifeoPath -Name 'IoPriority' -Value ([int]$snap.ifeoIoValue) -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+                    } elseif (Test-Path -LiteralPath $ifeoPath) {
+                        Remove-ItemProperty -LiteralPath $ifeoPath -Name 'IoPriority' -ErrorAction SilentlyContinue
+                    }
+                    $applied++
+                } catch {
+                    $ifeoErr = $_.Exception.Message
+                }
+            }
+            if ($snap.gpuModified -and $snapPath) {
+                if ($snap.gpuPrefExisted) {
+                    if (-not (Test-Path -LiteralPath $gpuPrefs)) { New-Item -Path $gpuPrefs -Force -ErrorAction SilentlyContinue | Out-Null }
+                    New-ItemProperty -LiteralPath $gpuPrefs -Name $snapPath -Value ([string]$snap.gpuPrefValue) -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+                } elseif (Test-Path -LiteralPath $gpuPrefs) {
+                    Remove-ItemProperty -LiteralPath $gpuPrefs -Name $snapPath -ErrorAction SilentlyContinue
+                }
+                $applied++
+            }
+            if ($snap.compatModified -and $snapPath) {
+                if ($snap.compatExisted) {
+                    if (-not (Test-Path -LiteralPath $compatLayers)) { New-Item -Path $compatLayers -Force -ErrorAction SilentlyContinue | Out-Null }
+                    New-ItemProperty -LiteralPath $compatLayers -Name $snapPath -Value ([string]$snap.compatValue) -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+                } elseif (Test-Path -LiteralPath $compatLayers) {
+                    Remove-ItemProperty -LiteralPath $compatLayers -Name $snapPath -ErrorAction SilentlyContinue
+                }
+                $applied++
+            }
+            if ($ifeoErr) {
+                $ok = $false
+                $msg = "Se requieren permisos de Administrador para revertir IFEO de $gameName ($targetExe)."
+            } else {
+                Remove-Item -LiteralPath $backupFile -Force -ErrorAction SilentlyContinue
+                $ok = $true
+                $msg = "Preferencias previas restauradas para $gameName ($targetExe)"
+            }
+        }
+    } else {
+        # Capture exact prior state BEFORE mutating (only if no snapshot already exists)
+        $ifeoCpuExisted = $false; $ifeoCpuVal = $null
+        $ifeoIoExisted = $false; $ifeoIoVal = $null
+        $gpuPrefExisted = $false; $gpuPrefVal = $null
+        $compatExisted = $false; $compatVal = $null
+        if (Test-Path -LiteralPath $ifeoPath) {
+            $p = Get-ItemProperty -LiteralPath $ifeoPath -ErrorAction SilentlyContinue
+            if ($p -and $p.PSObject.Properties['CpuPriorityClass']) { $ifeoCpuExisted = $true; $ifeoCpuVal = [int]$p.CpuPriorityClass }
+            if ($p -and $p.PSObject.Properties['IoPriority']) { $ifeoIoExisted = $true; $ifeoIoVal = [int]$p.IoPriority }
+        }
+        if ($targetPath -and (Test-Path -LiteralPath $gpuPrefs)) {
+            $gp = Get-ItemProperty -LiteralPath $gpuPrefs -ErrorAction SilentlyContinue
+            if ($gp -and $gp.PSObject.Properties[$targetPath]) { $gpuPrefExisted = $true; $gpuPrefVal = [string]$gp.PSObject.Properties[$targetPath].Value }
+        }
+        if ($targetPath -and (Test-Path -LiteralPath $compatLayers)) {
+            $cl = Get-ItemProperty -LiteralPath $compatLayers -ErrorAction SilentlyContinue
+            if ($cl -and $cl.PSObject.Properties[$targetPath]) { $compatExisted = $true; $compatVal = [string]$cl.PSObject.Properties[$targetPath].Value }
+        }
+
+        $ifeoModified = $false; $gpuOk = $false; $compatModified = $false
         # 1. IFEO High CPU + I/O Priority (HKLM — requires Administrator)
-        try {{
-            if (-not (Test-Path -LiteralPath $ifeoPath)) {{
+        try {
+            if (-not (Test-Path -LiteralPath $ifeoPath)) {
                 New-Item -Path $ifeoPath -Force -ErrorAction Stop | Out-Null
-            }}
+            }
             New-ItemProperty -LiteralPath $ifeoPath -Name 'CpuPriorityClass' -Value 3 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
             New-ItemProperty -LiteralPath $ifeoPath -Name 'IoPriority' -Value 3 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
             $applied += 2
-        }} catch {{
+            $ifeoModified = $true
+        } catch {
             $ifeoErr = $_.Exception.Message
-        }}
+        }
 
         # 2. Windows DirectX High-Performance GPU Preference (HKCU — forces discrete NVIDIA/AMD on Optimus)
-        $gpuOk = $false
-        if ($targetPath -and (Test-Path -LiteralPath $targetPath -PathType Leaf)) {{
-            try {{
-                if (-not (Test-Path -LiteralPath $gpuPrefs)) {{
+        if ($targetPath -and (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
+            try {
+                if (-not (Test-Path -LiteralPath $gpuPrefs)) {
                     New-Item -Path $gpuPrefs -Force -ErrorAction Stop | Out-Null
-                }}
+                }
                 New-ItemProperty -LiteralPath $gpuPrefs -Name $targetPath -Value 'GpuPreference=2;' -PropertyType String -Force -ErrorAction Stop | Out-Null
                 $applied++
                 $gpuOk = $true
 
                 # 3. Disable Fullscreen Optimizations per-executable on Competitive preset
-                if ($preset -eq 'competitive') {{
-                    if (-not (Test-Path -LiteralPath $compatLayers)) {{
+                if ($preset -eq 'competitive') {
+                    if (-not (Test-Path -LiteralPath $compatLayers)) {
                         New-Item -Path $compatLayers -Force -ErrorAction Stop | Out-Null
-                    }}
+                    }
                     New-ItemProperty -LiteralPath $compatLayers -Name $targetPath -Value '~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE' -PropertyType String -Force -ErrorAction Stop | Out-Null
                     $applied++
-                }}
-            }} catch {{
-                if (-not $ifeoErr) {{ $ifeoErr = $_.Exception.Message }}
-            }}
-        }}
-        if ($ifeoErr -and -not $gpuOk) {{
+                    $compatModified = $true
+                }
+            } catch {
+                if (-not $ifeoErr) { $ifeoErr = $_.Exception.Message }
+            }
+        }
+        if ($applied -gt 0 -and -not (Test-Path -LiteralPath $backupFile -PathType Leaf)) {
+            if (-not (Test-Path -LiteralPath $backupDir -PathType Container)) {
+                New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction SilentlyContinue | Out-Null
+            }
+            $snapObj = [ordered]@{
+                managedByIsometry = $true
+                gameName = $gameName
+                targetExe = $targetExe
+                targetPath = $targetPath
+                ifeoModified = $ifeoModified
+                ifeoCpuExisted = $ifeoCpuExisted
+                ifeoCpuValue = $ifeoCpuVal
+                ifeoIoExisted = $ifeoIoExisted
+                ifeoIoValue = $ifeoIoVal
+                gpuModified = $gpuOk
+                gpuPrefExisted = $gpuPrefExisted
+                gpuPrefValue = $gpuPrefVal
+                compatModified = $compatModified
+                compatExisted = $compatExisted
+                compatValue = $compatVal
+            }
+            [System.IO.File]::WriteAllText($backupFile, ($snapObj | ConvertTo-Json -Depth 4), [System.Text.Encoding]::UTF8)
+        }
+        if ($ifeoErr -and -not $gpuOk) {
             $ok = $false
             $msg = "Error al optimizar $gameName (ejecuta como Administrador): $ifeoErr"
-        }} elseif ($ifeoErr -and $gpuOk) {{
+        } elseif ($ifeoErr -and $gpuOk) {
             $ok = $true
             $msg = "GPU Alto Rend. aplicada para $gameName (ejecuta como Administrador para CPU/IO IFEO)."
-        }} else {{
+        } else {
             $ok = ($applied -gt 0)
-            $msg = if ($ok) {{ "Optimizado $gameName ($targetExe): CPU/IO Alto + GPU Alto Rend." }} else {{ "No se aplicaron cambios para $gameName." }}
-        }}
-    }}
-}} catch {{
+            $msg = if ($ok) { "Optimizado $gameName ($targetExe): CPU/IO Alto + GPU Alto Rend." } else { "No se aplicaron cambios para $gameName." }
+        }
+    }
+} catch {
     $ok = $false; $msg = $_.Exception.Message
-}}
-Write-Output ("__ISO_JSON__" + ([ordered]@{{
+}
+Write-Output ("__ISO_JSON__" + ([ordered]@{
     ok = $ok
     game = $gameName
     targetExe = $targetExe
@@ -2012,17 +2147,15 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{{
     applied = $applied
     reverted = $revert
     message = $msg
-}} | ConvertTo-Json -Depth 4 -Compress))
-"#
-    ))
-}
+} | ConvertTo-Json -Depth 4 -Compress))
+"#;
 
 #[tauri::command]
 async fn optimize_detected_game(payload: GameOptimizePayload) -> Result<Value, String> {
-    let script = build_game_optimize_script(&payload)?;
+    let payload_json = build_game_optimize_payload(&payload)?;
     tauri::async_runtime::spawn_blocking(move || {
         let root = find_project_root()?;
-        run_ps_json(&root, &script)
+        run_ps_json_with_payload(&root, GAME_OPTIMIZE_SCRIPT, Some(&payload_json))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2206,15 +2339,25 @@ mod tests {
         );
 
         // 2. Empty apply_tweaks rejected cleanly without mutating
-        let empty_apply = run_ps_json(&root, &build_apply_tweaks_script(&[]).unwrap())
-            .expect("empty apply returns JSON");
+        let empty_apply = run_ps_json_with_payload(
+            &root,
+            APPLY_TWEAKS_SCRIPT,
+            Some(&build_tweak_ids_payload(&[]).unwrap()),
+        )
+        .expect("empty apply returns JSON");
         assert_eq!(empty_apply["ok"], Value::Bool(false));
         assert_eq!(empty_apply["applied"], Value::from(0));
 
+        // 2b. Injection payloads in tweak IDs rejected in Rust BEFORE spawning PowerShell
+        assert!(build_tweak_ids_payload(&["game-mode-on'; calc.exe".to_string()]).is_err());
+        assert!(build_tweak_ids_payload(&["bad id with space".to_string()]).is_err());
+        assert!(build_tweak_ids_payload(&["".to_string()]).is_err());
+
         // 3. Unknown tweak ID rejected cleanly before any mutation
-        let bad_apply = run_ps_json(
+        let bad_apply = run_ps_json_with_payload(
             &root,
-            &build_apply_tweaks_script(&["nonexistent-tweak-id".to_string()]).unwrap(),
+            APPLY_TWEAKS_SCRIPT,
+            Some(&build_tweak_ids_payload(&["nonexistent-tweak-id".to_string()]).unwrap()),
         )
         .expect("unknown apply returns JSON");
         assert_eq!(bad_apply["ok"], Value::Bool(false));
@@ -2228,14 +2371,17 @@ mod tests {
         );
 
         // 4. Conflicting tweaks rejected by Planning.ps1 with POLICY_TCP_CONFLICT
-        // (proves PS 5.1 ConvertFrom-Json parsed individual IDs, not a nested Object[])
-        let conflict_apply = run_ps_json(
+        // (proves PS 5.1 ConvertFrom-Json parsed individual IDs via ISO_PAYLOAD_B64)
+        let conflict_apply = run_ps_json_with_payload(
             &root,
-            &build_apply_tweaks_script(&[
-                "net-autotuning-off".to_string(),
-                "net-autotuning-normal".to_string(),
-            ])
-            .unwrap(),
+            APPLY_TWEAKS_SCRIPT,
+            Some(
+                &build_tweak_ids_payload(&[
+                    "net-autotuning-off".to_string(),
+                    "net-autotuning-normal".to_string(),
+                ])
+                .unwrap(),
+            ),
         )
         .expect("conflict apply returns JSON");
         assert_eq!(conflict_apply["ok"], Value::Bool(false));
@@ -2248,9 +2394,10 @@ mod tests {
         );
 
         // 5. Informational tweak rejected cleanly before any mutation
-        let info_apply = run_ps_json(
+        let info_apply = run_ps_json_with_payload(
             &root,
-            &build_apply_tweaks_script(&["nv-pstate-laptop-skip".to_string()]).unwrap(),
+            APPLY_TWEAKS_SCRIPT,
+            Some(&build_tweak_ids_payload(&["nv-pstate-laptop-skip".to_string()]).unwrap()),
         )
         .expect("informational apply returns JSON");
         assert_eq!(info_apply["ok"], Value::Bool(false));
@@ -2263,15 +2410,20 @@ mod tests {
         );
 
         // 6. Empty revert_tweaks rejected cleanly without mutating
-        let empty_revert = run_ps_json(&root, &build_revert_tweaks_script(&[]).unwrap())
-            .expect("empty revert returns JSON");
+        let empty_revert = run_ps_json_with_payload(
+            &root,
+            REVERT_TWEAKS_SCRIPT,
+            Some(&build_tweak_ids_payload(&[]).unwrap()),
+        )
+        .expect("empty revert returns JSON");
         assert_eq!(empty_revert["ok"], Value::Bool(false));
         assert_eq!(empty_revert["reverted"], Value::from(0));
 
         // 7. Non-applied revert_tweaks parses individual IDs and rejects cleanly
-        let not_applied_revert = run_ps_json(
+        let not_applied_revert = run_ps_json_with_payload(
             &root,
-            &build_revert_tweaks_script(&["nonexistent-revert-id".to_string()]).unwrap(),
+            REVERT_TWEAKS_SCRIPT,
+            Some(&build_tweak_ids_payload(&["nonexistent-revert-id".to_string()]).unwrap()),
         )
         .expect("non-applied revert returns JSON");
         assert_eq!(not_applied_revert["ok"], Value::Bool(false));
@@ -2427,11 +2579,15 @@ mod tests {
             preset: "competitive".to_string(),
             revert: false,
         };
-        let script = build_game_optimize_script(&payload).expect("valid game script");
-        assert!(script.contains("VALORANT-Win64-Shipping.exe"));
-        assert!(script.contains("GpuPreference=2;"));
-        assert!(script.contains("DISABLEDXMAXIMIZEDWINDOWEDMODE"));
-        assert!(script.contains("-ErrorAction Stop"));
+        let payload_json = build_game_optimize_payload(&payload).expect("valid game payload");
+        assert!(payload_json.contains("VALORANT.exe"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("$env:ISO_PAYLOAD_B64"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("Profiles\\GameBackups"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("managedByIsometry"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("VALORANT-Win64-Shipping.exe"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("GpuPreference=2;"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("DISABLEDXMAXIMIZEDWINDOWEDMODE"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("-ErrorAction Stop"));
     }
 
     #[test]
