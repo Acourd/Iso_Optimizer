@@ -77,100 +77,138 @@ let elapsed = 0;
 let lastTs = performance.now();
 
 // =========================================================================
-// WEB AUDIO API — 128 BPM PROCEDURAL LAUNCH SOUNDTRACK + SYNCED UI SFX
+// WEB AUDIO API — WARM, DEEP & ELEGANT 128 BPM LAUNCH SOUNDTRACK + HAPTIC SFX
 // =========================================================================
 let audioCtx = null;
 let masterGain = null;
+let masterBus = null;
 let recordDest = null;
 let lastScheduledStep = -1;
 
 function ensureAudio() {
   if (!audioCtx) {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // Warm master chain: lowpass warmth (strips harsh highs) -> studio glue compressor -> master gain
+    const warmthFilter = audioCtx.createBiquadFilter();
+    warmthFilter.type = 'lowpass';
+    warmthFilter.frequency.value = 2300;
+    warmthFilter.Q.value = 0.6;
+
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.008;
+    comp.release.value = 0.18;
+
     masterGain = audioCtx.createGain();
-    masterGain.gain.value = muted ? 0 : 0.78;
+    masterGain.gain.value = muted ? 0 : 0.85;
     recordDest = audioCtx.createMediaStreamDestination();
+
+    warmthFilter.connect(comp);
+    comp.connect(masterGain);
     masterGain.connect(audioCtx.destination);
     masterGain.connect(recordDest);
+    masterBus = warmthFilter;
   }
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
 
+// Deep, solid analog kick (warm low-end punch, zero shrill click)
 function playKick(time, punch = 1.0) {
-  if (!audioCtx) return;
+  if (!audioCtx || !masterBus) return;
   const osc = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
   osc.type = 'sine';
-  osc.frequency.setValueAtTime(145 * punch, time);
-  osc.frequency.exponentialRampToValueAtTime(38, time + 0.14);
-  gain.gain.setValueAtTime(0.65 * punch, time);
-  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.24);
-  osc.connect(gain); gain.connect(masterGain);
-  osc.start(time); osc.stop(time + 0.26);
+  osc.frequency.setValueAtTime(102 * punch, time);
+  osc.frequency.exponentialRampToValueAtTime(34, time + 0.16);
+  gain.gain.setValueAtTime(0.001, time);
+  gain.gain.linearRampToValueAtTime(0.75 * punch, time + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
+  osc.connect(gain); gain.connect(masterBus);
+  osc.start(time); osc.stop(time + 0.30);
 }
 
-function playHat(time, accent = false) {
-  if (!audioCtx) return;
-  const len = Math.floor(audioCtx.sampleRate * (accent ? 0.08 : 0.04));
+// Soft brushed percussion (warm mid-band, never harsh)
+function playSoftTick(time, accent = false) {
+  if (!audioCtx || !masterBus) return;
+  const dur = accent ? 0.055 : 0.032;
+  const len = Math.floor(audioCtx.sampleRate * dur);
   const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
   const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.32));
   const src = audioCtx.createBufferSource();
   src.buffer = buf;
-  const hp = audioCtx.createBiquadFilter();
-  hp.type = 'highpass'; hp.frequency.value = 7200;
+  const bp = audioCtx.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = accent ? 2100 : 1650; bp.Q.value = 1.4;
   const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(accent ? 0.16 : 0.08, time);
-  gain.gain.exponentialRampToValueAtTime(0.001, time + (accent ? 0.08 : 0.04));
-  src.connect(hp); hp.connect(gain); gain.connect(masterGain);
+  gain.gain.setValueAtTime(accent ? 0.085 : 0.042, time);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+  src.connect(bp); bp.connect(gain); gain.connect(masterBus);
   src.start(time);
 }
 
-function playBass(time, freq, dur = 0.22) {
-  if (!audioCtx) return;
-  const osc = audioCtx.createOscillator();
+// Rich detuned analog sub-bass (solid foundation)
+function playDeepBass(time, freq, dur = 0.36) {
+  if (!audioCtx || !masterBus) return;
+  const o1 = audioCtx.createOscillator();
+  const o2 = audioCtx.createOscillator();
   const filt = audioCtx.createBiquadFilter();
   const gain = audioCtx.createGain();
-  osc.type = 'sawtooth';
-  osc.frequency.setValueAtTime(freq, time);
+  o1.type = 'sawtooth'; o1.frequency.setValueAtTime(freq, time);
+  o2.type = 'triangle'; o2.frequency.setValueAtTime(freq * 0.997, time);
   filt.type = 'lowpass';
-  filt.frequency.setValueAtTime(620, time);
-  filt.frequency.exponentialRampToValueAtTime(140, time + dur);
-  gain.gain.setValueAtTime(0.24, time);
+  filt.frequency.setValueAtTime(280, time);
+  filt.frequency.exponentialRampToValueAtTime(95, time + dur);
+  gain.gain.setValueAtTime(0.001, time);
+  gain.gain.linearRampToValueAtTime(0.32, time + 0.015);
   gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-  osc.connect(filt); filt.connect(gain); gain.connect(masterGain);
-  osc.start(time); osc.stop(time + dur + 0.02);
+  o1.connect(filt); o2.connect(filt); filt.connect(gain); gain.connect(masterBus);
+  o1.start(time); o2.start(time);
+  o1.stop(time + dur + 0.03); o2.stop(time + dur + 0.03);
 }
 
-function playGlassPluck(time, freq, vol = 0.15, dur = 0.32) {
-  if (!audioCtx) return;
-  const osc = audioCtx.createOscillator();
-  const osc2 = audioCtx.createOscillator();
+// Warm velvet Rhodes/pad chord (low-mid register: 110–330 Hz, luxurious & calm)
+function playWarmChord(time, freqs, vol = 0.085, dur = 1.65) {
+  if (!audioCtx || !masterBus) return;
+  const filt = audioCtx.createBiquadFilter();
+  filt.type = 'lowpass';
+  filt.frequency.setValueAtTime(760, time);
+  filt.frequency.exponentialRampToValueAtTime(340, time + dur);
   const gain = audioCtx.createGain();
-  osc.type = 'triangle'; osc.frequency.setValueAtTime(freq, time);
-  osc2.type = 'sine'; osc2.frequency.setValueAtTime(freq * 2, time);
-  gain.gain.setValueAtTime(vol, time);
+  gain.gain.setValueAtTime(0.001, time);
+  gain.gain.linearRampToValueAtTime(vol, time + 0.08);
   gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-  osc.connect(gain); osc2.connect(gain); gain.connect(masterGain);
-  osc.start(time); osc2.start(time);
-  osc.stop(time + dur + 0.02); osc2.stop(time + dur + 0.02);
+  filt.connect(gain); gain.connect(masterBus);
+
+  freqs.forEach((f, idx) => {
+    const osc = audioCtx.createOscillator();
+    osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(f, time);
+    osc.connect(filt);
+    osc.start(time);
+    osc.stop(time + dur + 0.05);
+  });
 }
 
-function playSwitchClick(time, pitch = 1.0) {
-  if (!audioCtx) return;
+// Tactile Apple-style low-mid haptic tap (warm woody pop, never shrill)
+function playHapticTap(time, pitch = 1.0) {
+  if (!audioCtx || !masterBus) return;
   const osc = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(920 * pitch, time);
-  osc.frequency.exponentialRampToValueAtTime(1840 * pitch, time + 0.045);
-  gain.gain.setValueAtTime(0.22, time);
-  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.075);
-  osc.connect(gain); gain.connect(masterGain);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(240 * pitch, time);
+  osc.frequency.exponentialRampToValueAtTime(420 * pitch, time + 0.032);
+  gain.gain.setValueAtTime(0.001, time);
+  gain.gain.linearRampToValueAtTime(0.24, time + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.07);
+  osc.connect(gain); gain.connect(masterBus);
   osc.start(time); osc.stop(time + 0.08);
 }
 
-function playWhoosh(time, dur = 0.28) {
-  if (!audioCtx) return;
+// Velvety sub-whoosh transition (low-mid filtered air, zero harsh hiss)
+function playDeepSwell(time, dur = 0.30) {
+  if (!audioCtx || !masterBus) return;
   const len = Math.floor(audioCtx.sampleRate * dur);
   const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
   const data = buf.getChannelData(0);
@@ -178,59 +216,73 @@ function playWhoosh(time, dur = 0.28) {
   const src = audioCtx.createBufferSource();
   src.buffer = buf;
   const bp = audioCtx.createBiquadFilter();
-  bp.type = 'bandpass'; bp.Q.value = 2.4;
-  bp.frequency.setValueAtTime(320, time);
-  bp.frequency.exponentialRampToValueAtTime(2800, time + dur);
+  bp.type = 'bandpass'; bp.Q.value = 1.8;
+  bp.frequency.setValueAtTime(160, time);
+  bp.frequency.exponentialRampToValueAtTime(680, time + dur);
   const gain = audioCtx.createGain();
   gain.gain.setValueAtTime(0.001, time);
-  gain.gain.linearRampToValueAtTime(0.16, time + dur * 0.6);
+  gain.gain.linearRampToValueAtTime(0.14, time + dur * 0.65);
   gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-  src.connect(bp); bp.connect(gain); gain.connect(masterGain);
+  src.connect(bp); bp.connect(gain); gain.connect(masterBus);
   src.start(time);
 }
 
-// 16th-note step sequencer (64 steps across 16 beats -> 128 steps across 32 beats)
-const BASS_SEQ = [55, 55, 65.4, 73.4, 55, 55, 82.4, 73.4]; // A1 - C2 - D2 - E2 dark obsidian groove
-const ARP_SEQ  = [440, 523.25, 659.25, 783.99, 659.25, 523.25, 587.33, 493.88]; // Am9 glassy arpeggio
+// Moody, elegant progression in A minor (low-mid warm register)
+const BASS_BARS = [55.0, 55.0, 43.65, 43.65, 49.0, 49.0, 41.2, 55.0]; // A1 -> F1 -> G1 -> E1 -> A1
+const CHORDS = [
+  [110.0, 164.81, 196.0, 261.63],   // Am7
+  [87.31, 130.81, 164.81, 220.0],   // Fmaj7
+  [98.0,  146.83, 196.0, 246.94],   // G6
+  [82.41, 123.47, 164.81, 246.94]   // Em7
+];
 
 function triggerStep(stepIndex) {
   if (!audioCtx || audioCtx.state !== 'running') return;
   const now = audioCtx.currentTime + 0.005;
   const beat = Math.floor(stepIndex / 4); // 0..31
-  const sub = stepIndex % 4; // 0, 1, 2, 3
+  const sub = stepIndex % 4;
+  const bar = Math.floor(beat / 4);
 
-  // Driving 128 BPM beat
+  // Solid 128 BPM low-end pulse
   if (sub === 0) {
-    // Punchy drop kicks on scene cuts & four-on-the-floor groove
     const isDrop = [0, 2, 4, 6, 12, 18, 24, 28].includes(beat);
-    playKick(now, isDrop ? 1.25 : 0.92);
-    playBass(now, BASS_SEQ[beat % BASS_SEQ.length], 0.24);
+    playKick(now, isDrop ? 1.18 : 0.92);
+    playDeepBass(now, BASS_BARS[bar % BASS_BARS.length], isDrop ? 0.42 : 0.28);
   }
-  if (sub === 2) {
-    playHat(now, true);
-    if (beat >= 6 && beat < 28) playBass(now, BASS_SEQ[(beat + 2) % BASS_SEQ.length] * 1.5, 0.14);
-  } else if (sub === 1 || sub === 3) {
-    if (beat >= 6 && beat < 28) playHat(now, false);
-  }
-
-  // Glassy obsidian synth arpeggio
-  if ((sub === 0 || sub === 2) && beat >= 6 && beat < 28) {
-    playGlassPluck(now, ARP_SEQ[stepIndex % ARP_SEQ.length], 0.11, 0.26);
+  // Subtle brushed off-beat groove
+  if (sub === 2 && beat >= 6 && beat < 28) {
+    playSoftTick(now, true);
+  } else if ((sub === 1 || sub === 3) && beat >= 12 && beat < 28) {
+    playSoftTick(now, false);
   }
 
-  // Scene-synced SFX hits!
-  if (stepIndex === 0 || stepIndex === 8 || stepIndex === 16) playGlassPluck(now, 220 * (1 + stepIndex / 32), 0.22, 0.38);
-  if (stepIndex === 22 || stepIndex === 46 || stepIndex === 70 || stepIndex === 94 || stepIndex === 110) playWhoosh(now, 0.24);
-  // Beat 14 (tap Competitive FPS): crisp tactile click + chime
-  if (stepIndex === 56) { playSwitchClick(now, 1.15); playGlassPluck(now, 880, 0.22, 0.45); }
-  // Beat 24-27: 4 domino switches flipping ON
-  if (stepIndex === 98) playSwitchClick(now, 0.95);
-  if (stepIndex === 101) playSwitchClick(now, 1.08);
-  if (stepIndex === 104) playSwitchClick(now, 1.22);
-  if (stepIndex === 107) { playSwitchClick(now, 1.38); playGlassPluck(now, 1046.5, 0.22, 0.55); }
-  // Beat 28: Final resonant Am9 lockup chord
+  // Lush warm chords blooming on key scene entries
+  if (stepIndex === 0)  playWarmChord(now, CHORDS[0], 0.09, 1.3);
+  if (stepIndex === 24) playWarmChord(now, CHORDS[0], 0.11, 2.4);
+  if (stepIndex === 48) playWarmChord(now, CHORDS[1], 0.11, 2.4);
+  if (stepIndex === 72) playWarmChord(now, CHORDS[2], 0.11, 2.4);
+  if (stepIndex === 96) playWarmChord(now, CHORDS[3], 0.11, 1.9);
+
+  // Velvety transition swells right before major scene cuts
+  if (stepIndex === 22 || stepIndex === 46 || stepIndex === 70 || stepIndex === 94 || stepIndex === 110) {
+    playDeepSwell(now, 0.26);
+  }
+
+  // Beat 14: tactile haptic tap on Competitive FPS
+  if (stepIndex === 56) {
+    playHapticTap(now, 1.15);
+    playWarmChord(now, [220, 261.63, 329.63], 0.075, 0.7);
+  }
+
+  // Beats 24–27: 4 warm ascending haptic pops on domino purple switches
+  if (stepIndex === 98)  playHapticTap(now, 0.90);
+  if (stepIndex === 101) playHapticTap(now, 1.00);
+  if (stepIndex === 104) playHapticTap(now, 1.12);
+  if (stepIndex === 107) playHapticTap(now, 1.25);
+
+  // Beat 28: deep resonant final obsidian chord
   if (stepIndex === 112) {
-    [220, 329.63, 440, 523.25, 659.25].forEach(f => playGlassPluck(now, f, 0.12, 1.6));
+    playWarmChord(now, [110.0, 164.81, 220.0, 261.63, 329.63], 0.11, 2.2);
   }
 }
 
