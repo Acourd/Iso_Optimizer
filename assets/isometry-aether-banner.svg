@@ -180,12 +180,14 @@
     <!-- SCENE 1: Exact Symmetry (56px margins, 36px gaps, Y center 224)  -->
     <!-- ================================================================ -->
     <g class="s1">
-      <!-- Official ISOMETRY Emblem (136x136, x=56..192, y=156..292, center Y=224) -->
-      <g class="logo-float" transform="translate(56, 156)">
-        <rect x="0" y="0" width="136" height="136" rx="34" fill="url(#logoBg)" stroke="url(#glassBorder)" stroke-width="1.5"/>
-        <rect x="1" y="1" width="134" height="134" rx="33" fill="none" stroke="#A78BFA" stroke-opacity="0.24" stroke-width="1"/>
-        <g transform="translate(28, 28) scale(3.333)">
-          <path d="M12 2 4 6.5v11L12 22l8-4.5v-11zM12 12v10M4.5 6.8 12 12l7.5-5.2" fill="none" stroke="#EDE9FE" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Official ISOMETRY Emblem (116x116, centered at Y=224: y=166..282; outer g positions, inner g animates!) -->
+      <g transform="translate(66, 166)">
+        <g class="logo-float">
+          <rect x="0" y="0" width="116" height="116" rx="28" fill="url(#logoBg)" stroke="url(#glassBorder)" stroke-width="1.5"/>
+          <rect x="1" y="1" width="114" height="114" rx="27" fill="none" stroke="#A78BFA" stroke-opacity="0.24" stroke-width="1"/>
+          <g transform="translate(24, 24) scale(2.833)">
+            <path d="M12 2 4 6.5v11L12 22l8-4.5v-11zM12 12v10M4.5 6.8 12 12l7.5-5.2" fill="none" stroke="#EDE9FE" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
         </g>
       </g>
 
