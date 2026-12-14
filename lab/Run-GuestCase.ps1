@@ -28,12 +28,12 @@ if($Phase -eq 'Preflight'){
         if(-not $process.WaitForExit(60000)){$process.Kill();throw 'Source selftest timed out'}
         if($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $sourceResult)){throw 'Source selftest failed in guest'}
         $env:ISOMETRIA_SELFTEST_FILE=$exeResult
-        $process=Start-Process -FilePath (Join-Path $productRoot 'ISO_Optimizer.exe') -WindowStyle Hidden -PassThru
+        $process=Start-Process -FilePath (Join-Path $productRoot 'ISOMETRY_v5_AETHER.exe') -WindowStyle Hidden -PassThru
         if(-not $process.WaitForExit(60000)){$process.Kill();throw 'EXE selftest timed out'}
         if($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $exeResult)){throw 'EXE selftest failed in guest'}
         $left=(Get-Content -LiteralPath $sourceResult -Raw).Trim();$right=(Get-Content -LiteralPath $exeResult -Raw).Trim()
         if($left -notmatch '^SELFTEST:' -or $left -ne $right){throw 'Guest source/EXE behavior differs'}
-        return [pscustomobject]@{Status='Passed';Stage='Preflight';Platform=$platform;Selftest=$left;ExeHash=(Get-FileHash -LiteralPath (Join-Path $productRoot 'ISO_Optimizer.exe')).Hash}
+        return [pscustomobject]@{Status='Passed';Stage='Preflight';Platform=$platform;Selftest=$left;ExeHash=(Get-FileHash -LiteralPath (Join-Path $productRoot 'ISOMETRY_v5_AETHER.exe')).Hash}
     } finally {$env:ISOMETRIA_NOSHOW=$previousNoShow;$env:ISOMETRIA_SELFTEST_FILE=$previousResult}
 }
 $env:LOCALAPPDATA=Join-Path $runRoot 'LocalAppData'

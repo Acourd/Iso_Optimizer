@@ -31,6 +31,41 @@
 
                                                   ]
                                    },
+                   "amd-safe-tweaks":  {
+                                           "Reg":  [
+                                                       {
+                                                           "Path":  "HKCU:\\Software\\AMD\\CN",
+                                                           "Name":  "AllowWebContent",
+                                                           "Type":  "String"
+                                                       },
+                                                       {
+                                                           "Path":  "HKCU:\\Software\\AMD\\CN",
+                                                           "Name":  "AnimationEffect",
+                                                           "Type":  "String"
+                                                       },
+                                                       {
+                                                           "Path":  "HKCU:\\Software\\AMD\\CN",
+                                                           "Name":  "AutoUpdate",
+                                                           "Type":  "DWord"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000",
+                                                           "Name":  "KMD_ChillEnabled",
+                                                           "Type":  "DWord"
+                                                       },
+                                                       {
+                                                           "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000",
+                                                           "Name":  "KMD_RadeonBoostEnabled",
+                                                           "Type":  "DWord"
+                                                       }
+                                                   ],
+                                           "Service":  [
+
+                                                       ],
+                                           "Action":  [
+
+                                                      ]
+                                       },
                    "amd-ulps-off":  {
                                         "Reg":  [
                                                     {
@@ -395,26 +430,16 @@
 
                                                               ]
                                                },
-                   "game-valorant-iopriority":  {
-                                                    "Reg":  [
-                                                                {
-                                                                    "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\VALORANT-Win64-Shipping.exe\\PerfOptions",
-                                                                    "Name":  "IoPriority",
-                                                                    "Type":  "DWord"
-                                                                }
-                                                            ],
-                                                    "Service":  [
-
-                                                                ],
-                                                    "Action":  [
-
-                                                               ]
-                                                },
                    "game-valorant-priority":  {
                                                   "Reg":  [
                                                               {
                                                                   "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\VALORANT-Win64-Shipping.exe\\PerfOptions",
                                                                   "Name":  "CpuPriorityClass",
+                                                                  "Type":  "DWord"
+                                                              },
+                                                              {
+                                                                  "Path":  "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\VALORANT-Win64-Shipping.exe\\PerfOptions",
+                                                                  "Name":  "IoPriority",
                                                                   "Type":  "DWord"
                                                               }
                                                           ],
@@ -445,6 +470,21 @@
 
                                                             ]
                                              },
+                   "gfx-windowed-flip-on":  {
+                                                "Reg":  [
+                                                            {
+                                                                "Path":  "HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences",
+                                                                "Name":  "DirectXUserGlobalSettings",
+                                                                "Type":  "String"
+                                                            }
+                                                        ],
+                                                "Service":  [
+
+                                                            ],
+                                                "Action":  [
+
+                                                           ]
+                                            },
                    "input-data-queue-16":  {
                                                "Reg":  [
                                                            {
@@ -505,6 +545,26 @@
 
                                                           ]
                                            },
+                   "io-data-queue-16":  {
+                                            "Reg":  [
+                                                        {
+                                                            "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\kbdclass\\Parameters",
+                                                            "Name":  "KeyboardDataQueueSize",
+                                                            "Type":  "DWord"
+                                                        },
+                                                        {
+                                                            "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters",
+                                                            "Name":  "MouseDataQueueSize",
+                                                            "Type":  "DWord"
+                                                        }
+                                                    ],
+                                            "Service":  [
+
+                                                        ],
+                                            "Action":  [
+
+                                                       ]
+                                        },
                    "mem-clear-standby":  {
                                              "Reg":  [
 
@@ -1058,6 +1118,21 @@
 
                                                             ]
                                              },
+                   "nv-silk-unhide":  {
+                                          "Reg":  [
+                                                      {
+                                                          "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\FTS",
+                                                          "Name":  "EnableRID61684",
+                                                          "Type":  "DWord"
+                                                      }
+                                                  ],
+                                          "Service":  [
+
+                                                      ],
+                                          "Action":  [
+
+                                                     ]
+                                      },
                    "nv-telemetry-off":  {
                                             "Reg":  [
 
@@ -1275,28 +1350,6 @@
                                                               "power.hibernate"
                                                           ]
                                            },
-                   "power-highperf":  {
-                                          "Reg":  [
-
-                                                  ],
-                                          "Service":  [
-
-                                                      ],
-                                          "Action":  [
-                                                         "power.setactive"
-                                                     ]
-                                      },
-                   "power-plan-ultimate":  {
-                                               "Reg":  [
-
-                                                       ],
-                                               "Service":  [
-
-                                                           ],
-                                               "Action":  [
-                                                              "power.ultimate"
-                                                          ]
-                                           },
                    "power-usb-suspend-off":  {
                                                  "Reg":  [
 
@@ -1383,6 +1436,26 @@
 
                                                            ]
                                             },
+                   "sys-hvci-off":  {
+                                        "Reg":  [
+                                                    {
+                                                        "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard",
+                                                        "Name":  "HypervisorEnforcedCodeIntegrity",
+                                                        "Type":  "DWord"
+                                                    },
+                                                    {
+                                                        "Path":  "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+                                                        "Name":  "Enabled",
+                                                        "Type":  "DWord"
+                                                    }
+                                                ],
+                                        "Service":  [
+
+                                                    ],
+                                        "Action":  [
+
+                                                   ]
+                                    },
                    "sys-memcompression-off":  {
                                                   "Reg":  [
 

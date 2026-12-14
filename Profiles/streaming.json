@@ -1,19 +1,26 @@
 ﻿[
-  "power-highperf",
   "power-usb-suspend-off",
   "cpu-power-throttling-off",
   "cpu-games-task",
+  "cpu-systemresponsiveness",
   "nv-telemetry-off",
+  "amd-safe-tweaks",
+  "gfx-windowed-flip-on",
   "net-nagle-off",
+  "net-tcp-latency",
   "net-nic-powersave-off",
   "net-nonbesteffort",
+  "net-tcp-ports",
   "game-dvr-off",
   "game-mode-on",
   "input-pointer-precision-off",
   "input-usb-power-off",
   "priv-background-apps-off",
   "visual-menu-delay-0",
+  "sys-startup-delay-off",
   "svc-diagtrack-off",
   "pack-telemetry-tasks",
-  "svc-edgeupdate-manual"
+  "pack-qol-privacy",
+  "svc-edgeupdate-manual",
+  "sys-ntfs-lastaccess-off"
 ]

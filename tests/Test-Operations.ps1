@@ -121,12 +121,12 @@ function Get-CompatibilityContext {[pscustomobject]@{Build=10000;Power='AC';Hard
     Test-Case 'Battery transition is rechecked immediately before a power mutation' {
         function Get-EngineWorkerSource {
             return $fakePrelude+[Environment]::NewLine+@'
-$script:Catalog=@([pscustomobject]@{Id='power-highperf';Name='Power';Hardware='All';Apply={}})
+$script:Catalog=@([pscustomobject]@{Id='power-boost-aggressive';Name='Power';Hardware='All';Apply={}})
 function Get-CompatibilityContext {[pscustomobject]@{Build=22631;Power='AC';Hardware=[pscustomobject]@{Available=$true;IsLaptop=$true}}}
 function Get-AcPowerState {'Battery'}
 '@+[Environment]::NewLine+$workerBody
         }
-        $state=Start-EngineOperation apply @{Ids=@('power-highperf')};$result=Wait-Operation
+        $state=Start-EngineOperation apply @{Ids=@('power-boost-aggressive')};$result=Wait-Operation
         Assert ($result.Error -match 'POLICY_AC' -and $state.BeginCount -eq 0) 'Battery transition reached transaction'
     }
     Test-Case 'Real measurement worker imports bounded synthetic CSV without optimizations' {

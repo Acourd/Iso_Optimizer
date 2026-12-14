@@ -73,7 +73,7 @@ foreach ($f in @(Get-ChildItem -Path $root -Filter '*.ps1' -Recurse -File | Wher
 # 3) Selftest de la GUI (headless) ------------------------------------------
 Write-Host "`n[3/9] Construccion de la GUI (selftest)"
 $env:ISOMETRIA_NOSHOW = '1'
-$out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\IsometryProtocol.ps1" 2>&1
+$out = & powershell -NoProfile -ExecutionPolicy Bypass -STA -File "$root\IsometryProtocol.ps1" 2>&1
 $env:ISOMETRIA_NOSHOW = $null
 $line = ($out | Where-Object { $_ -match 'SELFTEST' } | Select-Object -First 1)
 if ($LASTEXITCODE -eq 0 -and $line) {
@@ -176,73 +176,36 @@ if ($LASTEXITCODE -eq 0) { Ok 'biblioteca, sesiones, graficos y captura con fixt
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\Test-Network.ps1"
 if ($LASTEXITCODE -eq 0) { Ok 'red: TCP, rutas, muestras y DNS con fixtures locales' } else { Bad 'fallaron pruebas de red' }
 
-# 6) Paridad fuentes <-> EXE -------------------------------------------------
-Write-Host "`n[6/9] Paridad fuentes <-> ISO_Optimizer.exe"
+# 6) Integridad de ISOMETRY AETHER v5 (EXE + frontend) -----------------------
+Write-Host "`n[6/9] Integridad de ISOMETRY_v5_AETHER.exe y frontend AETHER"
 try {
-    $exe = Join-Path $root 'ISO_Optimizer.exe'
-    if (-not (Test-Path $exe)) { Bad "no existe ISO_Optimizer.exe (ejecuta build.ps1)" }
+    $exe = Join-Path $root 'ISOMETRY_v5_AETHER.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { Bad "no existe ISOMETRY_v5_AETHER.exe (compila ui-aether con cargo build --release)" }
     else {
-        $bytes = [System.IO.File]::ReadAllBytes($exe)
-        $asm = [System.Reflection.Assembly]::Load($bytes)
-        $stream = $asm.GetManifestResourceStream('script.ps1')
-        if (-not $stream) { Bad "el EXE no contiene el recurso script.ps1" }
-        else {
-            $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
-            $embedded = $reader.ReadToEnd(); $reader.Close()
-            function ConvertTo-Normalized([string]$t) { return ($t -replace "`r`n", "`n") }
-            . "$root\tools\Build-Consolidated.ps1"
-            $expected = ConvertTo-Normalized (New-ConsolidatedSource -Root $root)
-            $emb = ConvertTo-Normalized $embedded
-            if ($emb -eq $expected) { Ok "el EXE embebe el consolidado actual byte a byte (wrapper, recursos y fuentes)" }
-            elseif ($emb.Length -ne $expected.Length) { Bad "EXE desactualizado: consolidado embebido $($emb.Length) chars vs $($expected.Length) esperados (rebuild con build.ps1)" }
-            else {
-                $diffAt = 0
-                $max = [Math]::Min($emb.Length, $expected.Length)
-                while ($diffAt -lt $max -and $emb[$diffAt] -eq $expected[$diffAt]) { $diffAt++ }
-                Bad "EXE desactualizado: primera diferencia en el caracter $diffAt (rebuild con build.ps1)"
-            }
-
-            # Exercise embedded resources without external Profiles/Engine files.
-            # The explicit runtime folder prevents the script host's base directory from being used.
-            $bundleRuntime=Join-Path $script:TestSandbox 'bundle-runtime'
-            New-Item -ItemType Directory -Path $bundleRuntime -Force | Out-Null
-            $bundleScript=Join-Path $script:TestSandbox 'bundle-selftest.ps1'
-            $prefix='$script:RuntimeRoot = '''+$bundleRuntime.Replace("'","''")+''';'+[Environment]::NewLine
-            [IO.File]::WriteAllText($bundleScript,($prefix+$embedded),(New-Object Text.UTF8Encoding($true)))
-            $env:ISOMETRIA_NOSHOW='1'
-            try{$bundleOutput=& powershell -NoProfile -ExecutionPolicy Bypass -File $bundleScript 2>&1;$bundleExit=$LASTEXITCODE}
-            finally{$env:ISOMETRIA_NOSHOW=$null}
-            $bundleLine=($bundleOutput | Where-Object {$_ -match 'SELFTEST:'} | Select-Object -First 1) -replace '.*SELFTEST:\s*',''
-            if($bundleExit -eq 0 -and $bundleLine.Trim() -eq $script:SourceSelftest){Ok 'consolidado sin archivos externos: perfiles, locales y GUI verificados'}
-            else{Bad 'fallo el autoensayo aislado del consolidado';$bundleOutput | Select-Object -Last 8 | ForEach-Object {Write-Host "         $_" -ForegroundColor Red}}
-
-            # Comportamiento real del EXE: se ejecuta headless y se compara su
-            # selftest con el de las fuentes (requiere proceso elevado por el
-            # manifiesto requireAdministrator).
-            $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-            if ($isAdmin) {
-                $selfFile = Join-Path $env:TEMP 'iso_exe_selftest.txt'
-                Remove-Item $selfFile -Force -ErrorAction SilentlyContinue
-                $env:ISOMETRIA_NOSHOW = '1'
-                $env:ISOMETRIA_SELFTEST_FILE = $selfFile
-                try {
-                    $proc = Start-Process -FilePath $exe -PassThru -Wait
-                    $exeExit = $proc.ExitCode
-                } finally {
-                    $env:ISOMETRIA_NOSHOW = $null
-                    $env:ISOMETRIA_SELFTEST_FILE = $null
-                }
-                $exeLine = ''
-                if (Test-Path $selfFile) { $exeLine = ((Get-Content $selfFile -Raw) -replace '^SELFTEST:\s*','').Trim() }
-                Remove-Item $selfFile -Force -ErrorAction SilentlyContinue
-                if ($exeExit -eq 0 -and $exeLine -eq $script:SourceSelftest) { Ok "el EXE ejecutado produce el mismo selftest que las fuentes ($exeLine)" }
-                else { Bad "comportamiento del EXE distinto: exit=$exeExit selftest='$exeLine' (fuente='$($script:SourceSelftest)')" }
-            } else {
-                Write-Host "  [WARN] proceso no elevado: no se pudo ejecutar el EXE headless para comparar comportamiento." -ForegroundColor Yellow
-            }
+        $fi = Get-Item -LiteralPath $exe
+        $hdr = New-Object byte[] 2
+        $fs = [System.IO.File]::OpenRead($exe)
+        try { $read = $fs.Read($hdr, 0, 2) } finally { $fs.Close() }
+        if ($read -eq 2 -and $hdr[0] -eq 0x4D -and $hdr[1] -eq 0x5A -and $fi.Length -gt 1MB) {
+            Ok ("ISOMETRY_v5_AETHER.exe presente y valido ({0:N1} MB)" -f ($fi.Length / 1MB))
+        } else {
+            Bad "ISOMETRY_v5_AETHER.exe corrupto o demasiado pequeno ($($fi.Length) bytes)"
         }
     }
-} catch { Bad "no se pudo verificar el EXE: $($_.Exception.Message)" }
+    $appJs = Join-Path $root 'ui-aether\frontend\app.js'
+    if (Test-Path -LiteralPath $appJs) {
+        $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+        if ($nodeCmd) {
+            & $nodeCmd.Source --check $appJs 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) { Ok "ui-aether/frontend/app.js sintaxis JS valida" }
+            else { Bad "ui-aether/frontend/app.js tiene errores de sintaxis" }
+        } else {
+            Ok "ui-aether/frontend/app.js presente (node no disponible para --check)"
+        }
+    } else {
+        Bad "falta ui-aether/frontend/app.js"
+    }
+} catch { Bad "no se pudo verificar ISOMETRY_v5_AETHER.exe: $($_.Exception.Message)" }
 
 # 7) Perfiles ---------------------------------------------------------------
 Write-Host "`n[7/9] Perfiles"
@@ -312,8 +275,8 @@ try {
 # 9) Firma Authenticode ------------------------------------------------------
 Write-Host "`n[9/9] Firma Authenticode del EXE"
 try {
-    $exePath = Join-Path $root 'ISO_Optimizer.exe'
-    if (-not (Test-Path $exePath)) { Bad "no existe ISO_Optimizer.exe" }
+    $exePath = Join-Path $root 'ISOMETRY_v5_AETHER.exe'
+    if (-not (Test-Path $exePath)) { Bad "no existe ISOMETRY_v5_AETHER.exe" }
     else {
         $sig = Get-AuthenticodeSignature -FilePath $exePath
         if ($sig.Status -eq 'Valid') { Ok "firma valida: $($sig.SignerCertificate.Subject)" }

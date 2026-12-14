@@ -29,7 +29,7 @@ function New-GameTile($Game,[bool]$Compact=$false){
     return $card
 }
 function Set-ExperienceNavigation([string]$Key){
-    foreach($navKey in $navMap.Keys){$nav=$navMap[$navKey];$active=$navKey -eq $Key;$nav.Background=B $(if($active){$Palette.Card}else{'#00000000'});if($nav.Tag.Name){$nav.Tag.Name.Foreground=B $(if($active){$Palette.Accent}else{$Palette.TextDim})};if($nav.Tag.Index){$nav.Tag.Index.Foreground=B $(if($active){$Palette.Accent}else{$Palette.TextFaint})}}
+    foreach($navKey in $navMap.Keys){$nav=$navMap[$navKey];$active=$navKey -eq $Key;$nav.Background=B $(if($active){$Palette.Card}else{'#00000000'});if($nav.Tag.Name){$nav.Tag.Name.Foreground=B $(if($active){$Palette.Accent}else{$Palette.TextDim})};if($nav.Tag.IconPath){$nav.Tag.IconPath.Stroke=B $(if($active){$Palette.Accent}else{$Palette.TextFaint})}elseif($nav.Tag.Index){$nav.Tag.Index.Foreground=B $(if($active){$Palette.Accent}else{$Palette.TextFaint})}}
 }
 function Show-ExperiencePage([string]$Key){
     foreach($panel in @($homePanel,$listPanel,$networkPanel,$cleanerPanel,$livePanel,$measurePanel,$gamesPanel,$experienceLibrary,$experienceSession)){$panel.Visibility='Collapsed'}
@@ -39,7 +39,7 @@ function Show-ExperiencePage([string]$Key){
 }
 # Replace the old tweak-first landing page with a task-oriented workspace.
 $homeSP.Children.Clear();$homeScroll.Margin='22,20,16,18'
-$xpHero=New-ExperienceCard '#162332';$xpHero.Padding='24';$xpHero.Margin='0,0,0,18'
+$xpHero=New-ExperienceCard $(if($Palette.IsLight){$Palette.Card}else{'#162332'});$xpHero.Padding='24';$xpHero.Margin='0,0,0,18'
 $heroLayout=New-Object Windows.Controls.Grid;$heroLayout.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$heroLayout.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$heroLayout.ColumnDefinitions[1].Width=[Windows.GridLength]::new(210)
 $heroCopy=New-Object Windows.Controls.StackPanel;$heroCopy.Margin='0,0,24,0'
 [void]$heroCopy.Children.Add((New-WorkflowText 'ISOMETRY / PERFORMANCE WORKSPACE' 10 $Palette.Accent '0,0,0,12'))
@@ -51,7 +51,8 @@ $script:ExperienceScanButton=New-ExperienceAction (Get-Locale 'XP_SCAN') {Refres
 [void]$heroActions.Children.Add((New-ExperienceAction (Get-Locale 'XP_LIBRARY') {Set-CategoryFilter '__library'} -Width 180))
 [void]$heroCopy.Children.Add($heroActions);[void]$heroLayout.Children.Add($heroCopy)
 $heroBadge=New-Object Windows.Controls.StackPanel;$heroBadge.VerticalAlignment='Center';[Windows.Controls.Grid]::SetColumn($heroBadge,1)
-$gameGlyph=New-Object Windows.Controls.TextBlock;$gameGlyph.Text=[string][char]0xE7FC;$gameGlyph.FontFamily=$script:IconFontFamily;$gameGlyph.FontSize=64;$gameGlyph.Foreground=B $Palette.Accent;$gameGlyph.HorizontalAlignment='Center';$gameGlyph.Margin='0,0,0,14'
+$gameGlyph=New-VectorIcon -Name 'games' -Size 58 -Color $Palette.Accent -StrokeThickness 1.6
+$gameGlyph.HorizontalAlignment='Center';$gameGlyph.Margin='0,0,0,14'
 [void]$heroBadge.Children.Add($gameGlyph)
 $script:ExperienceHeroStatus=New-WorkflowText (Get-Locale 'XP_SCAN_HINT') 12 $Palette.TextDim '0';$script:ExperienceHeroStatus.TextAlignment='Center';[void]$heroBadge.Children.Add($script:ExperienceHeroStatus);[void]$heroLayout.Children.Add($heroBadge)
 $xpHero.Add_SizeChanged({
@@ -69,6 +70,62 @@ foreach($key in @('CPU','RAM','GAMES')){
     $value=New-ExperienceTitle '—' 25;[void]$stack.Children.Add($value);$script:ExperienceMetrics[$key]=$value;$card.Child=$stack;[void]$metricGrid.Children.Add($card)
 }
 [void]$homeSP.Children.Add($metricGrid)
+
+# --- BENTO QUICK-ACTION STRIP (RAM Standby, NVIDIA .nip, Dominios) ---
+$bentoGrid=New-Object Windows.Controls.Primitives.UniformGrid;$bentoGrid.Columns=3;$bentoGrid.Margin='0,6,0,6'
+
+# Bento 1: RAM Standby
+$bRamCard=New-ExperienceCard
+$bRamSP=New-Object Windows.Controls.StackPanel
+$bRamTop=New-Object Windows.Controls.StackPanel;$bRamTop.Orientation='Horizontal';$bRamTop.Margin='0,0,0,8'
+$bRamIc=New-VectorIcon -Name 'bolt' -Size 15 -Color $Palette.Accent -StrokeThickness 1.8;$bRamIc.Margin='0,0,8,0';$bRamIc.VerticalAlignment='Center'
+[void]$bRamTop.Children.Add($bRamIc)
+[void]$bRamTop.Children.Add((New-WorkflowText 'RAM STANDBY' 10 $Palette.TextDim '0'))
+[void]$bRamSP.Children.Add($bRamTop)
+$bRamSt=Get-RamStats
+[void]$bRamSP.Children.Add((New-ExperienceTitle ("$($bRamSt.UsedGB) / $($bRamSt.TotalGB) GB") 18))
+[void]$bRamSP.Children.Add((New-ExperienceAction $(if($script:Lang -eq 'EN'){'Purge Standby RAM'}else{'Purgar RAM Standby'}) { if(-not $script:OperationBusy){ Start-UIEngineOperation 'ram' } } -Primary -Width 175))
+$bRamCard.Child=$bRamSP;[void]$bentoGrid.Children.Add($bRamCard)
+
+# Bento 2: NVIDIA .nip
+$bNipCard=New-ExperienceCard
+$bNipSP=New-Object Windows.Controls.StackPanel
+$bNipTop=New-Object Windows.Controls.StackPanel;$bNipTop.Orientation='Horizontal';$bNipTop.Margin='0,0,0,8'
+$bNipIc=New-VectorIcon -Name 'gpu' -Size 15 -Color $Palette.Accent -StrokeThickness 1.8;$bNipIc.Margin='0,0,8,0';$bNipIc.VerticalAlignment='Center'
+[void]$bNipTop.Children.Add($bNipIc)
+[void]$bNipTop.Children.Add((New-WorkflowText 'NVIDIA PROFILE (.NIP)' 10 $Palette.TextDim '0'))
+[void]$bNipSP.Children.Add($bNipTop)
+$bNipBase = if($script:IsConsolidated){ Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) } else { Split-Path -Parent $PSScriptRoot }
+$bNipDir = Join-Path $bNipBase 'Profiles\NIP'
+$bNipCount = if(Test-Path -LiteralPath $bNipDir){ @(Get-ChildItem -LiteralPath $bNipDir -Filter '*.nip' -ErrorAction SilentlyContinue).Count } else { 0 }
+[void]$bNipSP.Children.Add((New-ExperienceTitle ("$bNipCount " + $(if($script:Lang -eq 'EN'){'profiles ready'}else{'perfiles listos'})) 18))
+[void]$bNipSP.Children.Add((New-ExperienceAction $(if($script:Lang -eq 'EN'){'Open .nip Tools'}else{'Abrir perfiles .nip'}) { Set-CategoryFilter '__live' } -Width 175))
+$bNipCard.Child=$bNipSP;[void]$bentoGrid.Children.Add($bNipCard)
+
+# Bento 3: Accesos por Dominio
+$bDomCard=New-ExperienceCard
+$bDomSP=New-Object Windows.Controls.StackPanel
+$bDomTop=New-Object Windows.Controls.StackPanel;$bDomTop.Orientation='Horizontal';$bDomTop.Margin='0,0,0,8'
+$bDomIc=New-VectorIcon -Name 'tuner' -Size 15 -Color $Palette.Accent -StrokeThickness 1.8;$bDomIc.Margin='0,0,8,0';$bDomIc.VerticalAlignment='Center'
+[void]$bDomTop.Children.Add($bDomIc)
+[void]$bDomTop.Children.Add((New-WorkflowText $(if($script:Lang -eq 'EN'){'QUICK DOMAINS'}else{'ACCESO POR DOMINIO'}) 10 $Palette.TextDim '0'))
+[void]$bDomSP.Children.Add($bDomTop)
+$bDomWrap=New-Object Windows.Controls.WrapPanel;$bDomWrap.Margin='0,4,0,0'
+foreach($dom in @(
+    @{Key='Gráficos';Label='GPU'},
+    @{Key='Rendimiento';Label='CPU'},
+    @{Key='Conectividad';Label=$(if($script:Lang -eq 'EN'){'Net'}else{'Red'})},
+    @{Key='__cleaner';Label=$(if($script:Lang -eq 'EN'){'Clean'}else{'Limpiar'})}
+)){
+    $db=New-ChButton -Text $dom.Label -W 78 -H 32 -FS 10.5
+    $db.Margin='0,0,6,6';$db.Tag.DomKey=$dom.Key
+    $db.Add_Click({ Set-CategoryFilter $args[0].Tag.DomKey })
+    [void]$bDomWrap.Children.Add($db)
+}
+[void]$bDomSP.Children.Add($bDomWrap)
+$bDomCard.Child=$bDomSP;[void]$bentoGrid.Children.Add($bDomCard)
+
+[void]$homeSP.Children.Add($bentoGrid)
 $goalBar=New-Object Windows.Controls.WrapPanel;$goalBar.Margin='0,10,0,14';$script:ExperienceGoalButtons=@{}
 foreach($goal in @('Balanced','Competitive','Streaming')){
     $button=New-ExperienceAction (Get-Locale ('XP_GOAL_'+$goal.ToUpperInvariant())) {if($script:GameSessionActive -or $script:OperationBusy){return};$script:GamingGoal=$args[0].Tag.Goal;Refresh-Experience} -Width 180
@@ -147,7 +204,7 @@ function Update-ExperienceLibrary {
         if(-not $query -or $game.Name.IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -ge 0){[void]$script:ExperienceLibraryTiles.Children.Add((New-GameTile $game))}
     }
     foreach($game in @($games | Select-Object -First 3)){[void]$script:ExperienceHomeLibrary.Children.Add((New-GameTile $game $true))}
-    $addCard=New-ExperienceCard '#111A24';$addCard.Width=300;$addCard.MinHeight=210
+    $addCard=New-ExperienceCard $(if($Palette.IsLight){$Palette.Panel}else{'#111A24'});$addCard.Width=300;$addCard.MinHeight=210
     $addStack=New-Object Windows.Controls.StackPanel
     [void]$addStack.Children.Add((New-ExperienceTitle '+' 38))
     [void]$addStack.Children.Add((New-WorkflowText (Get-Locale 'XP_ADD_GAME_SUB') 12))
@@ -203,6 +260,7 @@ function Update-ExperienceSession {
 function Refresh-Experience {
     if($script:OperationBusy){return}
     if($script:GameSessionActive){Set-ExperienceMessage (Get-Locale 'SESSION_STOP_FIRST');return}
+    $script:ExperienceHeroStatus.Text = if($script:Lang -eq 'EN'){'Scanning system and games...'}else{'Analizando equipo y juegos...'}
     Start-UIEngineOperation 'product-scan' @{Goal=$script:GamingGoal}
 }
 function Launch-ExperienceGame {

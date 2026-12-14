@@ -53,27 +53,6 @@ $script:Catalog = @(
 
     # ====================== ENERGIA ======================
     [pscustomobject]@{
-        Id='power-highperf'; Name='Plan de energia: Alto rendimiento'; Name_EN='Power Plan: High Performance'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
-        Why='Evita que la CPU baje de frecuencia entre inputs (downclock = pico de latencia al responder). En laptop, usalo enchufado; en bateria sube consumo y temperatura.'
-        Why_EN='Prevents CPU from downclocking between inputs (downclock = latency spike on response). On laptops, use plugged in; on battery it increases power draw and heat.'
-        Apply={ param($id)
-            $cur=Get-ActivePowerSchemeGuid
-            if (-not $cur) { throw 'No se pudo capturar el plan de energia activo' }
-            Invoke-TweakCmd -TweakId $id -Action 'power.setactive' -ApplyParams @{ Scheme='SCHEME_MIN' } -RevertParams @{ Scheme=$cur }
-        }
-    }
-    [pscustomobject]@{
-        Id='power-plan-ultimate'; Name='Activar Ultimate Performance Plan'; Name_EN='Enable Ultimate Performance Plan'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Plan oculto de Windows sin ahorro de energia. En LAPTOP cocina el equipo si lo dejas en bateria -> thermal throttling -> PEOR latencia. Solo enchufado.'
-        Why_EN='Hidden Windows power plan with zero power saving. On LAPTOPS it overheats the device if used on battery -> thermal throttling -> WORSE latency. Plugged in only.'
-        Apply={ param($id)
-            $cur=Get-ActivePowerSchemeGuid
-            if (-not $cur) { throw 'No se pudo capturar el plan de energia activo' }
-            $created = [guid]::NewGuid().ToString()
-            Invoke-TweakCmd -TweakId $id -Action 'power.ultimate' -ApplyParams @{ Created=$created } -RevertParams @{ Previous=$cur; Created=$created }
-        }
-    }
-    [pscustomobject]@{
         Id='power-usb-suspend-off'; Name='Desactivar suspension selectiva USB'; Name_EN='Disable USB Selective Suspend'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
         Why='Impide que Windows apague puertos USB para ahorrar -> evita micro-cortes del raton/teclado.'
         Why_EN='Prevents Windows from shutting down USB ports to save power -> avoids micro-stutters in mouse/keyboard inputs.'
@@ -380,16 +359,13 @@ $script:Catalog = @(
 
     # ====================== JUEGOS ======================
     [pscustomobject]@{
-        Id='game-valorant-priority'; Name='Perfil: Valorant (Prioridad CPU)'; Name_EN='Profile: Valorant (High CPU Priority)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Fuerza CpuPriorityClass=High para VALORANT via IFEO. Asigna mayor cuota de tiempo de CPU al juego.'
-        Why_EN='Forces CpuPriorityClass=High for VALORANT via IFEO. Allocates more CPU time to the game.'
-        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord }
-    }
-    [pscustomobject]@{
-        Id='game-valorant-iopriority'; Name='Perfil: Valorant (Prioridad I/O)'; Name_EN='Profile: Valorant (High I/O Priority)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='Fuerza IoPriority=3 (High) via IFEO para VALORANT-Win64-Shipping.exe. Da prioridad de lectura de disco al juego al cargar mapas y texturas.'
-        Why_EN='Forces IoPriority=3 (High) via IFEO for VALORANT. Gives disk read priority to the game when loading.'
-        Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord }
+        Id='game-valorant-priority'; Name='VALORANT (Prioridad CPU + I/O)'; Name_EN='VALORANT (CPU + I/O Priority)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Fuerza prioridad alta de CPU (CpuPriorityClass=3) y Disco (IoPriority=3) via IFEO para VALORANT-Win64-Shipping.exe. Mejora estabilidad de frametimes y carga de mapas.'
+        Why_EN='Forces High CPU (CpuPriorityClass=3) and Disk I/O (IoPriority=3) priority via IFEO for VALORANT-Win64-Shipping.exe. Improves frametime stability and map loading.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'CpuPriorityClass' -Value 3 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\VALORANT-Win64-Shipping.exe\PerfOptions' -Name 'IoPriority' -Value 3 -Type DWord
+        }
     }
     [pscustomobject]@{
         Id='game-dvr-off'; Name='Desactivar Game DVR / Game Bar'; Name_EN='Disable Game DVR / Game Bar'; Category='Rendimiento'; Category_EN='Performance'; Risk='Safe'; Hardware='All'; Default=$true
@@ -601,7 +577,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='game-warzone-priority'; Name='Perfil: Warzone / Call of Duty'; Name_EN='Profile: Warzone / Call of Duty'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-warzone-priority'; Name='Call of Duty / Warzone (CPU + I/O)'; Name_EN='Call of Duty / Warzone (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para cod.exe (Call of Duty / Warzone).'
         Why_EN='Forces High CPU and Disk priority (IFEO) for cod.exe (Call of Duty / Warzone).'
         Apply={ param($id)
@@ -610,7 +586,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='game-fc24-priority'; Name='Perfil: EA Sports FC 24'; Name_EN='Profile: EA Sports FC 24'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-fc24-priority'; Name='EA Sports FC 24 (CPU + I/O)'; Name_EN='EA Sports FC 24 (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FC24.exe.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for FC24.exe.'
         Apply={ param($id)
@@ -619,7 +595,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='game-fivem-priority'; Name='Perfil: FiveM (GTA V)'; Name_EN='Profile: FiveM (GTA V)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-fivem-priority'; Name='FiveM / GTA V (CPU + I/O)'; Name_EN='FiveM / GTA V (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para los procesos de FiveM.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for FiveM processes.'
         Apply={ param($id)
@@ -628,7 +604,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='game-fortnite-priority'; Name='Perfil: Fortnite'; Name_EN='Profile: Fortnite'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-fortnite-priority'; Name='Fortnite (CPU + I/O)'; Name_EN='Fortnite (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para FortniteClient-Win64-Shipping.exe.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for Fortnite.'
         Apply={ param($id)
@@ -637,7 +613,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='game-thefinals-priority'; Name='Perfil: The Finals'; Name_EN='Profile: The Finals'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-thefinals-priority'; Name='The Finals (CPU + I/O)'; Name_EN='The Finals (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para Discovery.exe (The Finals).'
         Why_EN='Forces High CPU and Disk priority (IFEO) for Discovery.exe (The Finals).'
         Apply={ param($id)
@@ -646,7 +622,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='game-cs2-priority'; Name='Perfil: CS2 (Counter-Strike 2)'; Name_EN='Profile: CS2 (Counter-Strike 2)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-cs2-priority'; Name='Counter-Strike 2 (CPU + I/O)'; Name_EN='Counter-Strike 2 (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para cs2.exe.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for cs2.exe.'
         Apply={ param($id)
@@ -655,7 +631,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='game-apex-priority'; Name='Perfil: Apex Legends'; Name_EN='Profile: Apex Legends'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='game-apex-priority'; Name='Apex Legends (CPU + I/O)'; Name_EN='Apex Legends (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='Fuerza prioridad alta de CPU y Disco (IFEO) para r5apex.exe.'
         Why_EN='Forces High CPU and Disk priority (IFEO) for r5apex.exe.'
         Apply={ param($id)
@@ -664,7 +640,7 @@ $script:Catalog = @(
         }
     }
     [pscustomobject]@{
-        Id='pack-allgames-priority'; Name='Macro: Todos los Juegos Competitivos'; Name_EN='Macro: All Competitive Games'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
+        Id='pack-allgames-priority'; Name='Todos los Juegos Competitivos (CPU + I/O)'; Name_EN='All Competitive Games (CPU + I/O)'; Category='Perfiles'; Category_EN='Profiles'; Risk='Safe'; Hardware='All'; Default=$false
         Why='[MACRO] Aplica prioridad alta de CPU y Disco (IFEO) a Valorant, CS2, Apex, Warzone, FC24, FiveM, Fortnite y The Finals de un solo golpe.'
         Why_EN='[MACRO] Applies High CPU and Disk priority (IFEO) to Valorant, CS2, Apex, Warzone, FC24, FiveM, Fortnite and The Finals at once.'
         Apply={ param($id)
@@ -860,6 +836,52 @@ $script:Catalog = @(
                 Set-RegValue -TweakId $id -Path $p -Name 'TcpAckFrequency' -Value 1 -Type DWord
                 Set-RegValue -TweakId $id -Path $p -Name 'TCPNoDelay' -Value 1 -Type DWord
             }
+        }
+    }
+    [pscustomobject]@{
+        Id='sys-hvci-off'; Name='Desactivar Integridad de memoria (HVCI / Core Isolation)'; Name_EN='Disable Memory Integrity (HVCI / Core Isolation)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Desactiva HVCI (Hypervisor-Enforced Code Integrity) sin apagar Hyper-V/WSL2. Reduce sobrecarga en juegos manteniendo virtualizacion disponible. Requiere reinicio. Reversible via journal.'
+        Why_EN='Disables HVCI (Hypervisor-Enforced Code Integrity) without turning off Hyper-V/WSL2. Reduces gaming overhead while keeping virtualization available. Requires reboot. Reversible via journal.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard' -Name 'HypervisorEnforcedCodeIntegrity' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' -Name 'Enabled' -Value 0 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='gfx-windowed-flip-on'; Name='Optimizaciones para juegos en ventana (DXGI Flip Model)'; Name_EN='Optimizations for Windowed Games (DXGI Flip Model)'; Category='Gráficos'; Category_EN='Graphics'; Risk='Safe'; Hardware='All'; Default=$false
+        Why='Activa SwapEffectUpgradeEnable=1 en DirectXUserGlobalSettings para usar Flip Model y reducir latencia en juegos en ventana sin bordes en Windows 11.'
+        Why_EN='Enables SwapEffectUpgradeEnable=1 in DirectXUserGlobalSettings to use Flip Model and reduce borderless windowed latency on Windows 11.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' -Name 'DirectXUserGlobalSettings' -Value 'SwapEffectUpgradeEnable=1;' -Type String
+        }
+    }
+    [pscustomobject]@{
+        Id='nv-silk-unhide'; Name='NVIDIA: habilitar opcion SILK / Smoothness (FTS)'; Name_EN='NVIDIA: Unhide SILK / Smoothness Option (FTS)'; Category='Gráficos'; Category_EN='Graphics'; Risk='Safe'; Hardware='NVIDIA'; Default=$false
+        Why='Habilita la clave EnableRID61684 en nvlddmkm\FTS para exponer ajustes avanzados de suavizado/latencia en el driver NVIDIA.'
+        Why_EN='Enables EnableRID61684 under nvlddmkm\FTS to expose advanced smoothness/latency settings in the NVIDIA driver.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\FTS' -Name 'EnableRID61684' -Value 1 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='io-data-queue-16'; Name='Perifericos: colas de teclado y raton en 16'; Name_EN='Peripherals: Keyboard & Mouse Data Queue Size 16'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='Reduce MouseDataQueueSize y KeyboardDataQueueSize a 16 (0x10) para acotar el buffer de entrada en ratones de alto polling rate. Requiere reinicio. Reversible via journal.'
+        Why_EN='Sets MouseDataQueueSize and KeyboardDataQueueSize to 16 (0x10) to tighten input buffering on high polling-rate mice. Requires reboot. Reversible via journal.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\kbdclass\Parameters' -Name 'KeyboardDataQueueSize' -Value 16 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\mouclass\Parameters' -Name 'MouseDataQueueSize' -Value 16 -Type DWord
+        }
+    }
+    [pscustomobject]@{
+        Id='amd-safe-tweaks'; Name='AMD: ajustes seguros de driver (sin Chill/Boost/Telemetria)'; Name_EN='AMD: Safe Driver Tweaks (Chill/Boost/Telemetry Off)'; Category='Gráficos'; Category_EN='Graphics'; Risk='Safe'; Hardware='AMDGpu'; Default=$false
+        Why='Desactiva telemetria/animaciones de Adrenalin, Radeon Chill y Radeon Boost sin tocar ULPS ni forzar relojes fijos. Reversible via journal.'
+        Why_EN='Disables Adrenalin telemetry/animations, Radeon Chill, and Radeon Boost without touching ULPS or forcing fixed clocks. Reversible via journal.'
+        Apply={ param($id)
+            Set-RegValue -TweakId $id -Path 'HKCU:\Software\AMD\CN' -Name 'AutoUpdate' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKCU:\Software\AMD\CN' -Name 'AllowWebContent' -Value 'false' -Type String
+            Set-RegValue -TweakId $id -Path 'HKCU:\Software\AMD\CN' -Name 'AnimationEffect' -Value 'false' -Type String
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000' -Name 'KMD_ChillEnabled' -Value 0 -Type DWord
+            Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000' -Name 'KMD_RadeonBoostEnabled' -Value 0 -Type DWord
         }
     }
 )

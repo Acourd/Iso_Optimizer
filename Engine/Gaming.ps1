@@ -39,8 +39,9 @@ function Get-SteamRoots {
     return @($roots.ToArray() | Select-Object -Unique)
 }
 function Get-GameLibrary {
-    param([string[]]$SteamRoots=$null,[string]$EpicRoot='', [string]$ManualFile='')
+    param([string[]]$SteamRoots=$null,[string]$EpicRoot='', [string]$ManualFile='', [string]$RiotFile='')
     $games=@{};$errors=0
+    $allowAutoRiot = ($null -eq $SteamRoots) -or (-not [string]::IsNullOrWhiteSpace($RiotFile))
     if($null -eq $SteamRoots){$SteamRoots=@(Get-SteamRoots)}
     foreach($steam in $SteamRoots){
         try{$steam=Get-LocalGamePath $steam}catch{$errors++;continue}
@@ -75,6 +76,36 @@ function Get-GameLibrary {
             $games[$key]=[pscustomobject]@{Key=$key;Name=[string]$item.DisplayName;Platform='Epic';PlatformId=($parts -join ':');InstallDir=$install;Executable='';LaunchTarget=('com.epicgames.launcher://apps/'+[uri]::EscapeDataString(($parts -join ':'))+'?action=launch&silent=true');ArtPath=''}
         }catch{$errors++}
     }}
+    if($allowAutoRiot){
+        if(-not $RiotFile -and $env:ProgramData){$RiotFile=Join-Path $env:ProgramData 'Riot Games\RiotClientInstalls.json'}
+        if($RiotFile -and (Test-Path -LiteralPath $RiotFile)){
+            try{
+                $riot=Read-GameText $RiotFile | ConvertFrom-Json -ErrorAction Stop
+                if($riot.associated_client){
+                    foreach($prop in $riot.associated_client.PSObject.Properties){
+                        try{
+                            $dir=Get-LocalGamePath $prop.Name
+                            if(-not (Test-Path -LiteralPath $dir -PathType Container)){continue}
+                            $exe=''
+                            foreach($cand in @('VALORANT.exe','LeagueClient.exe','RiotClientServices.exe')){
+                                $cPath=Join-Path $dir $cand
+                                if(Test-Path -LiteralPath $cPath -PathType Leaf){$exe=$cPath;break}
+                            }
+                            if(-not $exe){
+                                $found=Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '(?i)unins|crash|helper' } | Select-Object -First 1
+                                if($found){$exe=$found.FullName}
+                            }
+                            if(-not $exe){continue}
+                            $gName=[IO.Path]::GetFileNameWithoutExtension($exe)
+                            if($gName -eq 'LeagueClient'){$gName='League of Legends'}
+                            $key='riot:'+$gName.ToLowerInvariant().Replace(' ','_')
+                            $games[$key]=[pscustomobject]@{Key=$key;Name=$gName;Platform='Riot';PlatformId=$gName;InstallDir=$dir;Executable=$exe;LaunchTarget=$exe;ArtPath=''}
+                        }catch{$errors++}
+                    }
+                }
+            }catch{$errors++}
+        }
+    }
     if($ManualFile -and (Test-Path -LiteralPath $ManualFile)){
         try{
             $data=Read-GameText $ManualFile | ConvertFrom-Json -ErrorAction Stop
@@ -102,6 +133,7 @@ function Save-ManualGame([string]$File,[string]$Executable){
 function Test-GameLaunchTarget($Game){
     if($Game.Platform -eq 'Steam'){return ($Game.PlatformId -match '^[0-9]{1,12}$' -and $Game.LaunchTarget -ceq "steam://rungameid/$($Game.PlatformId)")}
     if($Game.Platform -eq 'Epic'){return ($Game.PlatformId -match '^[A-Za-z0-9_-]{1,150}:[A-Za-z0-9_-]{1,150}:[A-Za-z0-9_-]{1,150}$' -and $Game.LaunchTarget -ceq ('com.epicgames.launcher://apps/'+[uri]::EscapeDataString($Game.PlatformId)+'?action=launch&silent=true'))}
+    if($Game.Platform -eq 'Riot'){try{return ((Get-LocalGamePath $Game.LaunchTarget) -eq $Game.Executable -and [IO.Path]::GetExtension($Game.Executable) -eq '.exe' -and (Test-Path -LiteralPath $Game.Executable -PathType Leaf))}catch{return $false}}
     try{return ($Game.Platform -eq 'Local' -and (Get-LocalGamePath $Game.LaunchTarget) -eq $Game.Executable -and [IO.Path]::GetExtension($Game.Executable) -eq '.exe' -and (Test-Path -LiteralPath $Game.Executable -PathType Leaf))}catch{return $false}
 }
 function Start-GameFromLibrary($Game){

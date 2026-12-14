@@ -23,11 +23,11 @@ try{
         Assert (-not (Get-TweakEligibility (Tweak 'game-mode-on') $context).Allowed) 'Unsupported Windows accepted'
     }
     Test-Case 'Aggressive laptop power options require known AC power' {
-        foreach($power in @('Battery','Unknown')){foreach($id in @('power-highperf','power-plan-ultimate','power-boost-aggressive','cpu-unpark')){
+        foreach($power in @('Battery','Unknown')){foreach($id in @('power-boost-aggressive','cpu-unpark')){
             $context=Test-Context;$context.Power=$power
             Assert ((Get-TweakEligibility (Tweak $id) $context).Reasons -contains 'POLICY_AC') "Power guard missing: $id"
         }}
-        Assert (Get-TweakEligibility (Tweak 'power-highperf') (Test-Context)).Allowed 'AC option incorrectly blocked'
+        Assert (Get-TweakEligibility (Tweak 'power-boost-aggressive') (Test-Context)).Allowed 'AC option incorrectly blocked'
     }
     Test-Case 'Hardware and Windows 11 eligibility enforced independently' {
         $context=Test-Context;$context.Hardware.HasNvidia=$false
@@ -41,9 +41,9 @@ try{
         $plan=New-OptimizationPlan -Ids @($info.Id) -Context (Test-Context)
         Assert (-not $plan.CanApply -and $plan.Blocked -eq 1) 'Informational tweak accepted'
     }
-    Test-Case 'Two active power plans conflict and duplicates normalize in catalog order' {
-        $plan=New-OptimizationPlan -Ids @('power-plan-ultimate','power-highperf','power-highperf') -Context (Test-Context)
-        Assert ($plan.Items.Count -eq 2 -and $plan.Items[0].Id -eq 'power-highperf' -and $plan.Conflicts -contains 'POLICY_POWER_CONFLICT' -and -not $plan.CanApply) 'Plan conflict/order missing'
+    Test-Case 'Conflicting TCP autotuning options conflict and duplicates normalize in catalog order' {
+        $plan=New-OptimizationPlan -Ids @('net-autotuning-off','net-autotuning-normal','net-autotuning-normal') -Context (Test-Context)
+        Assert ($plan.Items.Count -eq 2 -and $plan.Items[0].Id -eq 'net-autotuning-normal' -and $plan.Conflicts -contains 'POLICY_TCP_CONFLICT' -and -not $plan.CanApply) 'Plan conflict/order missing'
     }
     Test-Case 'Preview reads exact literals including zero without executing Apply' {
         $t=[pscustomobject]@{Id='fixture';Apply={Set-RegValue -Path 'HKCU:\Fixture' -Name 'N' -Value 0 -Type DWord;throw 'Must not run'}}

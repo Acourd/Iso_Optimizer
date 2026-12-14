@@ -23,7 +23,7 @@ function Get-TweakEligibility {
         if(-not $matches){$reasons.Add('POLICY_HARDWARE')}
     }
     if($Tweak.Id -eq 'sys-global-timer-res' -and $Context.Build -lt 22000){$reasons.Add('POLICY_WIN11')}
-    $requiresAc=$Tweak.Id -in @('power-highperf','power-plan-ultimate','power-boost-aggressive','cpu-unpark')
+    $requiresAc=$Tweak.Id -in @('power-boost-aggressive','cpu-unpark')
     if($requiresAc -and $Context.Hardware.IsLaptop -and $Context.Power -ne 'AC'){$reasons.Add('POLICY_AC')}
     return [pscustomobject]@{Allowed=($reasons.Count -eq 0);Reasons=@($reasons.ToArray());RequiresAc=$requiresAc;Evidence='POLICY_UNMEASURED'}
 }
@@ -100,7 +100,6 @@ function New-OptimizationPlan {
         }
         $items.Add([pscustomobject]@{Id=$t.Id;Tweak=$t;Eligibility=$eligibility;Resources=$resources;Restart=(($t.Why+' '+$t.Why_EN) -match '(?i)reinicio|reboot')})
     }
-    if($wanted.ContainsKey('power-highperf') -and $wanted.ContainsKey('power-plan-ultimate')){$conflicts.Add('POLICY_POWER_CONFLICT')}
     return [pscustomobject]@{CreatedUtc=[datetime]::UtcNow.ToString('o');Context=$Context;Items=@($items.ToArray());Blocked=@($items | Where-Object {-not $_.Eligibility.Allowed}).Count;Conflicts=@($conflicts.ToArray());Overlaps=@($overlaps.ToArray());CanApply=($items.Count -gt 0 -and @($items | Where-Object {-not $_.Eligibility.Allowed}).Count -eq 0 -and $conflicts.Count -eq 0)}
 }
 function Assert-OptimizationPlan($Plan){

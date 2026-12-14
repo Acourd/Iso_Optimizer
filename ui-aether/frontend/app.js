@@ -1,0 +1,1726 @@
+const invoke = window.__TAURI__?.core?.invoke;
+
+const ICONS = {
+  ALL: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>',
+  CPU: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>',
+  GPU: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><circle cx="9.5" cy="12" r="3"/><path d="M9.5 9v6M6.5 12h6M16 9.5v5M18.5 10.5v3"/></svg>',
+  SYS: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  NET: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3c2.5 3 2.5 15 0 18-2.5-3-2.5-15 0-18"/></svg>',
+  GAME: '<svg viewBox="0 0 24 24"><path d="M6.5 8h11a3.5 3.5 0 0 1 3.5 3.5l-.8 5a2 2 0 0 1-3.4.8L14.5 15h-5l-2.3 2.3a2 2 0 0 1-3.4-.8l-.8-5A3.5 3.5 0 0 1 6.5 8z"/></svg>',
+  EXP: '<svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18l-5-9V3M8 15h8"/></svg>',
+  SHIELD: '<svg viewBox="0 0 24 24"><path d="M12 3 19 6v5.5c0 4.7-3 8.3-7 9.5-4-1.2-7-4.8-7-9.5V6z"/></svg>',
+  BOLT: '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  STREAM: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
+  SUN: '<path d="M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4"/><circle cx="12" cy="12" r="4"/>',
+  MOON: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
+  CHECK: '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>',
+  CIRCLE: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>',
+  WARN: '<svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
+  UNDO: '<svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/></svg>'
+};
+
+const RISK_META = {
+  Safe: { icon: 'CHECK', es: 'Seguro', en: 'Safe' },
+  Medium: { icon: 'WARN', es: 'Medio', en: 'Medium' },
+  High: { icon: 'BOLT', es: 'Avanzado', en: 'High' },
+  Danger: { icon: 'WARN', es: 'Peligro', en: 'Danger' }
+};
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function getCatIcon(catEn) {
+  const c = (catEn || '').toLowerCase();
+  if (c.includes('perf')) return ICONS.CPU;
+  if (c.includes('graph')) return ICONS.GPU;
+  if (c.includes('sys')) return ICONS.SYS;
+  if (c.includes('conn') || c.includes('net')) return ICONS.NET;
+  if (c.includes('prof')) return ICONS.GAME;
+  if (c.includes('exp')) return ICONS.EXP;
+  return ICONS.ALL;
+}
+
+const i18n = {
+  es: {
+    nav_home: 'Resumen', nav_tweaks: 'Ajustes', nav_power: 'Energía', nav_gpu: 'Gráfica', nav_system: 'Sistema',
+    cmdk_ph: 'Buscar...', pop_color: 'Paleta sobria', pop_lang: 'Idioma',
+    home_eyebrow: 'DIAGNÓSTICO ACTIVO DE EQUIPO',
+    home_title: 'Optimiza Windows con precisión, sin procesos residentes.',
+    home_sub: 'Selecciona una misión preconfigurada o inspecciona cada contrato antes de aplicarlo.',
+    btn_review_cat: 'Revisar en Catálogo', btn_apply_mission: 'Aplicar misión',
+    ring_title: 'ESTADO DEL SISTEMA', ring_sub: 'Journal firmado · Rollback en 1 clic',
+    btn_restore_short: 'Punto seguro', btn_refresh: 'Actualizar',
+    dossier_hw: 'FICHA DE HARDWARE', kv_cpu: 'Procesador', kv_gpu: 'Gráfica', kv_ram: 'Memoria',
+    sec_games: 'JUEGOS DETECTADOS', nv_curated: 'Perfil propio',
+    nv_home_desc: 'Sintetizador clean-room adaptativo a tus Hz para RTX y GTX + restauración NVAPI en 1 clic.',
+    open_nvidia_mod: 'Abrir estudio de Gráfica',
+    nv_page_sub: 'Unificado para NVIDIA (RTX y GTX mediante .nip) y AMD Radeon (ajustes seguros de registro).',
+    btn_open_npi: 'Abrir Inspector',
+    btn_restore_nv: 'Restaurar defaults NVIDIA',
+    forge_title: 'Sintetizador adaptativo de perfiles .nip',
+    forge_sub: 'Ajusta en vivo energía GPU, límite de FPS/Hz, V-Sync, baja latencia, Shader Cache y GPU preferida (Optimus) en un perfil clean-room RTX & GTX.',
+    forge_apply_btn: 'Forjar e importar perfil',
+    forge_fps_lbl: 'MONITOR HZ & LÍMITE FPS (FRL V3)',
+    forge_fps_auto: 'Auto',
+    forge_fps_custom: 'Manual',
+    forge_fps_off: 'Sin límite',
+    forge_prefgpu_lbl: 'GPU PREFERIDA (OPTIMUS)',
+    forge_prefgpu_nv: 'NVIDIA Alto Rend.',
+    forge_prefgpu_def: 'Auto-select',
+    forge_pwr_lbl: 'ENERGÍA GPU',
+    forge_pwr_max: 'Máx. rend.',
+    forge_pwr_opt: 'Óptimo',
+    forge_pwr_adp: 'Adaptativo',
+    forge_vsync_lbl: 'VERTICAL SYNC (V-SYNC)',
+    forge_ull_lbl: 'BAJA LATENCIA (ULL)',
+    forge_shader_lbl: 'SHADER DISK CACHE',
+    forge_shader_unl: 'Ilimitado',
+    forge_tex_lbl: 'FILTRADO DE TEXTURAS',
+    forge_tex_hp: 'Alto rend.',
+    forge_tex_p: 'Rendimiento',
+    forge_tex_q: 'Calidad',
+    forge_specs_eyebrow: 'RESUMEN DEL PERFIL .NIP A FORJAR',
+    forge_specs_title: 'Ver flags y valores resultantes',
+    pwr_eyebrow: 'PLANES DE ENERGÍA CLEAN-ROOM (POWERCFG)',
+    pwr_title: 'Estudio de Energía',
+    pwr_sub: 'Generados nativamente vía powercfg sin archivos de terceros. En laptops separan corriente (AC) de batería (DC).',
+    btn_restore_pwr: 'Restaurar Windows Equilibrado',
+    pforge_title: 'Sintetizador adaptativo de energía (powercfg)',
+    pforge_sub: 'Forja un plan nativo sobre Windows Equilibrado adaptado a tu procesador y formato (Desktop o Laptop), con mínimo de CPU al 5% y separación AC vs. DC.',
+    pforge_export_btn: 'Exportar .pow',
+    pforge_apply_btn: 'Forjar y activar plan',
+    pforge_boost_lbl: 'BOOST MODE (AC)',
+    pforge_epp_lbl: 'EPP (CPPC2 / HWP)',
+    pforge_park_lbl: 'CORE PARKING (AC)',
+    pforge_params_eyebrow: 'DETALLE TÉCNICO POWERCFG',
+    pforge_params_title: 'Ver tabla de parámetros AC vs. DC',
+    pwr_inst_eyebrow: 'HIGIENE DE ENERGÍA',
+    pwr_inst_title: 'Planes instalados en Windows',
+    pwr_inst_sub: 'Elimina planes duplicados o antiguos instalados en Windows. Windows Equilibrado permanece protegido y se restaura automáticamente si eliminas el plan activo.',
+    pwr_cmp_eyebrow: 'COMPARATIVA DE ENERGÍA',
+    pwr_cmp_title: 'Comparativa técnica de perfiles Power Forge',
+    pwr_cmp_note: 'Comparativa técnica según los parámetros reales de cada perfil forjado (Core Parking, Boost Mode, EPP, PCIe/USB AC vs. DC). Todos son 100% reversibles eligiendo Windows Equilibrado.',
+    gpu_eyebrow: 'ESTUDIO DE GRÁFICA', gpu_title: 'Configuración de Gráfica',
+    amd_title: 'Ajustes seguros para gráficas AMD Radeon',
+    amd_desc: 'AMD no requiere herramientas de terceros obsoletas (como RadeonMod). Aplicamos únicamente claves de registro seguras y reversibles, dejando los perfiles por juego a AMD Adrenalin.',
+    amd_apply_btn: 'Aplicar ajustes AMD seguros',
+    activate_plan: 'Activar plan',
+    vault_eyebrow: 'BÓVEDA DE SEGURIDAD', vault_title: 'Respaldo y reversión inmediata',
+    btn_restore_pt: 'Crear punto de restauración', vault_sel_applied: 'Seleccionar aplicados para revertir',
+    sec_windows: 'Prepara Windows', sec_windows_sub: 'Accesos directos a ajustes nativos de Windows 10/11.',
+    btn_clear: 'Limpiar', btn_revert: 'Revertir', btn_apply: 'Aplicar seleccionados',
+    search_ph: 'Filtrar ajustes por nombre, impacto o ID...',
+    cmdk_input_ph: 'Salta a un ajuste, misión, perfil NVIDIA o ajuste de Windows...',
+    applied: 'APLICADO', not_applied: 'PENDIENTE', queued: 'EN COLA',
+    all: 'Todos', pending_only: 'Solo pendientes', selected_lbl: 'seleccionados',
+    import_nip: 'Importar', open_cfg: 'Abrir ajuste',
+    inspector_eyebrow: 'INSPECTOR DEL CONTRATO',
+    impact_title: 'QUÉ CAMBIA EN TU EQUIPO',
+    add_queue: 'Añadir al lote', remove_queue: 'Quitar del lote',
+    apply_one: 'Aplicar ahora', revert_one: 'Revertir ahora',
+    rollback_txt: 'Reversible en 1 clic vía journal firmado',
+    will_apply: 'Listo para aplicar en tu Windows',
+    already_active: 'Ya está activo en tu Windows',
+    no_tweaks_match: 'Ningún ajuste coincide con el filtro actual.',
+    no_admin_warn: 'Sin permisos de Administrador',
+    toast_preview_only: 'Modo vista previa: ejecuta ISOMETRY_v5_AETHER.exe para aplicar cambios.',
+    toast_busy: 'Hay una operación en curso...',
+    toast_refreshed: 'Detección actualizada',
+    toast_refresh_failed: 'No se pudo actualizar la detección',
+    cat_title: 'Categorías', filter_title: 'Filtros',
+    nv_chart_eyebrow: 'COMPARATIVA TÉCNICA DE PERFILES (.NIP)',
+    nv_chart_title: 'ISOMETRY NIP FORGE vs. Perfiles Comunitarios vs. Driver Stock',
+    nv_leg_forge: 'ISOMETRY NIP FORGE (24–26 flags)',
+    nv_leg_comm: 'Perfiles comunitarios (99–104)',
+    nv_leg_stock: 'Driver Stock',
+    nv_chart_note: 'Estimación técnica basada en los flags reales auditados en cada archivo .nip (Shader Cache, baja latencia, limpieza sin IDs de GPU ajenas ni flags legacy de SLI/3D). Los FPS reales varían según el juego y tu cuello de botella CPU/GPU.'
+  },
+  en: {
+    nav_home: 'Overview', nav_tweaks: 'Tweaks', nav_power: 'Power', nav_gpu: 'Graphics', nav_system: 'System',
+    cmdk_ph: 'Search...', pop_color: 'Sober Palette', pop_lang: 'Language',
+    home_eyebrow: 'ACTIVE HARDWARE DIAGNOSIS',
+    home_title: 'Tune Windows with precision, zero background bloat.',
+    home_sub: 'Pick a curated mission or inspect every signed contract before applying.',
+    btn_review_cat: 'Review in Catalog', btn_apply_mission: 'Apply mission',
+    ring_title: 'SYSTEM READINESS', ring_sub: 'Signed journal · 1-click rollback',
+    btn_restore_short: 'Restore point', btn_refresh: 'Refresh',
+    dossier_hw: 'HARDWARE DOSSIER', kv_cpu: 'Processor', kv_gpu: 'Graphics', kv_ram: 'Memory',
+    sec_games: 'DETECTED GAMES', nv_curated: 'Curated profile',
+    nv_home_desc: 'Refresh-rate adaptive clean-room synthesizer for RTX & GTX + 1-click NVAPI restore.',
+    open_nvidia_mod: 'Open Graphics Studio',
+    nv_page_sub: 'Unified for NVIDIA (RTX & GTX via .nip) and AMD Radeon (safe reversible registry tweaks).',
+    btn_open_npi: 'Open Inspector',
+    btn_restore_nv: 'Restore NVIDIA Defaults',
+    forge_title: 'Adaptive .nip Profile Synthesizer',
+    forge_sub: 'Tune GPU power, Hz/FPS cap, V-Sync, low latency, Shader Cache, and preferred Optimus GPU live in a clean-room RTX & GTX profile.',
+    forge_apply_btn: 'Forge & Import Profile',
+    forge_fps_lbl: 'MONITOR HZ & FPS LIMIT (FRL V3)',
+    forge_fps_auto: 'Auto',
+    forge_fps_custom: 'Custom',
+    forge_fps_off: 'Uncapped',
+    forge_prefgpu_lbl: 'PREFERRED GPU (OPTIMUS)',
+    forge_prefgpu_nv: 'High-Perf NVIDIA',
+    forge_prefgpu_def: 'Auto-select',
+    forge_pwr_lbl: 'GPU POWER MODE',
+    forge_pwr_max: 'Max Perf',
+    forge_pwr_opt: 'Optimal',
+    forge_pwr_adp: 'Adaptive',
+    forge_vsync_lbl: 'VERTICAL SYNC (V-SYNC)',
+    forge_ull_lbl: 'LOW LATENCY (ULL)',
+    forge_shader_lbl: 'SHADER DISK CACHE',
+    forge_shader_unl: 'Unlimited',
+    forge_tex_lbl: 'TEXTURE FILTERING',
+    forge_tex_hp: 'High Perf',
+    forge_tex_p: 'Performance',
+    forge_tex_q: 'Quality',
+    forge_specs_eyebrow: 'FORGED .NIP PROFILE SUMMARY',
+    forge_specs_title: 'View resulting flags & values',
+    pwr_eyebrow: 'CLEAN-ROOM POWER PLANS (POWERCFG)',
+    pwr_title: 'Power Studio',
+    pwr_sub: 'Generated natively via powercfg with zero third-party binary blobs. Laptops separate AC (plugged) from DC (battery).',
+    btn_restore_pwr: 'Restore Windows Balanced',
+    pforge_title: 'Adaptive Power Plan Synthesizer (powercfg)',
+    pforge_sub: 'Forges a native plan on top of Windows Balanced adapted to your CPU and form factor (Desktop or Laptop), keeping 5% min CPU and strict AC vs. DC separation.',
+    pforge_export_btn: 'Export .pow',
+    pforge_apply_btn: 'Forge & Activate Plan',
+    pforge_boost_lbl: 'BOOST MODE (AC)',
+    pforge_epp_lbl: 'EPP (CPPC2 / HWP)',
+    pforge_park_lbl: 'CORE PARKING (AC)',
+    pforge_params_eyebrow: 'POWERCFG TECHNICAL DETAILS',
+    pforge_params_title: 'View AC vs. DC parameter table',
+    pwr_inst_eyebrow: 'POWER HYGIENE',
+    pwr_inst_title: 'Installed Windows power plans',
+    pwr_inst_sub: 'Delete duplicate or old power plans installed in Windows. Windows Balanced stays protected and is automatically restored if you delete the active plan.',
+    pwr_cmp_eyebrow: 'POWER COMPARISON',
+    pwr_cmp_title: 'Power Forge technical comparison',
+    pwr_cmp_note: 'Technical comparison based on real forged scheme settings (Core Parking, Boost Mode, EPP, PCIe/USB AC vs DC). 100% reversible by selecting Windows Balanced.',
+    gpu_eyebrow: 'GRAPHICS STUDIO', gpu_title: 'Graphics Configuration',
+    amd_title: 'Safe tweaks for AMD Radeon GPUs',
+    amd_desc: 'AMD does not need outdated third-party tools (like RadeonMod). We apply only safe reversible registry keys, leaving per-game profiles to AMD Adrenalin.',
+    amd_apply_btn: 'Apply safe AMD tweaks',
+    activate_plan: 'Activate plan',
+    vault_eyebrow: 'SAFETY VAULT', vault_title: 'Backup & instant rollback',
+    btn_restore_pt: 'Create restore point', vault_sel_applied: 'Select applied to revert',
+    sec_windows: 'Prepare Windows', sec_windows_sub: 'Direct shortcuts to native Windows 10/11 settings.',
+    btn_clear: 'Clear', btn_revert: 'Revert', btn_apply: 'Apply selected',
+    search_ph: 'Filter tweaks by name, impact or ID...',
+    cmdk_input_ph: 'Jump to any tweak, mission, NVIDIA profile or Windows setting...',
+    applied: 'APPLIED', not_applied: 'PENDING', queued: 'QUEUED',
+    all: 'All', pending_only: 'Pending only', selected_lbl: 'selected',
+    import_nip: 'Import', open_cfg: 'Open setting',
+    inspector_eyebrow: 'CONTRACT INSPECTOR',
+    impact_title: 'WHAT CHANGES ON YOUR PC',
+    add_queue: 'Add to batch', remove_queue: 'Remove from batch',
+    apply_one: 'Apply now', revert_one: 'Revert now',
+    rollback_txt: '1-click reversible via signed journal',
+    will_apply: 'Ready to apply on your Windows',
+    already_active: 'Already active on your Windows',
+    no_tweaks_match: 'No tweaks match the current filter.',
+    no_admin_warn: 'Not running as Administrator',
+    toast_preview_only: 'Preview mode: run ISOMETRY_v5_AETHER.exe to apply changes.',
+    toast_busy: 'An operation is already running...',
+    toast_refreshed: 'Detection updated',
+    toast_refresh_failed: 'Failed to refresh detection',
+    cat_title: 'Categories', filter_title: 'Filters',
+    nv_chart_eyebrow: 'TECHNICAL PROFILE COMPARISON (.NIP)',
+    nv_chart_title: 'ISOMETRY NIP FORGE vs. Community Profiles vs. Stock Driver',
+    nv_leg_forge: 'ISOMETRY NIP FORGE (24–26 flags)',
+    nv_leg_comm: 'Community Profiles (99–104)',
+    nv_leg_stock: 'Stock Driver',
+    nv_chart_note: 'Technical estimate derived from audited flags in each .nip file (Shader Cache, low latency, clean hardware-agnostic profile without foreign GPU IDs or legacy SLI/3D clutter). Actual FPS depends on game and CPU/GPU bottleneck.'
+  }
+};
+
+const MISSIONS = [
+  { key: 'gaming_competitivo', icon: 'BOLT', es: 'Competitivo FPS', en: 'Competitive FPS', badge: 'Medium', descEs: 'Máxima estabilidad 1% lows para Valorant y shooters · energía, red y baja latencia.', descEn: 'Maximum 1% low stability for Valorant & shooters · power, network and low latency.' },
+  { key: 'uso_general', icon: 'SHIELD', es: 'Equilibrado Diario', en: 'Daily Balanced', badge: 'Safe', descEs: 'Optimización limpia y segura sin perder funciones cotidianas de Windows.', descEn: 'Clean, safe tuning with zero loss of everyday Windows features.' },
+  { key: 'streaming', icon: 'STREAM', es: 'Streaming / OBS', en: 'Streaming / OBS', badge: 'Safe', descEs: 'Conserva captura, audio y estabilidad de fotogramas para directos.', descEn: 'Preserves capture, audio and frame stability while streaming.' },
+  { key: 'avanzado', icon: 'EXP', es: 'Laboratorio Avanzado', en: 'Advanced Lab', badge: 'High', descEs: 'Ajustes profundos de temporizador y sistema para usuarios que miden cada cambio.', descEn: 'Deep timer and system tweaks for users who benchmark every change.' }
+];
+
+const WIN_SETTINGS = [
+  { uri: 'ms-settings:display-advancedgraphics', icon: 'GPU', es: 'Gráficos y GPU', en: 'Graphics & GPU', descEs: 'GPU por aplicación y optimizaciones de ventana.', descEn: 'Per-app GPU and windowed game optimizations.' },
+  { uri: 'ms-settings:display', icon: 'SYS', es: 'Pantalla y frecuencia', en: 'Display & Refresh Rate', descEs: 'Revisa hercios reales de tu monitor.', descEn: 'Verify your monitor native refresh rate.' },
+  { uri: 'ms-settings:gaming-gamemode', icon: 'GAME', es: 'Modo Juego', en: 'Game Mode', descEs: 'Configura el modo dedicado a partidas.', descEn: 'Configure Windows Game Mode.' },
+  { uri: 'ms-settings:startupapps', icon: 'BOLT', es: 'Apps al iniciar', en: 'Startup Apps', descEs: 'Reduce carga de fondo al arrancar Windows.', descEn: 'Reduce background apps at boot.' },
+  { uri: 'ms-settings:powersleep', icon: 'CPU', es: 'Energía y batería', en: 'Power & Battery', descEs: 'Equilibrio entre rendimiento y temperatura.', descEn: 'Balance performance and thermals.' },
+  { uri: 'ms-settings:delivery-optimization-advanced', icon: 'NET', es: 'Descargas de Windows', en: 'Delivery Optimization', descEs: 'Limita ancho de banda de actualizaciones.', descEn: 'Limit Windows Update bandwidth.' }
+];
+
+const FORGE_MODES = [
+  { id: 'competitive', icon: 'BOLT', es: 'Competitivo Esports', en: 'Esports Competitive', tagEs: 'Latencia mín.', tagEn: 'Min Latency', descEs: 'Máx. rendimiento, V-Sync Off, NVIDIA Alto Rend. y sin tope FPS.', descEn: 'Max performance, V-Sync Off, High-Perf NVIDIA & uncapped FPS.' },
+  { id: 'gsync_vrr', icon: 'GPU', es: 'G-Sync / VRR (Hz−3)', en: 'G-Sync / VRR (Hz−3)', tagEs: 'Cero tearing', tagEn: 'Zero Tearing', descEs: 'Fórmula Blur Busters: V-Sync On + FRL V3 a Hz−3 para frametimes perfectos.', descEn: 'Blur Busters formula: V-Sync On + FRL V3 at Hz−3 for silky frametimes.' },
+  { id: 'laptop_thermal', icon: 'SHIELD', es: 'Laptop Térmico', en: 'Laptop Thermal', tagEs: 'Fresco', tagEn: 'Cool & Quiet', descEs: 'Optimal Power en reposo, tope térmico automático y 30 FPS en fondo.', descEn: 'Optimal Power at idle, automatic thermal cap & 30 FPS background limit.' },
+  { id: 'streaming', icon: 'STREAM', es: 'Streaming / OBS', en: 'Streaming / OBS', tagEs: 'Cadencia 60', tagEn: '60fps Lock', descEs: 'Tope múltiplo exacto de 60 FPS + 60 FPS en fondo para captura NVENC.', descEn: 'Exact 60 FPS multiple cap + 60 FPS background limit for judder-free NVENC.' }
+];
+
+const POWER_FORGE_MODES = [
+  { id: 'competitive', icon: 'BOLT', es: 'Competitivo', en: 'Competitive', tagEs: '0% EPP · Unpark', tagEn: '0% EPP · Unpark', descEs: 'Máxima respuesta: 100% núcleos activos, EPP 0%, Boost Aggressive y USB/PCIe sin suspensión.', descEn: 'Maximum responsiveness: 100% unparked cores, 0% EPP, Aggressive Boost, zero USB/PCIe suspend.' },
+  { id: 'thermal_silent', icon: 'SHIELD', es: 'Térmico / Equilibrado', en: 'Thermal / Balanced', tagEs: 'Laptop · Silencioso', tagEn: 'Laptop · Quiet', descEs: 'Ideal para laptops: Boost eficiente, 50% núcleos y tope térmico silencioso en batería (DC).', descEn: 'Ideal for laptops: Efficient Boost, 50% cores and quiet thermal cap on battery (DC).' },
+  { id: 'ryzen_cppc2', icon: 'CPU', es: 'AMD Ryzen', en: 'AMD Ryzen', tagEs: 'CPPC2 · Zen 3/4/5', tagEn: 'CPPC2 · Zen 3/4/5', descEs: 'Base Equilibrado para Precision Boost 2 + CPPC2 con mínimo al 5% adaptado a Desktop o Laptop.', descEn: 'Balanced base for Precision Boost 2 + CPPC2 with 5% min CPU tuned for Desktop or Laptop.' },
+  { id: 'intel_hybrid', icon: 'CPU', es: 'Intel Core', en: 'Intel Core', tagEs: 'Híbrido P/E-Cores', tagEn: 'Hybrid P/E-Cores', descEs: 'Preserva Thread Director priorizando P-Cores en corriente (AC) y automático en batería (DC).', descEn: 'Preserves Thread Director preferring P-Cores on AC and Automatic on DC.' }
+];
+
+const DEV_PREVIEW_DATA = {
+  isAdmin: true,
+  hardware: { cpu: 'AMD Ryzen 5 7535HS', gpus: ['NVIDIA GeForce RTX 3050 4GB'], ramGb: 8, isLaptop: true, hasNvidia: true, hasAmd: false, isAmdCpu: true, isIntelCpu: false, refreshHz: 144, refreshRates: [144, 60] },
+  activePowerPlan: { guid: '381b4222-f694-41f0-9685-ff5bb260df2e', name: 'Equilibrado' },
+  appliedCount: 3,
+  games: [{ key: 'riot:valorant', name: 'VALORANT', platform: 'Riot', executable: 'C:\\Riot Games\\VALORANT\\live\\VALORANT.exe', installDir: 'C:\\Riot Games\\VALORANT\\live' }],
+  nips: [
+    { name: 'ISOMETRY_NVIDIA.nip', sizeKb: 4 }
+  ],
+  presets: {
+    uso_general: ['sys-hvci-off', 'gfx-windowed-flip-on'],
+    gaming_competitivo: ['sys-hvci-off', 'gfx-windowed-flip-on', 'nv-silk-unhide', 'io-data-queue-16'],
+    streaming: ['gfx-windowed-flip-on'],
+    avanzado: ['sys-hvci-off', 'io-data-queue-16', 'amd-safe-tweaks', 'net-nagle-off']
+  },
+  tweaks: [
+    { id: 'sys-hvci-off', name: 'Desactivar HVCI / Integridad de Memoria', nameEn: 'Disable HVCI / Memory Integrity', category: 'Sistema', categoryEn: 'System', risk: 'Safe', hardware: 'All', applied: true, why: 'Desactiva la virtualización de código de núcleo. Recomendado por Microsoft para recuperar 6–12% de rendimiento CPU en Valorant y juegos competitivos.', whyEn: 'Disables kernel code virtualization to recover 6–12% CPU performance in competitive shooters.' },
+    { id: 'gfx-windowed-flip-on', name: 'Optimización Flip Model para Ventana', nameEn: 'Windowed Game Flip Model', category: 'Gráficos', categoryEn: 'Graphics', risk: 'Safe', hardware: 'Win11', applied: true, why: 'Reduce el input lag en juegos en modo ventana sin bordes activando presentación directa DXGI Flip.', whyEn: 'Reduces input lag in borderless windowed games via direct DXGI Flip presentation.' },
+    { id: 'nv-silk-unhide', name: 'NVIDIA Silk Smoothness & Low Latency', nameEn: 'NVIDIA Silk Smoothness & Low Latency', category: 'Gráficos', categoryEn: 'Graphics', risk: 'Safe', hardware: 'NVIDIA', applied: false, why: 'Desbloquea el ajuste oculto de suavizado de frames para estabilizar los 1% lows en RTX.', whyEn: 'Unlocks hidden frame-pacing control to stabilize 1% lows on RTX GPUs.' },
+    { id: 'io-data-queue-16', name: 'Cola de Datos I/O (16 buffers)', nameEn: 'I/O Data Queue Size (16)', category: 'Rendimiento', categoryEn: 'Performance', risk: 'Medium', hardware: 'All', applied: false, why: 'Aumenta los buffers de cola de entrada/salida para reducir micro-tirones de lectura en NVMe.', whyEn: 'Increases I/O queue buffers to reduce NVMe micro-stutters during gameplay.' },
+    { id: 'amd-safe-tweaks', name: 'Plan Ryzen HS Sin Core Parking', nameEn: 'Ryzen HS Anti-Core Parking', category: 'Rendimiento', categoryEn: 'Performance', risk: 'Safe', hardware: 'AMD', applied: true, why: 'Evita el aparcamiento agresivo de núcleos en Ryzen HS manteniendo temperaturas controladas.', whyEn: 'Prevents aggressive core parking on Ryzen HS laptops while keeping thermals in check.' },
+    { id: 'net-nagle-off', name: 'Desactivar Algoritmo Nagle (TCPNoDelay)', nameEn: 'Disable Nagle Algorithm', category: 'Red', categoryEn: 'Network', risk: 'High', hardware: 'All', applied: false, why: 'Envía paquetes TCP inmediatamente sin agruparlos para reducir jitter en shooters competitivos.', whyEn: 'Flushes TCP packets immediately without batching to reduce jitter.' }
+  ]
+};
+
+const state = {
+  lang: localStorage.getItem('ae_lang') || 'es',
+  seed: localStorage.getItem('ae_seed') || 'obsidian',
+  mode: localStorage.getItem('ae_mode') || 'dark',
+  view: 'home',
+  activeMission: 'gaming_competitivo',
+  pwrForgeForm: 'laptop',
+  pwrForgeMode: 'competitive',
+  pwrForgeBoost: 'auto',
+  pwrForgeEpp: 'auto',
+  pwrForgeParking: 'auto',
+  gpuVendor: 'nvidia',
+  forgeMode: 'competitive',
+  forgeHz: 60,
+  forgeFpsMode: 'auto',
+  forgeCustomFps: 141,
+  forgeUll: 'on',
+  forgePower: 'auto',
+  forgeVsync: 'auto',
+  forgeShader: 'unlimited',
+  forgeTex: 'auto',
+  forgePrefGpu: 'auto',
+  optimizedGames: new Set(),
+  cat: 'ALL',
+  risk: 'ALL',
+  pendingOnly: false,
+  search: '',
+  selected: new Set(),
+  inspectedId: null,
+  isBusy: false,
+  cmdkIndex: 0,
+  data: null
+};
+
+const t = (k) => i18n[state.lang][k] || k;
+
+function riskPill(risk) {
+  const m = RISK_META[risk] || { icon: 'CIRCLE', es: risk, en: risk };
+  return `<span class="ae-tag ${escapeHtml(risk)}">${ICONS[m.icon]}<span>${escapeHtml(state.lang === 'en' ? m.en : m.es)}</span></span>`;
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._aeToast);
+  window._aeToast = setTimeout(() => el.classList.remove('show'), 3600);
+}
+
+function setBusy(busy) {
+  state.isBusy = busy;
+  ['btn-apply-sel', 'btn-revert-sel', 'btn-mission-apply', 'home-restore-pt', 'home-refresh', 'vault-restore-pt', 'btn-restore-nvidia', 'btn-forge-apply', 'btn-restore-power', 'btn-pwr-forge-apply', 'btn-pwr-forge-export'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = busy;
+  });
+  document.querySelectorAll('[data-nip], [data-game-idx]').forEach(el => { el.disabled = busy; });
+}
+
+function applyAppearance() {
+  localStorage.setItem('ae_seed', state.seed);
+  localStorage.setItem('ae_mode', state.mode);
+  document.documentElement.setAttribute('data-seed', state.seed);
+  document.documentElement.setAttribute('data-mode', state.mode);
+  document.querySelectorAll('#palette-popover [data-seed]').forEach(s => s.classList.toggle('active', s.dataset.seed === state.seed));
+  document.getElementById('mode-icon').innerHTML = state.mode === 'dark' ? ICONS.SUN : ICONS.MOON;
+  if (invoke) {
+    invoke('set_window_backdrop', { theme: state.mode === 'light' ? 'win11-light' : 'win11-dark' }).catch(() => {});
+  }
+}
+
+function applyLang(lang) {
+  state.lang = lang;
+  localStorage.setItem('ae_lang', lang);
+  document.documentElement.lang = lang;
+  document.getElementById('lang-label').textContent = lang.toUpperCase();
+  document.querySelectorAll('#lang-popover [data-lang]').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+  document.getElementById('tweaks-search').placeholder = t('search_ph');
+  document.getElementById('cmdk-input').placeholder = t('cmdk_input_ph');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  renderAll();
+}
+
+function switchView(view) {
+  state.view = view;
+  document.querySelectorAll('.ae-nav-pill[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('.ae-view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
+  if (view === 'home' && state.data) animateReadinessRing(window._lastScore || 0);
+}
+
+function animateReadinessRing(targetScore) {
+  window._lastScore = targetScore;
+  const arc = document.getElementById('readiness-arc');
+  const numEl = document.getElementById('readiness-score');
+  const circ = 2 * Math.PI * 41;
+  arc.style.transition = 'none';
+  arc.style.strokeDashoffset = circ.toFixed(1);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      arc.style.transition = 'stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1)';
+      arc.style.strokeDashoffset = (circ * (1 - targetScore / 100)).toFixed(1);
+    });
+  });
+  const start = performance.now();
+  const dur = 680;
+  function tick(now) {
+    const p = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    numEl.textContent = Math.round(eased * targetScore);
+    if (p < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function getValidMissionIds(key) {
+  if (!state.data) return [];
+  const hw = state.data.hardware || {};
+  const hasNv = Boolean(hw.hasNvidia) || (hw.gpus || []).some(g => /nvidia|rtx|gtx/i.test(g));
+  const hasAmdGpu = Boolean(hw.hasAmd) || (hw.gpus || []).some(g => /radeon|amd/i.test(g));
+  const isAmdCpu = Boolean(hw.isAmdCpu) || /ryzen|amd/i.test(hw.cpu || '');
+  const isIntelCpu = Boolean(hw.isIntelCpu) || /intel/i.test(hw.cpu || '');
+  const isLaptop = Boolean(hw.isLaptop);
+  const buildNum = Number(hw.build) || 0;
+  const onBattery = isLaptop && hw.powerState && hw.powerState !== 'AC';
+  const lowRam = Boolean(hw.ramGb && hw.ramGb <= 8);
+  const acOnlyIds = new Set(['power-boost-aggressive', 'cpu-unpark']);
+  const byId = new Map((state.data.tweaks || []).filter(x => !x.informational).map(x => [x.id, x]));
+
+  const out = [];
+  const seen = new Set();
+  const pushIfCompat = (id) => {
+    if (seen.has(id) || !byId.has(id)) return;
+    const tw = byId.get(id);
+    const reqHw = (tw.hardware || 'All').toLowerCase();
+    if (reqHw === 'nvidia' && !hasNv) return;
+    if (reqHw === 'amdgpu' && !hasAmdGpu) return;
+    if (reqHw === 'amd' && !isAmdCpu) return;
+    if (reqHw === 'intel' && !isIntelCpu) return;
+    if (reqHw === 'laptop' && !isLaptop) return;
+    if (id === 'sys-global-timer-res' && buildNum > 0 && buildNum < 22000) return;
+    if (onBattery && acOnlyIds.has(id)) return;
+    if (lowRam && (id === 'cpu-svchost-split' || id === 'sys-memcompression-off')) return;
+    seen.add(id);
+    out.push(id);
+  };
+
+  (state.data.presets?.[key] || []).forEach(pushIfCompat);
+
+  // Auto-include detected game priority tweaks when not already covered by pack-allgames-priority
+  if (!seen.has('pack-allgames-priority') && (key === 'gaming_competitivo' || key === 'avanzado' || key === 'uso_general')) {
+    const games = state.data.games || [];
+    const gameMap = [
+      [/valorant/i, 'game-valorant-priority'],
+      [/counter-strike|cs2/i, 'game-cs2-priority'],
+      [/fortnite/i, 'game-fortnite-priority'],
+      [/apex/i, 'game-apex-priority'],
+      [/warzone|call of duty/i, 'game-warzone-priority'],
+      [/the finals/i, 'game-thefinals-priority'],
+      [/fc\s*24/i, 'game-fc24-priority'],
+      [/fivem/i, 'game-fivem-priority']
+    ];
+    games.forEach(g => {
+      for (const [re, tid] of gameMap) {
+        if (re.test(g.name || '')) pushIfCompat(tid);
+      }
+    });
+  }
+  return out;
+}
+
+function renderHardwareIntelligence() {
+  const hw = state.data.hardware || {};
+  const tweaks = state.data.tweaks || [];
+  const applied = tweaks.filter(x => x.applied).length;
+  const total = tweaks.length;
+  const games = state.data.games || [];
+  const nips = state.data.nips || [];
+
+  document.getElementById('nav-tweaks-count').textContent = total;
+  const adminBadge = document.getElementById('admin-badge');
+  if (state.data.isAdmin === false) {
+    adminBadge.textContent = t('no_admin_warn');
+    adminBadge.hidden = false;
+  } else {
+    adminBadge.hidden = true;
+  }
+
+  const hasNv = (hw.gpus || []).some(g => /nvidia|rtx|gtx/i.test(g));
+
+  // Auto-select form factor, GPU vendor, Hz & Forge modes on first hardware load
+  if (!window._aeAutoPicked) {
+    window._aeAutoPicked = true;
+    const cpuStr = hw.cpu || '';
+    state.pwrForgeForm = hw.isLaptop ? 'laptop' : 'desktop';
+    if (hw.isAmdCpu || /ryzen|amd/i.test(cpuStr)) state.pwrForgeMode = 'ryzen_cppc2';
+    else if (hw.isIntelCpu || /intel/i.test(cpuStr)) state.pwrForgeMode = 'intel_hybrid';
+    else state.pwrForgeMode = hw.isLaptop ? 'thermal_silent' : 'competitive';
+    const hasAmdOnly = (hw.gpus || []).some(g => /radeon|amd/i.test(g)) && !hasNv;
+    state.gpuVendor = hasAmdOnly ? 'amd' : 'nvidia';
+    const hz = Math.max(30, Math.min(540, Number(hw.refreshHz) || 60));
+    state.forgeHz = hz;
+    state.forgeCustomFps = Math.max(30, hz - 3);
+    if (hw.isLaptop) state.forgeMode = 'laptop_thermal';
+    else if (hz >= 120) state.forgeMode = 'gsync_vrr';
+    else state.forgeMode = 'competitive';
+    syncPowerAndGpuTabs();
+  }
+
+  // Dynamic Hardware-Aware Headline
+  const hl = document.getElementById('intel-headline');
+  const sub = document.getElementById('intel-sub');
+  if (hw.ramGb && hw.ramGb <= 8 && hw.isLaptop) {
+    hl.textContent = state.lang === 'en'
+      ? '8 GB Laptop detected — focus on RAM, HVCI & thermals.'
+      : 'Laptop con 8 GB detectada — prioriza RAM, HVCI y estabilidad térmica.';
+    sub.textContent = state.lang === 'en'
+      ? `Instead of blind checkboxes, pick a mission tuned for low-memory laptops with 1-click rollback.`
+      : `En vez de marcar ${total} opciones a ciegas, elige una misión afinada para tu equipo con reversión en 1 clic.`;
+  } else {
+    hl.textContent = t('home_title');
+    sub.textContent = t('home_sub');
+  }
+
+  // Readiness SVG Ring (animated sweep + count-up)
+  const score = Math.min(100, 58 + Math.round((applied / Math.max(1, total)) * 34) + (games.length ? 4 : 0) + (nips.length ? 4 : 0));
+  animateReadinessRing(score);
+  document.getElementById('ring-applied-txt').textContent = state.lang === 'en'
+    ? `${applied} / ${total} active contracts`
+    : `${applied} / ${total} contratos activos`;
+  document.getElementById('vault-status').textContent = state.lang === 'en'
+    ? `${applied} contract(s) currently active in your signed HMAC journal.`
+    : `${applied} contrato(s) activo(s) actualmente en tu journal firmado con HMAC.`;
+
+  // Hardware Dossier
+  document.getElementById('hw-form-badge').textContent = hw.isLaptop ? 'LAPTOP' : 'DESKTOP';
+  document.getElementById('hw-cpu').textContent = hw.cpu || '—';
+  document.getElementById('hw-gpu').textContent = (hw.gpus || []).join(' / ') || '—';
+  document.getElementById('hw-ram').textContent = `${hw.ramGb || '?'} GB RAM`;
+
+  const insights = [];
+  if (hw.ramGb && hw.ramGb <= 8) insights.push(state.lang === 'en' ? 'RAM Priority' : 'Prioridad RAM 8 GB');
+  if (hw.isLaptop) insights.push(state.lang === 'en' ? 'Thermal Safe' : 'Térmica Laptop');
+  if (hasNv) {
+    const gpuStr = (hw.gpus || []).join(' ');
+    insights.push(/\brtx\b/i.test(gpuStr) ? 'NVIDIA RTX Ready' : 'NVIDIA GTX Ready');
+  }
+  document.getElementById('hw-insights').innerHTML = insights.map(x => `<span class="ae-tag accent">${escapeHtml(x)}</span>`).join('');
+}
+
+function renderMissions() {
+  const grid = document.getElementById('mission-grid');
+  grid.innerHTML = MISSIONS.map(m => {
+    const ids = getValidMissionIds(m.key);
+    const sel = state.activeMission === m.key;
+    return `
+      <button type="button" class="ae-mission-card ${sel ? 'selected' : ''}" data-mission="${m.key}">
+        <div class="ae-mission-top">
+          <span class="ae-icon-box ${sel ? 'accent' : ''}">${ICONS[m.icon]}</span>
+          ${riskPill(m.badge)}
+        </div>
+        <div>
+          <h3>${escapeHtml(state.lang === 'en' ? m.en : m.es)}</h3>
+          <p class="ae-sub small">${escapeHtml(state.lang === 'en' ? m.descEn : m.descEs)}</p>
+        </div>
+        <div class="ae-mission-foot">
+          <span>${ids.length} ${state.lang === 'en' ? 'tweaks' : 'ajustes'}</span>
+          <span>${sel ? (state.lang === 'en' ? 'Selected' : 'Activa') : '→'}</span>
+        </div>
+      </button>`;
+  }).join('');
+
+  grid.querySelectorAll('[data-mission]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeMission = btn.dataset.mission;
+      renderMissions();
+    });
+  });
+
+  // Update Live Mission Preview Dock
+  const meta = MISSIONS.find(m => m.key === state.activeMission) || MISSIONS[0];
+  const ids = getValidMissionIds(meta.key);
+  const byId = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
+  const already = ids.filter(id => byId.get(id)?.applied).length;
+  const fresh = ids.length - already;
+  document.getElementById('dock-eyebrow').textContent = state.lang === 'en' ? 'SELECTED MISSION' : 'MISIÓN SELECCIONADA';
+  document.getElementById('dock-title').textContent = state.lang === 'en' ? meta.en : meta.es;
+  document.getElementById('dock-summary').textContent = state.lang === 'en'
+    ? `${ids.length} total tweaks · ${fresh} new to apply · ${already} already active on your PC`
+    : `${ids.length} ajustes en total · ${fresh} nuevos por aplicar · ${already} ya activos en tu PC`;
+}
+
+function renderGames() {
+  const list = document.getElementById('games-list');
+  const games = state.data.games || [];
+  const es = state.lang !== 'en';
+  if (!games.length) {
+    list.innerHTML = `<div class="ae-sub small">${es ? 'No se detectaron juegos instalados.' : 'No installed games detected yet.'}</div>`;
+    return;
+  }
+  list.innerHTML = games.map((g, idx) => {
+    const gKey = g.key || g.name;
+    const isOpt = state.optimizedGames.has(gKey);
+    const canOpt = Boolean(g.executable || /valorant|cs2|counter-strike|fortnite|apex|warzone/i.test(g.name || ''));
+    return `
+    <div class="ae-tile">
+      <div class="ae-tile-left">
+        <span class="ae-icon-box ${isOpt ? 'accent' : ''}" style="width:34px;height:34px;border-radius:10px">${ICONS.GAME}</span>
+        <div>
+          <div style="font-weight:700;font-size:13px">${escapeHtml(g.name)}</div>
+          <div class="ae-sub small">${escapeHtml(g.platform)}${isOpt ? ` · ${es ? 'CPU/IO + GPU Alto' : 'High CPU/IO + dGPU'}` : ''}</div>
+        </div>
+      </div>
+      ${canOpt ? `<button type="button" class="ae-btn ${isOpt ? 'tonal' : 'filled'} ae-game-opt-btn" data-game-idx="${idx}">${escapeHtml(isOpt ? (es ? 'Revertir' : 'Revert') : (es ? 'Optimizar' : 'Optimize'))}</button>`
+        : `<span class="ae-tag accent">OK</span>`}
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-game-idx]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const g = games[Number(btn.dataset.gameIdx)];
+      if (!g) return;
+      if (!invoke) { showToast(t('toast_preview_only')); return; }
+      if (state.isBusy) { showToast(t('toast_busy')); return; }
+      const gKey = g.key || g.name;
+      const revert = state.optimizedGames.has(gKey);
+      let exe = g.executable || '';
+      if (!exe) {
+        if (/valorant/i.test(g.name)) exe = 'VALORANT-Win64-Shipping.exe';
+        else if (/counter-strike|cs2/i.test(g.name)) exe = 'cs2.exe';
+        else if (/fortnite/i.test(g.name)) exe = 'FortniteClient-Win64-Shipping.exe';
+        else if (/apex/i.test(g.name)) exe = 'r5apex.exe';
+        else if (/warzone|call of duty/i.test(g.name)) exe = 'cod.exe';
+      }
+      if (!exe) { showToast(es ? 'No se encontró ejecutable para este juego.' : 'No executable found for this game.'); return; }
+      setBusy(true);
+      showToast(revert ? `${es ? 'Revirtiendo' : 'Reverting'} ${g.name}...` : `${es ? 'Optimizando' : 'Optimizing'} ${g.name}...`);
+      try {
+        const res = await invoke('optimize_detected_game', {
+          payload: {
+            name: g.name,
+            executable: exe,
+            installDir: g.installDir || '',
+            preset: 'competitive',
+            revert
+          }
+        });
+        if (res.ok) {
+          if (revert) state.optimizedGames.delete(gKey);
+          else state.optimizedGames.add(gKey);
+          renderGames();
+        }
+        showToast(res.message || (res.ok ? 'OK' : 'Error'));
+      } catch (e) { showToast(String(e)); }
+      finally { setBusy(false); }
+    });
+  });
+}
+
+function syncPowerAndGpuTabs() {
+  document.querySelectorAll('#pwr-form-tabs [data-pform]').forEach(b => b.classList.toggle('active', b.dataset.pform === state.pwrForgeForm));
+  document.querySelectorAll('#gpu-vendor-tabs [data-vendor]').forEach(b => b.classList.toggle('active', b.dataset.vendor === state.gpuVendor));
+  const nvPanel = document.getElementById('gpu-panel-nvidia');
+  const amdPanel = document.getElementById('gpu-panel-amd');
+  const isNv = state.gpuVendor === 'nvidia';
+  if (nvPanel && amdPanel) {
+    nvPanel.hidden = !isNv;
+    amdPanel.hidden = isNv;
+  }
+  const restoreNvBtn = document.getElementById('btn-restore-nvidia');
+  const openNpiBtn = document.getElementById('btn-open-npi');
+  if (restoreNvBtn) restoreNvBtn.hidden = !isNv;
+  if (openNpiBtn) openNpiBtn.hidden = !isNv;
+}
+
+function computePowerForgePreview(mode, boostMode, eppProfile, coreParking, isLaptop, cpuVendor = 'auto') {
+  const compPreset = cpuVendor === 'intel'
+    ? { acCores: 100, dcCores: 15, acBoost: 2, dcBoost: 3, acEpp: 0, dcEpp: 65, acAspm: 0, dcMaxCpu: 100 }
+    : (cpuVendor === 'amd'
+      ? { acCores: 100, dcCores: 10, acBoost: isLaptop ? 4 : 2, dcBoost: 3, acEpp: 0, dcEpp: 65, acAspm: 0, dcMaxCpu: 100 }
+      : { acCores: 100, dcCores: 10, acBoost: 2, dcBoost: 3, acEpp: 0, dcEpp: 65, acAspm: 0, dcMaxCpu: 100 });
+  const presets = {
+    competitive: compPreset,
+    thermal_silent: { acCores: 50, dcCores: 5, acBoost: 4, dcBoost: 0, acEpp: 33, dcEpp: 75, acAspm: 1, dcMaxCpu: 85 },
+    ryzen_cppc2: { acCores: 100, dcCores: 10, acBoost: isLaptop ? 4 : 2, dcBoost: 3, acEpp: isLaptop ? 15 : 10, dcEpp: 65, acAspm: 0, dcMaxCpu: 100 },
+    intel_hybrid: { acCores: 100, dcCores: 15, acBoost: isLaptop ? 4 : 2, dcBoost: 3, acEpp: isLaptop ? 15 : 5, dcEpp: 65, acAspm: 0, dcMaxCpu: 100 }
+  };
+  const d = presets[mode] || presets.competitive;
+  const acBoost = boostMode === 'aggressive' ? 2 : (boostMode === 'efficient_aggressive' ? 4 : (boostMode === 'disabled' ? 0 : d.acBoost));
+  const acEpp = eppProfile === 'max_perf' ? 0 : (eppProfile === 'balanced' ? 33 : (eppProfile === 'eco' ? 65 : d.acEpp));
+  const acCores = coreParking === 'unpark_all' ? 100 : (coreParking === 'balanced' ? 50 : (coreParking === 'windows_default' ? 10 : d.acCores));
+  const dcCores = isLaptop ? d.dcCores : 10;
+  const dcBoost = isLaptop ? d.dcBoost : 3;
+  const dcEpp = isLaptop ? d.dcEpp : 50;
+  const dcMaxCpu = isLaptop ? d.dcMaxCpu : 100;
+  const boostLbl = (v) => ({ 0: 'Disabled (0)', 1: 'Enabled (1)', 2: 'Aggressive (2)', 3: 'Efficient Enabled (3)', 4: 'Efficient Aggressive (4)' }[v] || String(v));
+  const boostShort = (v) => ({ 0: 'Off', 2: 'Aggr.', 4: 'Eff. Aggr.' }[v] || String(v));
+  return { acCores, dcCores, acBoost, dcBoost, acEpp, dcEpp, acAspm: d.acAspm, dcMaxCpu, defBoost: d.acBoost, defEpp: d.acEpp, defCores: d.acCores, boostLbl, boostShort };
+}
+
+function renderPowerForge() {
+  const modesGrid = document.getElementById('pwr-forge-modes-grid');
+  const tableHost = document.getElementById('pwr-forge-preview-table');
+  const hwBadge = document.getElementById('pwr-forge-hw-badge');
+  const activeNameEl = document.getElementById('pwr-active-name');
+  if (!modesGrid || !tableHost) return;
+  const es = state.lang !== 'en';
+  const hw = state.data?.hardware || {};
+  const isLaptop = state.pwrForgeForm === 'laptop';
+  const detectedCpuVendor = (hw.isAmdCpu || /ryzen|amd/i.test(hw.cpu || ''))
+    ? 'amd'
+    : ((hw.isIntelCpu || /intel/i.test(hw.cpu || '')) ? 'intel' : 'auto');
+  const isAmd = state.pwrForgeMode === 'ryzen_cppc2' || (state.pwrForgeMode !== 'intel_hybrid' && detectedCpuVendor === 'amd');
+  const isIntel = state.pwrForgeMode === 'intel_hybrid' || (!isAmd && detectedCpuVendor === 'intel');
+  const cpuVendor = isAmd ? 'AMD Ryzen' : (isIntel ? 'Intel Core' : 'CPU');
+  if (hwBadge) {
+    hwBadge.textContent = `${isLaptop ? 'Laptop AC/DC' : 'Desktop AC'} · ${cpuVendor} · Min CPU 5%`;
+  }
+  const activeBadgeEl = document.getElementById('pwr-active-badge');
+  if (activeNameEl) {
+    const apName = state.data?.activePowerPlan?.name;
+    const apGuid = state.data?.activePowerPlan?.guid;
+    activeNameEl.textContent = apName
+      ? `${es ? 'Activo' : 'Active'}: ${apName}`
+      : (es ? 'Plan activo: Windows' : 'Active plan: Windows');
+    if (activeBadgeEl && apName) {
+      activeBadgeEl.title = apGuid ? `${apName} (${apGuid})` : apName;
+    }
+  }
+
+  document.querySelectorAll('#pwr-form-tabs [data-pform]').forEach(b => b.classList.toggle('active', b.dataset.pform === state.pwrForgeForm));
+
+  modesGrid.innerHTML = POWER_FORGE_MODES.map(m => {
+    const sel = state.pwrForgeMode === m.id;
+    const tagTxt = m.id === 'competitive' && detectedCpuVendor !== 'auto'
+      ? `Auto · ${detectedCpuVendor === 'amd' ? 'AMD Ryzen' : 'Intel Core'}`
+      : (es ? m.tagEs : m.tagEn);
+    const descTxt = m.id === 'competitive' && detectedCpuVendor === 'amd'
+      ? (es
+        ? `Auto-detectado AMD Ryzen (${isLaptop ? 'Laptop' : 'Desktop'}): 100% núcleos, EPP 0% CPPC2 y Boost ${isLaptop ? 'Efficient Aggressive' : 'Aggressive'}.`
+        : `Auto-detected AMD Ryzen (${isLaptop ? 'Laptop' : 'Desktop'}): 100% cores, 0% CPPC2 EPP & ${isLaptop ? 'Efficient Aggressive' : 'Aggressive'} Boost.`)
+      : (m.id === 'competitive' && detectedCpuVendor === 'intel'
+        ? (es
+          ? 'Auto-detectado Intel Core: 100% núcleos, EPP 0%, Boost Aggressive y prioridad híbrida a P-Cores.'
+          : 'Auto-detected Intel Core: 100% cores, 0% EPP, Aggressive Boost & hybrid P-Core priority.')
+        : (es ? m.descEs : m.descEn));
+    return `
+      <button type="button" class="ae-mission-card ${sel ? 'selected' : ''}" data-pforge-mode="${m.id}">
+        <div class="ae-mission-top">
+          <span class="ae-icon-box ${sel ? 'accent' : ''}">${ICONS[m.icon]}</span>
+          <span class="ae-tag ${sel ? 'accent' : ''}">${escapeHtml(tagTxt)}</span>
+        </div>
+        <div>
+          <h3>${escapeHtml(es ? m.es : m.en)}</h3>
+          <p class="ae-sub small">${escapeHtml(descTxt)}</p>
+        </div>
+      </button>`;
+  }).join('');
+
+  modesGrid.querySelectorAll('[data-pforge-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.pwrForgeMode = btn.dataset.pforgeMode;
+      renderPowerPlans();
+    });
+  });
+
+  const p = computePowerForgePreview(state.pwrForgeMode, state.pwrForgeBoost, state.pwrForgeEpp, state.pwrForgeParking, isLaptop, detectedCpuVendor);
+
+  // CPU-adaptive labels & dynamic Auto hints
+  const eppLblEl = document.getElementById('pwr-epp-lbl');
+  if (eppLblEl) eppLblEl.textContent = isAmd ? 'EPP (AMD CPPC2)' : (isIntel ? 'EPP (INTEL HWP)' : 'EPP (CPPC2 / HWP)');
+  const boostAutoBtn = document.getElementById('pboost-auto-btn');
+  if (boostAutoBtn) boostAutoBtn.textContent = `Auto (${p.boostShort(p.defBoost)})`;
+  const eppAutoBtn = document.getElementById('pepp-auto-btn');
+  if (eppAutoBtn) eppAutoBtn.textContent = `Auto (${p.defEpp}%)`;
+  const parkAutoBtn = document.getElementById('ppark-auto-btn');
+  if (parkAutoBtn) parkAutoBtn.textContent = `Auto (${p.defCores}%)`;
+
+  document.querySelectorAll('#pwr-boost-tabs [data-pboost]').forEach(b => b.classList.toggle('active', b.dataset.pboost === state.pwrForgeBoost));
+  document.querySelectorAll('#pwr-epp-tabs [data-pepp]').forEach(b => b.classList.toggle('active', b.dataset.pepp === state.pwrForgeEpp));
+  document.querySelectorAll('#pwr-parking-tabs [data-ppark]').forEach(b => b.classList.toggle('active', b.dataset.ppark === state.pwrForgeParking));
+
+  const paramsLbl = document.getElementById('pwr-params-summary-lbl');
+  if (paramsLbl) {
+    paramsLbl.textContent = isLaptop
+      ? (es ? `AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}%  |  DC: ${p.dcCores}% · Máx ${p.dcMaxCpu}%` : `AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}%  |  DC: ${p.dcCores}% · Max ${p.dcMaxCpu}%`)
+      : `Desktop AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}% · Min 5%`;
+  }
+
+  const rows = [
+    [es ? 'Core Parking Mín. (CPMINCORES)' : 'Core Parking Min (CPMINCORES)', `${p.acCores}%${p.acCores === 100 ? ' (Unparked)' : ''}`, `${p.dcCores}% (${es ? 'Ahorro' : 'Saver'})`],
+    [es ? 'Modo Boost (PERFBOOSTMODE)' : 'Boost Mode (PERFBOOSTMODE)', p.boostLbl(p.acBoost), p.boostLbl(p.dcBoost)],
+    [isAmd ? 'Energy Perf Preference (CPPC2)' : (isIntel ? 'Energy Perf Preference (Intel HWP)' : 'Energy Perf Preference (PERFEPP)'), `${p.acEpp}%`, `${p.dcEpp}%`],
+    [es ? 'Estado CPU Mín. / Máx. (Longevidad)' : 'Min / Max CPU State (Longevity)', '5% / 100% (C-States Safe)', `5% / ${p.dcMaxCpu}%`],
+    [es ? 'PCIe ASPM & USB Selective Suspend' : 'PCIe ASPM & USB Selective Suspend', `${p.acAspm === 0 ? 'ASPM Off' : 'ASPM Moderate'} · USB Off`, 'ASPM Max Savings · USB On'],
+    [es ? 'Reposo de Disco (NVMe / SSD)' : 'Disk Idle Timeout (NVMe / SSD)', es ? 'Nunca (0s)' : 'Never (0s)', '5 min (300s)']
+  ];
+  if (state.pwrForgeMode === 'intel_hybrid' || (state.pwrForgeMode === 'competitive' && detectedCpuVendor === 'intel')) {
+    rows.splice(4, 0, [es ? 'Planificador Híbrido (P-Core / E-Core)' : 'Hybrid Scheduler (P-Core / E-Core)', 'Prefer P-Cores (2)', es ? 'Automático (5)' : 'Automatic (5)']);
+  }
+
+  tableHost.innerHTML = `
+    <table class="ae-acdc-table">
+      <thead>
+        <tr>
+          <th>${escapeHtml(es ? 'Parámetro powercfg (Base: Equilibrado)' : 'powercfg Parameter (Base: Balanced)')}</th>
+          <th>${escapeHtml(es ? 'Corriente (AC)' : 'Plugged In (AC)')}</th>
+          ${isLaptop ? `<th>${escapeHtml(es ? 'Batería (DC)' : 'On Battery (DC)')}</th>` : ''}
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map(([k, ac, dc]) => `
+          <tr>
+            <td>${escapeHtml(k)}</td>
+            <td class="ae-acdc-ac">${escapeHtml(ac)}</td>
+            ${isLaptop ? `<td class="ae-acdc-dc">${escapeHtml(dc)}</td>` : ''}
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+
+  renderInstalledPowerPlans();
+}
+
+function renderInstalledPowerPlans() {
+  const host = document.getElementById('pwr-installed-list');
+  const countEl = document.getElementById('pwr-installed-count');
+  if (!host) return;
+  const es = state.lang !== 'en';
+  const plans = state.data?.installedPowerPlans || [];
+  if (countEl) {
+    countEl.textContent = es
+      ? `${plans.length} ${plans.length === 1 ? 'plan' : 'planes'}`
+      : `${plans.length} ${plans.length === 1 ? 'plan' : 'plans'}`;
+  }
+  if (!plans.length) {
+    host.innerHTML = `<p class="ae-sub small">${escapeHtml(es ? 'No se detectaron planes instalados.' : 'No installed power plans detected.')}</p>`;
+    return;
+  }
+  host.innerHTML = plans.map(pl => {
+    const isAct = Boolean(pl.active);
+    const isProt = Boolean(pl.protected);
+    const shortGuid = String(pl.guid || '').slice(0, 8);
+    return `
+      <div class="ae-installed-pwr-row ${isAct ? 'active' : ''}">
+        <div class="ae-installed-pwr-info">
+          <div class="ae-installed-pwr-title">
+            <span>${escapeHtml(pl.name || pl.guid)}</span>
+            ${isAct ? `<span class="ae-tag safe">${escapeHtml(es ? 'Activo' : 'Active')}</span>` : ''}
+            ${isProt ? `<span class="ae-tag">${escapeHtml(es ? 'Base Windows' : 'Windows Base')}</span>` : ''}
+          </div>
+          <span class="ae-installed-pwr-guid" title="${escapeHtml(pl.guid)}">GUID: ${escapeHtml(shortGuid)}…</span>
+        </div>
+        <div class="ae-installed-pwr-actions">
+          ${!isAct ? `<button type="button" class="ae-btn tonal sm" data-pwr-activate="${escapeHtml(pl.guid)}">${escapeHtml(es ? 'Activar' : 'Activate')}</button>` : ''}
+          ${!isProt ? `<button type="button" class="ae-btn danger-tonal sm" data-pwr-delete="${escapeHtml(pl.guid)}" data-pwr-name="${escapeHtml(pl.name || pl.guid)}">${escapeHtml(es ? 'Eliminar' : 'Delete')}</button>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+
+  host.querySelectorAll('[data-pwr-activate]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!invoke) { showToast(t('toast_preview_only')); return; }
+      if (state.isBusy) { showToast(t('toast_busy')); return; }
+      setBusy(true);
+      try {
+        const res = await invoke('activate_installed_power_plan', { guid: btn.dataset.pwrActivate });
+        if (state.data) {
+          if (res.activePowerPlan?.name) state.data.activePowerPlan = res.activePowerPlan;
+          if (Array.isArray(res.installedPowerPlans)) state.data.installedPowerPlans = res.installedPowerPlans;
+          renderPowerForge();
+        }
+        showToast(res.message || (res.ok ? 'OK' : 'Error'));
+      } catch (e) { showToast(String(e)); }
+      finally { setBusy(false); }
+    });
+  });
+
+  host.querySelectorAll('[data-pwr-delete]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!invoke) { showToast(t('toast_preview_only')); return; }
+      if (state.isBusy) { showToast(t('toast_busy')); return; }
+      setBusy(true);
+      const pName = btn.dataset.pwrName || btn.dataset.pwrDelete;
+      showToast(es ? `Eliminando ${pName}...` : `Deleting ${pName}...`);
+      try {
+        const res = await invoke('delete_installed_power_plan', { guid: btn.dataset.pwrDelete });
+        if (state.data) {
+          if (res.activePowerPlan?.name) state.data.activePowerPlan = res.activePowerPlan;
+          if (Array.isArray(res.installedPowerPlans)) state.data.installedPowerPlans = res.installedPowerPlans;
+          renderPowerForge();
+        }
+        showToast(res.ok ? (es ? `Eliminado: ${pName}` : `Deleted: ${pName}`) : (res.message || 'Error'));
+      } catch (e) { showToast(String(e)); }
+      finally { setBusy(false); }
+    });
+  });
+}
+
+function renderPowerPlans() {
+  renderPowerForge();
+  const bars = document.getElementById('power-comparison-bars');
+  if (!bars) return;
+  const es = state.lang !== 'en';
+  const isLaptop = state.pwrForgeForm === 'laptop';
+  const list = [
+    { id: 'competitive', name: es ? 'Competitivo' : 'Competitive', lat: 97, boost: 95, therm: isLaptop ? 76 : 82, bat: isLaptop ? 86 : 40 },
+    { id: 'ryzen_cppc2', name: 'AMD Ryzen', lat: 94, boost: 95, therm: isLaptop ? 88 : 86, bat: isLaptop ? 90 : 52 },
+    { id: 'intel_hybrid', name: 'Intel Core', lat: 95, boost: 94, therm: isLaptop ? 86 : 84, bat: isLaptop ? 88 : 50 },
+    { id: 'thermal_silent', name: es ? 'Térmico / Equil.' : 'Thermal / Bal.', lat: 84, boost: 83, therm: 96, bat: 95 },
+    { id: 'win_balanced', name: es ? 'Win Equilibrado' : 'Win Balanced', lat: 74, boost: 79, therm: 95, bat: 98 }
+  ];
+
+  const axes = [
+    { key: 'lat', title: es ? 'Respuesta y Latencia (Core Parking / EPP)' : 'Response & Latency (Core Parking / EPP)' },
+    { key: 'boost', title: es ? 'Estabilidad de Boost en Juegos' : 'In-Game Boost Stability' },
+    { key: 'therm', title: es ? 'Control Térmico y Ruido' : 'Thermal & Fan Noise Control' },
+    { key: 'bat', title: isLaptop ? (es ? 'Eficiencia en Batería (DC)' : 'Battery Efficiency (DC)') : (es ? 'Eficiencia en Reposo (Min 5%)' : 'Idle Efficiency (5% Min)') }
+  ];
+  bars.innerHTML = axes.map(ax => `
+    <div class="ae-bar-group">
+      <div class="ae-bar-metric">${escapeHtml(ax.title)}</div>
+      ${list.map((p, i) => {
+        const isSel = p.id === state.pwrForgeMode;
+        return `
+        <div class="ae-bar-row ${isSel ? 'is-top' : ''}">
+          <span class="ae-bar-lbl">${escapeHtml(p.name)}</span>
+          <div class="ae-bar-track"><div class="ae-bar-fill ${isSel ? 'p1' : (i < 3 ? 'p2' : 'p4')}" style="width:${p[ax.key]}%"></div></div>
+          <span class="ae-bar-val">${p[ax.key]}%</span>
+        </div>`;
+      }).join('')}
+    </div>`).join('');
+}
+
+function renderNvidiaComparison() {
+  const host = document.getElementById('nv-comparison-bars');
+  if (!host) return;
+  const es = state.lang !== 'en';
+  const commLbl = es ? 'Comunitarios' : 'Community';
+  const stockLbl = es ? 'Driver Stock' : 'Stock Driver';
+  const metrics = [
+    {
+      title: es ? 'Estabilidad 1% Lows & Shader Cache' : '1% Low Stability & Shader Cache',
+      rows: [
+        ['NIP FORGE', 96, 'p1', true],
+        [commLbl, 85, 'p2', false],
+        [stockLbl, 68, 'p4', false]
+      ]
+    },
+    {
+      title: es ? 'Latencia + GPU Preferida (Optimus)' : 'Latency + Preferred GPU (Optimus)',
+      rows: [
+        ['NIP FORGE', 97, 'p1', true],
+        [commLbl, 88, 'p2', false],
+        [stockLbl, 62, 'p4', false]
+      ]
+    },
+    {
+      title: es ? 'Calibración Hz / FRL V3 + RTX & GTX' : 'Hz / FRL V3 Calibration + RTX & GTX',
+      rows: [
+        ['NIP FORGE', 100, 'p1', true],
+        [commLbl, 54, 'p2', false],
+        [stockLbl, 80, 'p4', false]
+      ]
+    },
+    {
+      title: es ? 'Limpieza sin Bloat / Flags Legacy' : 'Cleanliness (Zero Legacy SLI/3D Bloat)',
+      rows: [
+        ['NIP FORGE', 99, 'p1', true],
+        [commLbl, 38, 'p2', false],
+        [stockLbl, 90, 'p4', false]
+      ]
+    }
+  ];
+  host.innerHTML = metrics.map(m => `
+    <div class="ae-bar-group">
+      <div class="ae-bar-metric">${escapeHtml(m.title)}</div>
+      ${m.rows.map(([lbl, val, cls, top]) => `
+        <div class="ae-bar-row ${top ? 'is-top' : ''}">
+          <span class="ae-bar-lbl">${escapeHtml(lbl)}</span>
+          <div class="ae-bar-track"><div class="ae-bar-fill ${cls}" style="width:${val}%"></div></div>
+          <span class="ae-bar-val">${val}%</span>
+        </div>`).join('')}
+    </div>`).join('');
+}
+
+function computeForgePreviewFps(mode, hz, fpsMode, customFps) {
+  const safeHz = Math.max(30, Math.min(540, Number(hz) || 60));
+  if (fpsMode === 'off') return 0;
+  if (fpsMode === 'hz_minus_3') return Math.max(30, safeHz - 3);
+  if (fpsMode === 'custom') return Math.max(20, Math.min(1000, Number(customFps) || safeHz));
+  if (mode === 'competitive') return 0;
+  if (mode === 'gsync_vrr') return Math.max(30, safeHz - 3);
+  if (mode === 'laptop_thermal') return safeHz >= 120 ? Math.max(30, safeHz - 3) : safeHz;
+  if (mode === 'streaming') return safeHz >= 240 ? 180 : (safeHz >= 120 ? 120 : 60);
+  return 0;
+}
+
+function renderNipForge() {
+  const modesGrid = document.getElementById('forge-modes-grid');
+  const specsHost = document.getElementById('forge-preview-specs');
+  const hwBadge = document.getElementById('forge-hw-badge');
+  if (!modesGrid || !specsHost) return;
+  const es = state.lang !== 'en';
+  const hw = state.data?.hardware || {};
+  const hz = Math.max(30, Math.min(540, Number(state.forgeHz) || Number(hw.refreshHz) || 60));
+  if (hwBadge) {
+    hwBadge.textContent = `${hz} Hz · ${hw.isLaptop ? 'Laptop' : 'Desktop'} · RTX & GTX`;
+  }
+
+  // Detected monitor Hz quick-select pills
+  const hzPillsHost = document.getElementById('forge-hz-pills');
+  const hzInput = document.getElementById('forge-hz-input');
+  const customFpsWrap = document.getElementById('forge-custom-fps-wrap');
+  const customFpsInput = document.getElementById('forge-custom-fps-input');
+  if (hzInput && document.activeElement !== hzInput) hzInput.value = hz;
+  if (customFpsWrap) customFpsWrap.hidden = state.forgeFpsMode !== 'custom';
+  if (customFpsInput && document.activeElement !== customFpsInput) customFpsInput.value = state.forgeCustomFps;
+  if (hzPillsHost) {
+    const detectedRates = Array.isArray(hw.refreshRates) && hw.refreshRates.length ? hw.refreshRates : [Number(hw.refreshHz) || 60];
+    const quickRates = [...new Set([...detectedRates, 60, 144, 165, 240])].sort((a, b) => a - b).slice(0, 5);
+    hzPillsHost.innerHTML = quickRates.map(r => `<button type="button" class="ae-hz-pill ${r === hz ? 'active' : ''}" data-set-hz="${r}">${r}Hz</button>`).join('');
+    hzPillsHost.querySelectorAll('[data-set-hz]').forEach(b => {
+      b.addEventListener('click', () => {
+        state.forgeHz = Number(b.dataset.setHz) || 60;
+        renderNipForge();
+      });
+    });
+  }
+
+  modesGrid.innerHTML = FORGE_MODES.map(m => {
+    const sel = state.forgeMode === m.id;
+    return `
+      <button type="button" class="ae-mission-card ${sel ? 'selected' : ''}" data-forge-mode="${m.id}">
+        <div class="ae-mission-top">
+          <span class="ae-icon-box ${sel ? 'accent' : ''}">${ICONS[m.icon]}</span>
+          <span class="ae-tag ${sel ? 'accent' : ''}">${escapeHtml(es ? m.tagEs : m.tagEn)}</span>
+        </div>
+        <div>
+          <h3>${escapeHtml(es ? m.es : m.en)}</h3>
+          <p class="ae-sub small">${escapeHtml(es ? m.descEs : m.descEn)}</p>
+        </div>
+      </button>`;
+  }).join('');
+
+  modesGrid.querySelectorAll('[data-forge-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.forgeMode = btn.dataset.forgeMode;
+      renderNipForge();
+    });
+  });
+
+  document.querySelectorAll('#forge-fps-tabs [data-fps-mode]').forEach(b => b.classList.toggle('active', b.dataset.fpsMode === state.forgeFpsMode));
+  document.querySelectorAll('#forge-ull-tabs [data-ull]').forEach(b => b.classList.toggle('active', b.dataset.ull === state.forgeUll));
+  document.querySelectorAll('#forge-power-tabs [data-nvpwr]').forEach(b => b.classList.toggle('active', b.dataset.nvpwr === state.forgePower));
+  document.querySelectorAll('#forge-vsync-tabs [data-vsync]').forEach(b => b.classList.toggle('active', b.dataset.vsync === state.forgeVsync));
+  document.querySelectorAll('#forge-shader-tabs [data-shader]').forEach(b => b.classList.toggle('active', b.dataset.shader === state.forgeShader));
+  document.querySelectorAll('#forge-tex-tabs [data-tex]').forEach(b => b.classList.toggle('active', b.dataset.tex === state.forgeTex));
+  document.querySelectorAll('#forge-prefgpu-tabs [data-prefgpu]').forEach(b => b.classList.toggle('active', b.dataset.prefgpu === state.forgePrefGpu));
+
+  const fpsCap = computeForgePreviewFps(state.forgeMode, hz, state.forgeFpsMode, state.forgeCustomFps);
+  const powerLbl = state.forgePower === 'max_perf' ? (es ? 'Máximo rendimiento' : 'Prefer Max Performance')
+    : (state.forgePower === 'optimal' ? (es ? 'Optimal Power (Fresco)' : 'Optimal Power (Cool)')
+      : (state.forgePower === 'adaptive' ? (es ? 'Adaptativo' : 'Adaptive')
+        : (state.forgeMode === 'laptop_thermal' ? (es ? 'Optimal Power (Fresco)' : 'Optimal Power (Cool)') : (es ? 'Máximo rendimiento' : 'Prefer Max Performance'))));
+
+  const vsyncLbl = state.forgeVsync === 'off' ? 'Force Off'
+    : (state.forgeVsync === 'on' ? 'Force On (G-Sync)'
+      : (state.forgeVsync === 'app' ? (es ? 'Controlado por app' : 'App Controlled')
+        : (state.forgeMode === 'gsync_vrr' ? 'Force On (G-Sync Ceiling)' : (state.forgeMode === 'laptop_thermal' ? (es ? 'Controlado por app' : 'App Controlled') : 'Force Off'))));
+
+  const ullLbl = state.forgeUll === 'ultra' ? 'Ultra' : (state.forgeUll === 'off' ? 'Off' : 'On (Reflex-Safe)');
+  const shaderLbl = state.forgeShader === '10gb' ? '10 GB' : (state.forgeShader === 'default' ? 'Driver Default' : (es ? 'Ilimitado' : 'Unlimited'));
+  const texLbl = state.forgeTex === 'high_perf' ? (es ? 'Alto rendimiento' : 'High Performance')
+    : (state.forgeTex === 'perf' ? (es ? 'Rendimiento' : 'Performance')
+      : (state.forgeTex === 'quality' ? (es ? 'Calidad' : 'Quality')
+        : ((state.forgeMode === 'laptop_thermal' || state.forgeMode === 'streaming') ? (es ? 'Rendimiento' : 'Performance') : (es ? 'Alto rendimiento' : 'High Performance'))));
+  const forceDgpu = state.forgePrefGpu === 'high_perf' || (state.forgePrefGpu === 'auto' && state.forgeMode !== 'laptop_thermal');
+  const prefGpuLbl = forceDgpu ? (es ? 'NVIDIA Alto Rendimiento' : 'High-Perf NVIDIA Processor') : 'Auto-Select (Optimus)';
+  const bgFps = state.forgeMode === 'streaming' ? '60 FPS (OBS)' : '30 FPS';
+  const gsyncOn = state.forgeMode === 'gsync_vrr' || state.forgeVsync === 'on';
+  const flagCount = 24 + (gsyncOn ? 2 : 0);
+
+  const specsLbl = document.getElementById('forge-specs-summary-lbl');
+  if (specsLbl) {
+    specsLbl.textContent = `${fpsCap === 0 ? (es ? 'Sin límite FPS' : 'Uncapped') : `${fpsCap} FPS`} · V-Sync ${vsyncLbl.split(' ')[0]} · ${prefGpuLbl} · ${flagCount} flags`;
+  }
+
+  const items = [
+    [es ? 'GPU Preferida (Optimus)' : 'Preferred GPU (Optimus)', prefGpuLbl],
+    [es ? 'Energía GPU' : 'GPU Power', powerLbl],
+    ['Frame Rate Limiter V3', fpsCap === 0 ? (es ? 'Sin límite' : 'Uncapped') : `${fpsCap} FPS (${hz}Hz)`],
+    ['Vertical Sync', vsyncLbl],
+    ['Ultra Low Latency', ullLbl],
+    [es ? 'Shader Cache / Texturas' : 'Shader Cache / Textures', `${shaderLbl} · ${texLbl}`],
+    [es ? 'Fondo / Ansel / Flags' : 'Bg Cap / Ansel / Flags', `${bgFps} · Ansel Off · ${flagCount} flags`]
+  ];
+  specsHost.innerHTML = items.map(([k, v]) => `<div class="ae-spec-item"><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>`).join('');
+}
+
+function renderNips() {
+  renderNipForge();
+  renderNvidiaComparison();
+  // Only show user-added custom .nip files (exclude static ISOMETRY_NVIDIA.nip and generated ISOMETRY_FORGE_*.nip)
+  const nips = (state.data.nips || []).filter(n => n.name !== 'ISOMETRY_NVIDIA.nip' && !n.name.startsWith('ISOMETRY_FORGE_'));
+  const cards = document.getElementById('nip-cards');
+  if (!nips.length) {
+    cards.innerHTML = '';
+  } else {
+    cards.innerHTML = nips.map(n => `
+      <div class="ae-card">
+        <div class="ae-card-head">
+          <span class="ae-icon-box">${ICONS.GPU}</span>
+          <span class="ae-tag">${escapeHtml(n.sizeKb)} KB</span>
+        </div>
+        <h4 style="font-size:15px;font-weight:700;margin-bottom:4px">${escapeHtml(n.name)}</h4>
+        <p class="ae-sub small">Profiles\\NIP\\${escapeHtml(n.name)}</p>
+        <div style="margin-top:14px"><button class="ae-btn tonal sm" data-nip="${escapeHtml(n.name)}">${escapeHtml(t('import_nip'))}</button></div>
+      </div>`).join('');
+  }
+  document.querySelectorAll('[data-nip]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!invoke) { showToast(t('toast_preview_only')); return; }
+      if (state.isBusy) { showToast(t('toast_busy')); return; }
+      setBusy(true);
+      showToast(`${t('import_nip')}: ${btn.dataset.nip}...`);
+      try {
+        const res = await invoke('import_nip', { filename: btn.dataset.nip });
+        showToast(res.ok ? `OK: ${btn.dataset.nip}` : `Error (${res.code})`);
+      } catch (e) { showToast(String(e)); }
+      finally { setBusy(false); }
+    };
+  });
+}
+
+function renderWinSettings() {
+  const grid = document.getElementById('win-settings-grid');
+  grid.innerHTML = WIN_SETTINGS.map(w => `
+    <div class="ae-card">
+      <div class="ae-card-head"><span class="ae-icon-box">${ICONS[w.icon]}</span></div>
+      <h4 style="font-size:15px;font-weight:700;margin-bottom:5px">${escapeHtml(state.lang === 'en' ? w.en : w.es)}</h4>
+      <p class="ae-sub small" style="min-height:36px">${escapeHtml(state.lang === 'en' ? w.descEn : w.descEs)}</p>
+      <div style="margin-top:14px"><button class="ae-btn tonal sm" data-win="${escapeHtml(w.uri)}">${escapeHtml(t('open_cfg'))}</button></div>
+    </div>`).join('');
+  grid.querySelectorAll('[data-win]').forEach(b => {
+    b.addEventListener('click', () => {
+      if (!invoke) { showToast(t('toast_preview_only')); return; }
+      invoke('open_win_setting', { uri: b.dataset.win }).catch(e => showToast(String(e)));
+    });
+  });
+}
+
+function renderChips() {
+  const seen = new Map();
+  (state.data.tweaks || []).forEach(x => {
+    const lbl = state.lang === 'en' ? x.categoryEn : x.category;
+    if (!seen.has(lbl)) seen.set(lbl, { en: x.categoryEn, count: 0 });
+    seen.get(lbl).count++;
+  });
+  const cats = [['ALL', { en: 'ALL', count: (state.data.tweaks || []).length }], ...seen.entries()];
+  const formatCat = (lbl) => (lbl === 'ALL' ? t('all') : (lbl === 'Perfiles' ? 'Juegos' : (lbl === 'Profiles' ? 'Games' : lbl)));
+  document.getElementById('cat-chips').innerHTML = cats.map(([lbl, info]) =>
+    `<button class="ae-rail-btn ${state.cat === lbl ? 'active' : ''}" data-cat="${escapeHtml(lbl)}"><span class="ae-rail-btn-l">${lbl === 'ALL' ? ICONS.ALL : getCatIcon(info.en)}<span>${escapeHtml(formatCat(lbl))}</span></span><span class="ae-rail-cnt">${info.count}</span></button>`
+  ).join('');
+  document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => {
+    state.cat = b.dataset.cat; renderChips(); renderTweaks();
+  }));
+
+  const risks = ['ALL', 'Safe', 'Medium', 'High', 'Danger', 'APPLIED'];
+  const riskHtml = risks.map(r => {
+    const lbl = r === 'ALL' ? t('all') : (r === 'APPLIED' ? t('applied') : (state.lang === 'en' ? RISK_META[r].en : RISK_META[r].es));
+    return `<button class="ae-rail-btn ${state.risk === r ? 'active' : ''}" data-risk="${r}"><span class="ae-rail-btn-l"><span>${escapeHtml(lbl)}</span></span></button>`;
+  }).join('');
+  document.getElementById('risk-chips').innerHTML = riskHtml +
+    `<button class="ae-rail-btn ${state.pendingOnly ? 'active' : ''}" id="toggle-pending"><span class="ae-rail-btn-l">${ICONS.CIRCLE}<span>${escapeHtml(t('pending_only'))}</span></span></button>`;
+
+  document.querySelectorAll('[data-risk]').forEach(b => b.addEventListener('click', () => {
+    state.risk = b.dataset.risk; renderChips(); renderTweaks();
+  }));
+  document.getElementById('toggle-pending').addEventListener('click', () => {
+    state.pendingOnly = !state.pendingOnly; renderChips(); renderTweaks();
+  });
+}
+
+function toggleSelection(id, restoreFocus = false) {
+  const item = state.data?.tweaks?.find(x => x.id === id);
+  if (!item || item.informational) return;
+  if (state.selected.has(id)) state.selected.delete(id);
+  else state.selected.add(id);
+  state.inspectedId = id;
+  renderTweaks();
+  showInspector(item);
+  renderActionBar();
+  if (restoreFocus) {
+    const el = document.querySelector(`.ae-tweak-row[data-id="${CSS.escape(id)}"]`);
+    if (el) el.focus({ preventScroll: true });
+  }
+}
+
+function renderTweaks() {
+  if (!state.data) return;
+  const list = document.getElementById('tweaks-list');
+  const q = state.search.toLowerCase().trim();
+  const filtered = (state.data.tweaks || []).filter(x => {
+    const catName = state.lang === 'en' ? x.categoryEn : x.category;
+    const title = (state.lang === 'en' ? x.nameEn : x.name).toLowerCase();
+    const why = (state.lang === 'en' ? x.whyEn : x.why).toLowerCase();
+    if (state.cat !== 'ALL' && catName !== state.cat) return false;
+    if (state.pendingOnly && x.applied) return false;
+    if (state.risk === 'APPLIED' && !x.applied) return false;
+    if (state.risk !== 'ALL' && state.risk !== 'APPLIED' && x.risk !== state.risk) return false;
+    if (q && !title.includes(q) && !why.includes(q) && !x.id.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const countEl = document.getElementById('tweaks-result-count');
+  if (countEl) countEl.textContent = `${filtered.length} ${state.lang === 'en' ? 'tweaks' : 'ajustes'}`;
+
+  if (!filtered.length) {
+    list.innerHTML = `<div class="ae-card" style="text-align:center;padding:34px"><p class="ae-sub">${escapeHtml(t('no_tweaks_match'))}</p></div>`;
+    document.getElementById('inspector').innerHTML = `<p class="ae-sub">${escapeHtml(t('no_tweaks_match'))}</p>`;
+    return;
+  }
+
+  const es = state.lang !== 'en';
+  list.innerHTML = filtered.map(x => {
+    const sel = state.selected.has(x.id);
+    const isQueuedApply = !x.applied && sel;
+    const isQueuedRevert = Boolean(x.applied) && sel;
+    const isOn = (Boolean(x.applied) && !sel) || isQueuedApply;
+    const insp = state.inspectedId === x.id;
+    const title = state.lang === 'en' ? x.nameEn : x.name;
+    const desc = state.lang === 'en' ? x.whyEn : x.why;
+    const catName = state.lang === 'en' ? x.categoryEn : x.category;
+    const statusTag = isQueuedRevert
+      ? `<span class="ae-tag danger">${ICONS.UNDO}<span>${escapeHtml(es ? 'Por revertir' : 'To revert')}</span></span>`
+      : (x.applied
+        ? `<span class="ae-tag accent">${ICONS.CHECK}<span>${escapeHtml(t('applied'))}</span></span>`
+        : (isQueuedApply
+          ? `<span class="ae-tag accent">${ICONS.BOLT}<span>${escapeHtml(t('queued'))}</span></span>`
+          : `<span class="ae-tag">${ICONS.CIRCLE}<span>${escapeHtml(t('not_applied'))}</span></span>`));
+    return `
+      <div class="ae-tweak-row ${isOn ? 'is-on' : ''} ${isQueuedApply ? 'selected' : ''} ${isQueuedRevert ? 'queued-revert' : ''} ${insp ? 'inspecting' : ''}" data-id="${escapeHtml(x.id)}" tabindex="0" role="switch" aria-checked="${isOn}" aria-label="${escapeHtml(title)}">
+        <div class="ae-tweak-left">
+          <span class="ae-icon-box">${getCatIcon(x.categoryEn)}</span>
+          <div class="ae-tweak-body">
+            <div class="ae-tweak-head">
+              <span class="ae-tweak-title">${escapeHtml(title)}</span>
+              ${riskPill(x.risk)}
+            </div>
+            <div class="ae-tweak-desc">${escapeHtml(desc)}</div>
+            <div class="ae-tweak-meta">
+              ${statusTag}
+              <span>${escapeHtml(catName)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="ae-switch" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+      </div>`;
+  }).join('');
+
+  list.querySelectorAll('.ae-tweak-row').forEach(row => {
+    const item = state.data.tweaks.find(x => x.id === row.dataset.id);
+    const focusInspect = () => {
+      state.inspectedId = item.id;
+      list.querySelectorAll('.ae-tweak-row.inspecting').forEach(el => el.classList.remove('inspecting'));
+      row.classList.add('inspecting');
+      showInspector(item);
+    };
+    row.addEventListener('mouseenter', focusInspect);
+    row.addEventListener('focus', focusInspect);
+    row.addEventListener('click', () => toggleSelection(item.id));
+    row.addEventListener('keydown', e => {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleSelection(item.id, true); }
+    });
+  });
+
+  const target = filtered.find(x => x.id === state.inspectedId) || filtered[0];
+  state.inspectedId = target.id;
+  showInspector(target);
+}
+
+async function runBatch(action, ids) {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  if (!ids.length) return;
+  setBusy(true);
+  showToast(`${action === 'apply' ? 'Aplicando' : 'Revirtiendo'} ${ids.length}...`);
+  try {
+    const cmd = action === 'apply' ? 'apply_tweaks' : 'revert_tweaks';
+    const r = await invoke(cmd, { payload: { ids } });
+    const okCount = action === 'apply' ? (r.applied || 0) : (r.reverted ?? r.applied ?? 0);
+    const errMsg = Array.isArray(r.messages)
+      ? (r.messages.find(m => /^(Error|Bloqueado)/i.test(String(m))) || r.messages[r.messages.length - 1] || '')
+      : '';
+    const detail = r.failed && errMsg ? ` — ${errMsg}` : '';
+    showToast(`OK: ${okCount} · Fallos: ${r.failed || 0}${detail}`);
+    await refreshData();
+    // Clear from selection any ID whose live state now reflects the completed action
+    const liveById = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
+    ids.forEach(id => {
+      const live = liveById.get(id);
+      if (r.ok || (action === 'apply' && live?.applied) || (action === 'revert' && !live?.applied)) {
+        state.selected.delete(id);
+      }
+    });
+    renderTweaks();
+    renderActionBar();
+  } catch (e) { showToast(String(e)); }
+  finally { setBusy(false); }
+}
+
+function showInspector(item) {
+  const ins = document.getElementById('inspector');
+  const title = state.lang === 'en' ? item.nameEn : item.name;
+  const why = state.lang === 'en' ? item.whyEn : item.why;
+  const sel = state.selected.has(item.id);
+  ins.innerHTML = `
+    <div class="ae-card-head" style="margin-bottom:0">
+      <span class="ae-eyebrow accent">${escapeHtml(t('inspector_eyebrow'))}</span>
+      ${riskPill(item.risk)}
+    </div>
+    <h3>${escapeHtml(title)}</h3>
+    <p class="ae-sub">${escapeHtml(why)}</p>
+    <div class="ae-impact-box">
+      <span class="ae-eyebrow">${escapeHtml(t('impact_title'))}</span>
+      <div class="ae-impact-row" style="color:${item.applied ? 'var(--primary)' : 'var(--ink)'}">
+        ${item.applied ? ICONS.CHECK : ICONS.CIRCLE}
+        <span>${escapeHtml(item.applied ? t('already_active') : t('will_apply'))}</span>
+      </div>
+      <div class="ae-impact-row" style="color:var(--primary)">
+        ${ICONS.UNDO}
+        <span>${escapeHtml(t('rollback_txt'))}</span>
+      </div>
+    </div>
+    <div class="ae-meta-box">
+      <span><strong>ID:</strong> ${escapeHtml(item.id)}</span>
+      <span><strong>Hardware:</strong> ${escapeHtml(item.hardware)}</span>
+      <span><strong>Estado:</strong> <strong style="color:${item.applied ? 'var(--primary)' : 'var(--ink)'}">${escapeHtml(item.applied ? t('applied') : t('not_applied'))}</strong></span>
+    </div>
+    ${item.informational ? '' : `
+    <div class="ae-insp-actions">
+      <button class="ae-btn ${sel ? 'tonal' : 'filled'} sm" id="insp-queue">${escapeHtml(item.applied
+        ? (sel ? (state.lang === 'en' ? 'Cancel revert' : 'Cancelar reversión') : (state.lang === 'en' ? 'Queue to revert' : 'Marcar para revertir'))
+        : (sel ? t('remove_queue') : t('add_queue')))}</button>
+      <button class="ae-btn ${item.applied ? 'danger-tonal' : 'tonal'} sm" id="insp-direct">${escapeHtml(item.applied ? t('revert_one') : t('apply_one'))}</button>
+    </div>`}
+  `;
+  const qBtn = document.getElementById('insp-queue');
+  if (qBtn) qBtn.onclick = () => toggleSelection(item.id);
+  const dBtn = document.getElementById('insp-direct');
+  if (dBtn) dBtn.onclick = () => runBatch(item.applied ? 'revert' : 'apply', [item.id]);
+}
+
+function renderActionBar() {
+  const bar = document.getElementById('action-bar');
+  const applyBtn = document.getElementById('btn-apply-sel');
+  const revertBtn = document.getElementById('btn-revert-sel');
+  const n = state.selected.size;
+  let toApply = 0, toRevert = 0;
+  state.selected.forEach(id => {
+    const it = state.data?.tweaks?.find(x => x.id === id);
+    if (it?.applied) toRevert++; else toApply++;
+  });
+  const parts = [];
+  if (toApply > 0) parts.push(state.lang === 'en' ? `${toApply} to apply` : `${toApply} por aplicar`);
+  if (toRevert > 0) parts.push(state.lang === 'en' ? `${toRevert} to revert` : `${toRevert} por revertir`);
+  document.getElementById('selection-count').textContent = parts.join(' · ') || `0 ${t('selected_lbl')}`;
+  if (applyBtn) applyBtn.hidden = toApply === 0;
+  if (revertBtn) revertBtn.hidden = toRevert === 0;
+  bar.classList.toggle('show', n > 0);
+}
+
+/* Ctrl+K Command Palette */
+function getCmdkItems(query) {
+  const q = query.toLowerCase().trim();
+  const items = [];
+  MISSIONS.forEach(m => items.push({
+    type: 'Misión', title: state.lang === 'en' ? m.en : m.es, sub: `${getValidMissionIds(m.key).length} ajustes`,
+    run: () => { state.activeMission = m.key; switchView('home'); renderMissions(); }
+  }));
+  POWER_FORGE_MODES.forEach(pm => items.push({
+    type: 'Power Forge', title: state.lang === 'en' ? pm.en : pm.es, sub: 'ISOMETRY POWER FORGE (powercfg)',
+    run: () => { state.pwrForgeMode = pm.id; switchView('power'); renderPowerPlans(); }
+  }));
+  (state.data?.tweaks || []).forEach(x => items.push({
+    type: state.lang === 'en' ? x.categoryEn : x.category,
+    title: state.lang === 'en' ? x.nameEn : x.name,
+    sub: x.id,
+    run: () => { state.inspectedId = x.id; state.cat = 'ALL'; state.risk = 'ALL'; state.search = ''; document.getElementById('tweaks-search').value = ''; switchView('tweaks'); renderChips(); renderTweaks(); }
+  }));
+  WIN_SETTINGS.forEach(w => items.push({
+    type: 'Windows', title: state.lang === 'en' ? w.en : w.es, sub: w.uri,
+    run: () => { switchView('system'); if (invoke) invoke('open_win_setting', { uri: w.uri }).catch(() => {}); }
+  }));
+  return items.filter(it => !q || it.title.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q) || it.type.toLowerCase().includes(q)).slice(0, 10);
+}
+
+function renderCmdk() {
+  const input = document.getElementById('cmdk-input');
+  const list = document.getElementById('cmdk-results');
+  const items = getCmdkItems(input.value);
+  state.cmdkIndex = Math.min(state.cmdkIndex, Math.max(0, items.length - 1));
+  list.innerHTML = items.map((it, idx) => `
+    <button class="ae-cmdk-item ${idx === state.cmdkIndex ? 'active' : ''}" data-idx="${idx}">
+      <div><div style="font-size:13px;font-weight:700">${escapeHtml(it.title)}</div><small>${escapeHtml(it.sub)}</small></div>
+      <span class="ae-tag">${escapeHtml(it.type)}</span>
+    </button>`).join('');
+  list.querySelectorAll('.ae-cmdk-item').forEach(b => {
+    b.onclick = () => { items[Number(b.dataset.idx)].run(); closeCmdk(); };
+  });
+  window._cmdkItems = items;
+}
+
+function openCmdk() {
+  const bd = document.getElementById('cmdk-backdrop');
+  bd.hidden = false;
+  const inp = document.getElementById('cmdk-input');
+  inp.value = '';
+  state.cmdkIndex = 0;
+  renderCmdk();
+  inp.focus();
+}
+function closeCmdk() { document.getElementById('cmdk-backdrop').hidden = true; }
+
+function renderAll() {
+  renderWinSettings();
+  if (!state.data) {
+    renderPowerPlans();
+    return;
+  }
+  renderHardwareIntelligence();
+  renderPowerPlans();
+  renderMissions();
+  renderGames();
+  renderNips();
+  renderChips();
+  renderTweaks();
+  renderActionBar();
+}
+
+async function refreshData() {
+  if (!invoke) { state.data = DEV_PREVIEW_DATA; renderAll(); return true; }
+  try {
+    state.data = await invoke('load_initial_data');
+    state.optimizedGames = new Set(
+      (state.data.games || []).filter(g => g.optimized).map(g => g.key || g.name)
+    );
+    renderAll();
+    return true;
+  } catch (e) { showToast('Error: ' + e); return false; }
+}
+
+function closePopovers() {
+  document.getElementById('palette-popover').classList.remove('open');
+  document.getElementById('lang-popover').classList.remove('open');
+}
+
+// Event Wiring
+document.getElementById('brand-home').addEventListener('click', () => switchView('home'));
+document.querySelectorAll('.ae-nav-pill[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
+document.getElementById('home-go-nvidia').addEventListener('click', () => switchView('nvidia'));
+document.querySelectorAll('#pwr-form-tabs [data-pform]').forEach(b => b.addEventListener('click', () => {
+  state.pwrForgeForm = b.dataset.pform;
+  renderPowerPlans();
+}));
+document.querySelectorAll('#pwr-boost-tabs [data-pboost]').forEach(b => b.addEventListener('click', () => {
+  state.pwrForgeBoost = b.dataset.pboost;
+  renderPowerForge();
+}));
+document.querySelectorAll('#pwr-epp-tabs [data-pepp]').forEach(b => b.addEventListener('click', () => {
+  state.pwrForgeEpp = b.dataset.pepp;
+  renderPowerForge();
+}));
+document.querySelectorAll('#pwr-parking-tabs [data-ppark]').forEach(b => b.addEventListener('click', () => {
+  state.pwrForgeParking = b.dataset.ppark;
+  renderPowerForge();
+}));
+const runPowerForge = async (exportPow) => {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  setBusy(true);
+  showToast(exportPow
+    ? (state.lang === 'en' ? 'Forging & exporting .pow plan...' : 'Forjando y exportando plan .pow...')
+    : (state.lang === 'en' ? 'Forging & activating power plan...' : 'Forjando y activando plan de energía...'));
+  try {
+    const hw = state.data?.hardware || {};
+    const cpuVendor = (hw.isAmdCpu || /ryzen|amd/i.test(hw.cpu || ''))
+      ? 'amd'
+      : ((hw.isIntelCpu || /intel/i.test(hw.cpu || '')) ? 'intel' : 'auto');
+    const res = await invoke('forge_and_apply_power_plan', {
+      payload: {
+        mode: state.pwrForgeMode,
+        boostMode: state.pwrForgeBoost,
+        eppProfile: state.pwrForgeEpp,
+        coreParking: state.pwrForgeParking,
+        cpuVendor,
+        isLaptop: state.pwrForgeForm === 'laptop',
+        exportPow
+      }
+    });
+    if (state.data) {
+      if (res.activePowerPlan?.name) state.data.activePowerPlan = res.activePowerPlan;
+      if (Array.isArray(res.installedPowerPlans)) state.data.installedPowerPlans = res.installedPowerPlans;
+      renderPowerForge();
+    }
+    if (res.ok) {
+      const msg = res.exportedPath
+        ? `OK: ${res.name} · ${res.exportedPath}`
+        : (res.message || `OK: ${res.name} (${res.settingCount} params)`);
+      showToast(msg);
+    } else {
+      showToast(res.message || 'Error');
+    }
+  } catch (e) { showToast(String(e)); }
+  finally { setBusy(false); }
+};
+const pwrApplyBtn = document.getElementById('btn-pwr-forge-apply');
+if (pwrApplyBtn) pwrApplyBtn.addEventListener('click', () => runPowerForge(false));
+const pwrExportBtn = document.getElementById('btn-pwr-forge-export');
+if (pwrExportBtn) pwrExportBtn.addEventListener('click', () => runPowerForge(true));
+const pwrRestoreBtn = document.getElementById('btn-restore-power');
+if (pwrRestoreBtn) pwrRestoreBtn.addEventListener('click', async () => {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  setBusy(true);
+  showToast(state.lang === 'en' ? 'Restoring Windows Balanced...' : 'Restaurando Windows Equilibrado...');
+  try {
+    const res = await invoke('apply_power_plan', { planId: 'win-balanced' });
+    if (state.data) {
+      if (res.activePowerPlan?.name) state.data.activePowerPlan = res.activePowerPlan;
+      if (Array.isArray(res.installedPowerPlans)) state.data.installedPowerPlans = res.installedPowerPlans;
+      renderPowerForge();
+    }
+    showToast(res.message || (res.ok ? 'Windows Equilibrado' : 'Error'));
+  } catch (e) { showToast(String(e)); }
+  finally { setBusy(false); }
+});
+document.querySelectorAll('#gpu-vendor-tabs [data-vendor]').forEach(b => b.addEventListener('click', () => {
+  state.gpuVendor = b.dataset.vendor;
+  syncPowerAndGpuTabs();
+}));
+const amdBtn = document.getElementById('btn-apply-amd-safe');
+if (amdBtn) amdBtn.addEventListener('click', () => runBatch('apply', ['amd-safe-tweaks']));
+document.getElementById('open-cmdk').addEventListener('click', openCmdk);
+document.getElementById('cmdk-backdrop').addEventListener('click', e => { if (e.target.id === 'cmdk-backdrop') closeCmdk(); });
+document.getElementById('cmdk-input').addEventListener('input', () => { state.cmdkIndex = 0; renderCmdk(); });
+document.getElementById('cmdk-input').addEventListener('keydown', e => {
+  const items = window._cmdkItems || [];
+  if (e.key === 'Escape') { closeCmdk(); return; }
+  if (e.key === 'ArrowDown') { e.preventDefault(); state.cmdkIndex = (state.cmdkIndex + 1) % Math.max(1, items.length); renderCmdk(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); state.cmdkIndex = (state.cmdkIndex - 1 + Math.max(1, items.length)) % Math.max(1, items.length); renderCmdk(); }
+  if (e.key === 'Enter' && items[state.cmdkIndex]) { e.preventDefault(); items[state.cmdkIndex].run(); closeCmdk(); }
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
+  else if (e.key === 'Escape') closeCmdk();
+});
+
+document.getElementById('palette-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  const pop = document.getElementById('palette-popover');
+  const open = pop.classList.contains('open');
+  closePopovers();
+  if (!open) pop.classList.add('open');
+});
+document.querySelectorAll('#palette-popover [data-seed]').forEach(s => s.addEventListener('click', () => {
+  state.seed = s.dataset.seed; applyAppearance(); closePopovers();
+}));
+document.getElementById('lang-btn').addEventListener('click', e => {
+  e.stopPropagation();
+  const pop = document.getElementById('lang-popover');
+  const open = pop.classList.contains('open');
+  closePopovers();
+  if (!open) pop.classList.add('open');
+});
+document.querySelectorAll('#lang-popover [data-lang]').forEach(b => b.addEventListener('click', () => {
+  applyLang(b.dataset.lang); closePopovers();
+}));
+document.addEventListener('click', closePopovers);
+document.getElementById('mode-toggle').addEventListener('click', () => { state.mode = state.mode === 'dark' ? 'light' : 'dark'; applyAppearance(); });
+
+document.getElementById('tweaks-search').addEventListener('input', e => { state.search = e.target.value; renderTweaks(); });
+document.getElementById('btn-mission-review').addEventListener('click', () => {
+  const ids = getValidMissionIds(state.activeMission);
+  const byId = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
+  const pendingIds = ids.filter(id => !byId.get(id)?.applied);
+  const activeCnt = ids.length - pendingIds.length;
+  state.selected = new Set(pendingIds);
+  switchView('tweaks');
+  renderTweaks();
+  renderActionBar();
+  showToast(state.lang === 'en'
+    ? `${pendingIds.length} new queued · ${activeCnt} already active`
+    : `${pendingIds.length} nuevos en cola · ${activeCnt} ya activos`);
+});
+document.getElementById('btn-mission-apply').addEventListener('click', () => {
+  const ids = getValidMissionIds(state.activeMission);
+  const byId = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
+  const pendingIds = ids.filter(id => !byId.get(id)?.applied);
+  if (!pendingIds.length) {
+    showToast(state.lang === 'en' ? 'All tweaks in this mission are already active.' : 'Todos los ajustes de esta misión ya están activos.');
+    return;
+  }
+  runBatch('apply', pendingIds);
+});
+
+const triggerRestore = async () => {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  setBusy(true);
+  showToast('Creando punto de restauración...');
+  try { const r = await invoke('create_restore_point'); showToast(r.message || 'Listo'); }
+  catch (e) { showToast(String(e)); }
+  finally { setBusy(false); }
+};
+document.getElementById('home-restore-pt').addEventListener('click', triggerRestore);
+document.getElementById('vault-restore-pt').addEventListener('click', triggerRestore);
+document.getElementById('vault-select-applied').addEventListener('click', () => {
+  const ids = (state.data?.tweaks || []).filter(x => x.applied && !x.informational).map(x => x.id);
+  state.selected = new Set(ids);
+  switchView('tweaks');
+  renderTweaks();
+  renderActionBar();
+  showToast(`${ids.length} ${t('selected_lbl')}`);
+});
+
+document.getElementById('home-refresh').addEventListener('click', async () => {
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  setBusy(true);
+  try { const ok = await refreshData(); showToast(ok ? t('toast_refreshed') : t('toast_refresh_failed')); }
+  finally { setBusy(false); }
+});
+document.getElementById('btn-open-npi').addEventListener('click', () => {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  invoke('open_npi').catch(e => showToast(String(e)));
+});
+document.getElementById('btn-restore-nvidia').addEventListener('click', async () => {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  setBusy(true);
+  showToast(state.lang === 'en' ? 'Restoring NVIDIA defaults (NVAPI)...' : 'Restaurando defaults de NVIDIA (NVAPI)...');
+  try {
+    const res = await invoke('restore_nvidia_defaults');
+    showToast(res.message || (res.ok ? 'OK' : 'Error'));
+  } catch (e) { showToast(String(e)); }
+  finally { setBusy(false); }
+});
+document.querySelectorAll('#forge-fps-tabs [data-fps-mode]').forEach(b => b.addEventListener('click', () => {
+  state.forgeFpsMode = b.dataset.fpsMode;
+  renderNipForge();
+}));
+document.querySelectorAll('#forge-ull-tabs [data-ull]').forEach(b => b.addEventListener('click', () => {
+  state.forgeUll = b.dataset.ull;
+  renderNipForge();
+}));
+document.querySelectorAll('#forge-power-tabs [data-nvpwr]').forEach(b => b.addEventListener('click', () => {
+  state.forgePower = b.dataset.nvpwr;
+  renderNipForge();
+}));
+document.querySelectorAll('#forge-vsync-tabs [data-vsync]').forEach(b => b.addEventListener('click', () => {
+  state.forgeVsync = b.dataset.vsync;
+  renderNipForge();
+}));
+document.querySelectorAll('#forge-shader-tabs [data-shader]').forEach(b => b.addEventListener('click', () => {
+  state.forgeShader = b.dataset.shader;
+  renderNipForge();
+}));
+document.querySelectorAll('#forge-tex-tabs [data-tex]').forEach(b => b.addEventListener('click', () => {
+  state.forgeTex = b.dataset.tex;
+  renderNipForge();
+}));
+document.querySelectorAll('#forge-prefgpu-tabs [data-prefgpu]').forEach(b => b.addEventListener('click', () => {
+  state.forgePrefGpu = b.dataset.prefgpu;
+  renderNipForge();
+}));
+const forgeHzInputEl = document.getElementById('forge-hz-input');
+if (forgeHzInputEl) forgeHzInputEl.addEventListener('input', e => {
+  const v = Number(e.target.value);
+  if (Number.isFinite(v) && v >= 30 && v <= 540) {
+    state.forgeHz = Math.round(v);
+    renderNipForge();
+  }
+});
+const forgeCustomFpsInputEl = document.getElementById('forge-custom-fps-input');
+if (forgeCustomFpsInputEl) forgeCustomFpsInputEl.addEventListener('input', e => {
+  const v = Number(e.target.value);
+  if (Number.isFinite(v) && v >= 20 && v <= 1000) {
+    state.forgeCustomFps = Math.round(v);
+    renderNipForge();
+  }
+});
+document.getElementById('btn-forge-apply').addEventListener('click', async () => {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  setBusy(true);
+  const hz = Math.max(30, Math.min(540, Number(state.forgeHz) || Number(state.data?.hardware?.refreshHz) || 60));
+  showToast(state.lang === 'en' ? 'Forging & importing adaptive .nip...' : 'Forjando e importando perfil .nip...');
+  try {
+    const res = await invoke('forge_and_import_nip', {
+      payload: {
+        mode: state.forgeMode,
+        refreshHz: hz,
+        fpsCapMode: state.forgeFpsMode,
+        customFps: state.forgeFpsMode === 'custom' ? Math.max(20, Math.min(1000, Number(state.forgeCustomFps) || hz)) : null,
+        lowLatency: state.forgeUll,
+        powerMode: state.forgePower,
+        vsyncMode: state.forgeVsync,
+        shaderCache: state.forgeShader,
+        textureQuality: state.forgeTex,
+        preferredGpu: state.forgePrefGpu
+      }
+    });
+    if (res.ok) {
+      const capTxt = res.appliedFpsCap ? `${res.appliedFpsCap} FPS` : (state.lang === 'en' ? 'Uncapped' : 'Sin límite');
+      showToast(`OK: ${res.file} (${res.settingCount} flags · ${capTxt})`);
+      await refreshData();
+    } else {
+      showToast(`Error (${res.code})`);
+    }
+  } catch (e) { showToast(String(e)); }
+  finally { setBusy(false); }
+});
+document.getElementById('btn-clear-sel').addEventListener('click', () => { state.selected.clear(); renderTweaks(); renderActionBar(); });
+document.getElementById('btn-apply-sel').addEventListener('click', () => {
+  const byId = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
+  const toApply = [...state.selected].filter(id => !byId.get(id)?.applied);
+  if (toApply.length) runBatch('apply', toApply);
+});
+document.getElementById('btn-revert-sel').addEventListener('click', () => {
+  const byId = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
+  const toRevert = [...state.selected].filter(id => byId.get(id)?.applied);
+  if (toRevert.length) runBatch('revert', toRevert);
+});
+
+applyAppearance();
+applyLang(state.lang);
+refreshData();

@@ -1,15 +1,23 @@
 ﻿[
-  "power-highperf",
   "power-usb-suspend-off",
   "cpu-power-throttling-off",
   "cpu-games-task",
   "nv-telemetry-off",
+  "amd-safe-tweaks",
   "net-nic-powersave-off",
   "net-nonbesteffort",
+  "net-tcp-latency",
   "game-dvr-off",
   "game-mode-on",
+  "gfx-windowed-flip-on",
   "input-pointer-precision-off",
   "input-usb-power-off",
   "priv-background-apps-off",
-  "visual-menu-delay-0"
+  "visual-menu-delay-0",
+  "sys-startup-delay-off",
+  "svc-diagtrack-off",
+  "svc-edgeupdate-manual",
+  "pack-telemetry-tasks",
+  "pack-qol-privacy",
+  "pack-bloatware-xbox"
 ]

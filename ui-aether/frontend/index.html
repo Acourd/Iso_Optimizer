@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="es" data-seed="obsidian" data-mode="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ISOMETRY AETHER</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ae-app">
+    <!-- Top Floating Navigation Island (Zero Heavy Sidebar) -->
+    <header class="ae-topbar">
+      <div class="ae-brand" id="brand-home" role="button" tabindex="0" aria-label="ISOMETRY AETHER">
+        <span class="ae-logo">
+          <svg viewBox="0 0 24 24"><path d="M12 2 4 6.5v11L12 22l8-4.5v-11zM12 12v10M4.5 6.8 12 12l7.5-5.2"/></svg>
+        </span>
+        <span class="ae-brand-name">ISOMETRY</span>
+        <span class="ae-brand-tag">AETHER</span>
+      </div>
+
+      <nav class="ae-nav-island" aria-label="Navegación principal">
+        <button class="ae-nav-pill active" data-view="home">
+          <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+          <span data-i18n="nav_home">Resumen</span>
+        </button>
+        <button class="ae-nav-pill" data-view="tweaks">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16M9 5v4M15 10v4M11 15v4"/></svg>
+          <span data-i18n="nav_tweaks">Ajustes</span>
+          <span class="ae-nav-count" id="nav-tweaks-count">84</span>
+        </button>
+        <button class="ae-nav-pill" data-view="power">
+          <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+          <span data-i18n="nav_power">Energía</span>
+        </button>
+        <button class="ae-nav-pill" data-view="nvidia">
+          <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><circle cx="9.5" cy="12" r="3"/><path d="M9.5 9v6M6.5 12h6M16 9.5v5M18.5 10.5v3"/></svg>
+          <span data-i18n="nav_gpu">Gráfica</span>
+        </button>
+        <button class="ae-nav-pill" data-view="system">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="2"/><rect x="13" y="4" width="8" height="7" rx="2"/><rect x="3" y="13" width="8" height="7" rx="2"/><rect x="13" y="13" width="8" height="7" rx="2"/></svg>
+          <span data-i18n="nav_system">Sistema</span>
+        </button>
+      </nav>
+
+      <div class="ae-top-right">
+        <button class="ae-cmdk-btn" id="open-cmdk" title="Abrir paleta de comandos (Ctrl+K)">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="ae-cmdk-label" data-i18n="cmdk_ph">Buscar...</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+
+        <div class="ae-menu-wrap">
+          <button class="ae-icon-pill" id="palette-btn" title="Color Material You" aria-label="Color Material You">
+            <span class="ae-seed-dot" id="active-seed-dot"></span>
+          </button>
+          <div class="ae-popover" id="palette-popover">
+            <div class="ae-pop-title" data-i18n="pop_color">Paleta sobria</div>
+            <button class="ae-pop-item active" data-seed="obsidian"><span class="ae-sw" style="--sw:#C4A7FF"></span><span>Obsidian Lavanda</span></button>
+            <button class="ae-pop-item" data-seed="titanium"><span class="ae-sw" style="--sw:#E4C37C"></span><span>Warm Titanium</span></button>
+            <button class="ae-pop-item" data-seed="sage"><span class="ae-sw" style="--sw:#7CE6B8"></span><span>Mineral Sage</span></button>
+            <button class="ae-pop-item" data-seed="cobalt"><span class="ae-sw" style="--sw:#9CC7FF"></span><span>Cobalt Studio</span></button>
+          </div>
+        </div>
+
+        <button class="ae-icon-pill" id="mode-toggle" title="Modo Claro / Oscuro" aria-label="Modo Claro / Oscuro">
+          <svg id="mode-icon" viewBox="0 0 24 24"><path d="M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4"/><circle cx="12" cy="12" r="4"/></svg>
+        </button>
+
+        <div class="ae-menu-wrap">
+          <button class="ae-icon-pill ae-lang-pill" id="lang-btn" title="Idioma / Language">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3c2.5 3 2.5 15 0 18-2.5-3-2.5-15 0-18"/></svg>
+            <span id="lang-label">ES</span>
+          </button>
+          <div class="ae-popover" id="lang-popover">
+            <div class="ae-pop-title" data-i18n="pop_lang">Idioma</div>
+            <button class="ae-pop-item active" data-lang="es"><span class="ae-lang-tag">ES</span><span>Español</span></button>
+            <button class="ae-pop-item" data-lang="en"><span class="ae-lang-tag">EN</span><span>English</span></button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Canvas -->
+    <main class="ae-viewport">
+      <!-- VIEW 1: RESUMEN (HARDWARE INTELLIGENCE + MISSION STUDIO) -->
+      <section id="view-home" class="ae-view active">
+        <div class="ae-home-grid">
+          <!-- Left Intelligence + Mission Deck -->
+          <div class="ae-home-main">
+            <div class="ae-intel-head">
+              <div class="ae-eyebrow-row">
+                <span class="ae-eyebrow" data-i18n="home_eyebrow">DIAGNÓSTICO ACTIVO DE EQUIPO</span>
+                <span class="ae-admin-pill" id="admin-badge" hidden></span>
+              </div>
+              <h1 id="intel-headline" data-i18n="home_title">Optimiza Windows con precisión, sin procesos residentes.</h1>
+              <p id="intel-sub" class="ae-sub" data-i18n="home_sub">Analizando hardware, memoria y juegos para recomendar tu misión óptima.</p>
+            </div>
+
+            <!-- 4 Sculpted Mission Cards -->
+            <div class="ae-mission-grid" id="mission-grid"></div>
+
+            <!-- Live Mission Preview Dock -->
+            <div class="ae-card ae-mission-dock" id="mission-dock">
+              <div class="ae-dock-info">
+                <div class="ae-dock-eyebrow" id="dock-eyebrow">MISIÓN SELECCIONADA</div>
+                <div class="ae-dock-title" id="dock-title">Competitivo FPS</div>
+                <div class="ae-sub small" id="dock-summary">Calculando ajustes nuevos y activos...</div>
+              </div>
+              <div class="ae-dock-actions">
+                <button class="ae-btn tonal" id="btn-mission-review">
+                  <span data-i18n="btn_review_cat">Revisar en Catálogo</span>
+                  <svg viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+                </button>
+                <button class="ae-btn filled" id="btn-mission-apply">
+                  <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+                  <span data-i18n="btn_apply_mission">Aplicar misión</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Telemetry Dossier Column -->
+          <aside class="ae-home-side">
+            <!-- Animated SVG Readiness Ring -->
+            <div class="ae-card ae-ring-card">
+              <div class="ae-ring-wrap">
+                <svg class="ae-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="ae-ring-track" cx="50" cy="50" r="41" />
+                  <circle class="ae-ring-fill" id="readiness-arc" cx="50" cy="50" r="41" />
+                </svg>
+                <div class="ae-ring-center">
+                  <strong id="readiness-score">--</strong>
+                  <span>/100</span>
+                </div>
+              </div>
+              <div class="ae-ring-meta">
+                <span class="ae-eyebrow" data-i18n="ring_title">ESTADO DEL SISTEMA</span>
+                <div class="ae-ring-stat" id="ring-applied-txt">0 / 84 contratos activos</div>
+                <div class="ae-sub small" data-i18n="ring_sub">Journal firmado · Rollback en 1 clic</div>
+                <div class="ae-ring-btns">
+                  <button class="ae-btn tonal sm" id="home-restore-pt" data-i18n="btn_restore_short">Punto seguro</button>
+                  <button class="ae-btn ghost sm" id="home-refresh" data-i18n="btn_refresh">Actualizar</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Hardware Dossier -->
+            <div class="ae-card">
+              <div class="ae-card-head">
+                <span class="ae-eyebrow" data-i18n="dossier_hw">FICHA DE HARDWARE</span>
+                <span class="ae-tag" id="hw-form-badge">PC</span>
+              </div>
+              <div class="ae-kv-list">
+                <div class="ae-kv"><span data-i18n="kv_cpu">Procesador</span><strong id="hw-cpu">Detectando...</strong></div>
+                <div class="ae-kv"><span data-i18n="kv_gpu">Gráfica</span><strong id="hw-gpu">—</strong></div>
+                <div class="ae-kv"><span data-i18n="kv_ram">Memoria</span><strong id="hw-ram">—</strong></div>
+              </div>
+              <div class="ae-insight-chips" id="hw-insights"></div>
+            </div>
+
+            <!-- Detected Games -->
+            <div class="ae-card">
+              <div class="ae-card-head">
+                <span class="ae-eyebrow" data-i18n="sec_games">JUEGOS DETECTADOS</span>
+                <span class="ae-tag">Riot · Steam · Epic</span>
+              </div>
+              <div id="games-list" class="ae-stack"></div>
+            </div>
+
+            <!-- Curated GPU Quick Card -->
+            <div class="ae-card ae-nvidia-card">
+              <div class="ae-card-head">
+                <span class="ae-eyebrow accent">ISOMETRY NIP FORGE</span>
+                <span class="ae-tag accent" data-i18n="nv_curated">Perfil propio</span>
+              </div>
+              <p class="ae-sub small" data-i18n="nv_home_desc">Sintetizador clean-room adaptativo a tus Hz para RTX y GTX + restauración NVAPI en 1 clic.</p>
+              <button class="ae-btn tonal sm" id="home-go-nvidia" style="width:100%;margin-top:12px">
+                <span data-i18n="open_nvidia_mod">Abrir estudio de Gráfica</span>
+                <svg viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+              </button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- VIEW 2: AJUSTES (3-ZONE APPLE SETTINGS / LINEAR STUDIO) -->
+      <section id="view-tweaks" class="ae-view">
+        <div class="ae-tweaks-3col">
+          <!-- Left Clean Category Sidebar -->
+          <aside class="ae-cat-rail">
+            <div class="ae-cat-rail-title" data-i18n="cat_title">Categorías</div>
+            <div class="ae-cat-nav" id="cat-chips"></div>
+            <div class="ae-cat-divider"></div>
+            <div class="ae-cat-rail-title" data-i18n="filter_title">Filtros</div>
+            <div class="ae-cat-nav" id="risk-chips"></div>
+          </aside>
+
+          <!-- Center Scannable Tweak Stream -->
+          <div class="ae-tweaks-center">
+            <div class="ae-tweaks-head">
+              <div class="ae-search-inline">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="tweaks-search" type="text" placeholder="Filtrar ajustes por nombre, impacto o ID..." />
+              </div>
+              <span class="ae-result-count" id="tweaks-result-count">0 ajustes</span>
+            </div>
+            <div class="ae-tweak-list" id="tweaks-list"></div>
+          </div>
+
+          <!-- Right Sticky Contract Inspector -->
+          <aside class="ae-card ae-inspector" id="inspector"></aside>
+        </div>
+      </section>
+
+      <!-- VIEW 3: ENERGÍA (ISOMETRY POWER FORGE) -->
+      <section id="view-power" class="ae-view">
+        <div class="ae-section-head">
+          <div>
+            <span class="ae-eyebrow accent" data-i18n="pwr_eyebrow">PLANES DE ENERGÍA CLEAN-ROOM (POWERCFG)</span>
+            <h2 data-i18n="pwr_title">Estudio de Energía</h2>
+            <p class="ae-sub" id="pwr-sub" data-i18n="pwr_sub">Generados nativamente vía powercfg sin archivos de terceros. En laptops separan corriente (AC) de batería (DC).</p>
+          </div>
+          <div class="ae-gpu-controls">
+            <span class="ae-live-pill" id="pwr-active-badge" title="Plan activo en Windows">
+              <span class="ae-live-dot"></span>
+              <span id="pwr-active-name">Detectando plan activo...</span>
+            </span>
+            <button class="ae-btn danger-tonal sm" id="btn-restore-power">
+              <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/></svg>
+              <span data-i18n="btn_restore_pwr">Restaurar Windows Equilibrado</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- ISOMETRY POWER FORGE (Hardware-Adaptive Clean-Room Synthesizer) -->
+        <div class="ae-card ae-forge-card">
+          <div class="ae-nv-hero-top" style="margin-bottom:14px">
+            <div class="ae-nv-hero-copy">
+              <div class="ae-eyebrow-row">
+                <span class="ae-tag accent">ISOMETRY POWER FORGE</span>
+                <span class="ae-tag safe" id="pwr-forge-hw-badge">Clean-Room · Min CPU 5%</span>
+              </div>
+              <h3 data-i18n="pforge_title">Sintetizador adaptativo de energía (powercfg)</h3>
+              <p class="ae-sub" data-i18n="pforge_sub">Forja un plan nativo sobre Windows Equilibrado adaptado a tu procesador y formato (Desktop o Laptop), con mínimo de CPU al 5% y separación AC vs. DC.</p>
+            </div>
+            <div class="ae-forge-actions">
+              <div class="ae-seg-island ae-forge-seg" id="pwr-form-tabs" title="Tipo de equipo">
+                <button type="button" class="ae-nav-pill" data-pform="desktop">Desktop</button>
+                <button type="button" class="ae-nav-pill active" data-pform="laptop">Laptop</button>
+              </div>
+              <button class="ae-btn tonal sm" id="btn-pwr-forge-export">
+                <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
+                <span data-i18n="pforge_export_btn">Exportar .pow</span>
+              </button>
+              <button class="ae-btn filled" id="btn-pwr-forge-apply">
+                <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+                <span data-i18n="pforge_apply_btn">Forjar y activar plan</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="ae-forge-modes" id="pwr-forge-modes-grid"></div>
+
+          <div class="ae-forge-controls">
+            <div class="ae-forge-ctrl">
+              <span class="ae-eyebrow" id="pwr-boost-lbl" data-i18n="pforge_boost_lbl">BOOST MODE (AC)</span>
+              <div class="ae-seg-island ae-forge-seg" id="pwr-boost-tabs">
+                <button type="button" class="ae-nav-pill active" data-pboost="auto" id="pboost-auto-btn">Auto</button>
+                <button type="button" class="ae-nav-pill" data-pboost="aggressive">Aggressive</button>
+                <button type="button" class="ae-nav-pill" data-pboost="efficient_aggressive">Eff. Aggressive</button>
+                <button type="button" class="ae-nav-pill" data-pboost="disabled">Off</button>
+              </div>
+            </div>
+            <div class="ae-forge-ctrl">
+              <span class="ae-eyebrow" id="pwr-epp-lbl" data-i18n="pforge_epp_lbl">EPP (CPPC2 / HWP)</span>
+              <div class="ae-seg-island ae-forge-seg" id="pwr-epp-tabs">
+                <button type="button" class="ae-nav-pill active" data-pepp="auto" id="pepp-auto-btn">Auto</button>
+                <button type="button" class="ae-nav-pill" data-pepp="max_perf">0%</button>
+                <button type="button" class="ae-nav-pill" data-pepp="balanced">33%</button>
+                <button type="button" class="ae-nav-pill" data-pepp="eco">65%</button>
+              </div>
+            </div>
+            <div class="ae-forge-ctrl">
+              <span class="ae-eyebrow" id="pwr-park-lbl" data-i18n="pforge_park_lbl">CORE PARKING (AC)</span>
+              <div class="ae-seg-island ae-forge-seg" id="pwr-parking-tabs">
+                <button type="button" class="ae-nav-pill active" data-ppark="auto" id="ppark-auto-btn">Auto</button>
+                <button type="button" class="ae-nav-pill" data-ppark="unpark_all">100%</button>
+                <button type="button" class="ae-nav-pill" data-ppark="balanced">50%</button>
+                <button type="button" class="ae-nav-pill" data-ppark="windows_default">10%</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible AC vs DC Parameters Preview (Eye Icon) -->
+          <details class="ae-accordion ae-inner-acc" style="margin-top:16px">
+            <summary class="ae-acc-summary">
+              <div>
+                <span class="ae-eyebrow" data-i18n="pforge_params_eyebrow">DETALLE TÉCNICO POWERCFG</span>
+                <div class="ae-inner-acc-title" id="pwr-params-summary-lbl" data-i18n="pforge_params_title">Ver tabla de parámetros AC vs. DC</div>
+              </div>
+              <span class="ae-eye-pill" aria-hidden="true">
+                <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
+                <svg class="ae-eye-closed" viewBox="0 0 24 24"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5-5.4M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.1M3 3l18 18"/></svg>
+              </span>
+            </summary>
+            <div class="ae-acc-body" style="padding-top:12px;margin-top:12px">
+              <div class="ae-acdc-wrap" id="pwr-forge-preview-table" style="margin-top:0"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Installed Windows Power Plans Hygiene Manager -->
+        <details class="ae-card ae-accordion" id="pwr-installed-accordion" style="margin-top:18px">
+          <summary class="ae-acc-summary">
+            <div>
+              <div class="ae-eyebrow-row" style="margin-bottom:2px">
+                <span class="ae-eyebrow accent" data-i18n="pwr_inst_eyebrow">HIGIENE DE ENERGÍA</span>
+                <span class="ae-tag" id="pwr-installed-count">0 planes</span>
+              </div>
+              <h3 class="ae-acc-title" data-i18n="pwr_inst_title">Planes instalados en Windows</h3>
+            </div>
+            <span class="ae-eye-pill" aria-hidden="true">
+              <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
+              <svg class="ae-eye-closed" viewBox="0 0 24 24"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5-5.4M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.1M3 3l18 18"/></svg>
+            </span>
+          </summary>
+          <div class="ae-acc-body">
+            <p class="ae-sub small" style="margin-bottom:12px" data-i18n="pwr_inst_sub">Elimina planes duplicados o antiguos instalados en Windows. Windows Equilibrado permanece protegido y se restaura automáticamente si eliminas el plan activo.</p>
+            <div class="ae-installed-pwr-list" id="pwr-installed-list"></div>
+          </div>
+        </details>
+
+        <!-- Collapsible Power Comparison Accordion (Eye Icon) -->
+        <details class="ae-card ae-accordion" style="margin-top:18px">
+          <summary class="ae-acc-summary">
+            <div>
+              <span class="ae-eyebrow accent" data-i18n="pwr_cmp_eyebrow">COMPARATIVA DE ENERGÍA</span>
+              <h3 class="ae-acc-title" data-i18n="pwr_cmp_title">Comparativa técnica de perfiles Power Forge</h3>
+            </div>
+            <span class="ae-eye-pill" aria-hidden="true">
+              <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
+              <svg class="ae-eye-closed" viewBox="0 0 24 24"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5-5.4M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.1M3 3l18 18"/></svg>
+            </span>
+          </summary>
+          <div class="ae-acc-body">
+            <div class="ae-bar-groups" id="power-comparison-bars"></div>
+            <p class="ae-sub small" style="margin-top:12px" data-i18n="pwr_cmp_note">Comparativa técnica según los parámetros reales de cada perfil forjado (Core Parking, Boost Mode, EPP, PCIe/USB AC vs. DC). Todos son 100% reversibles eligiendo Windows Equilibrado.</p>
+          </div>
+        </details>
+      </section>
+
+      <!-- VIEW 4: GRÁFICA STUDIO (NVIDIA RTX/GTX + AMD RADEON) -->
+      <section id="view-nvidia" class="ae-view">
+        <div class="ae-section-head">
+          <div>
+            <span class="ae-eyebrow accent" data-i18n="gpu_eyebrow">ESTUDIO DE GRÁFICA</span>
+            <h2 data-i18n="gpu_title">Configuración de Gráfica</h2>
+            <p class="ae-sub" data-i18n="nv_page_sub">Unificado para NVIDIA (RTX y GTX mediante .nip) y AMD Radeon (ajustes seguros de registro).</p>
+          </div>
+          <div class="ae-gpu-controls">
+            <div class="ae-seg-island" id="gpu-vendor-tabs">
+              <button class="ae-nav-pill active" data-vendor="nvidia">NVIDIA (RTX / GTX)</button>
+              <button class="ae-nav-pill" data-vendor="amd">AMD Radeon</button>
+            </div>
+            <button class="ae-btn danger-tonal sm" id="btn-restore-nvidia">
+              <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/></svg>
+              <span data-i18n="btn_restore_nv">Restaurar defaults NVIDIA</span>
+            </button>
+            <button class="ae-btn tonal sm" id="btn-open-npi">
+              <svg viewBox="0 0 24 24"><path d="M14 5h5v5M10 14 19 5M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
+              <span data-i18n="btn_open_npi">Abrir Inspector</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- NVIDIA PANEL -->
+        <div id="gpu-panel-nvidia">
+          <!-- ISOMETRY NIP FORGE (Adaptive Interactive Clean-Room Synthesizer) -->
+          <div class="ae-card ae-forge-card">
+            <div class="ae-nv-hero-top" style="margin-bottom:14px">
+              <div class="ae-nv-hero-copy">
+                <div class="ae-eyebrow-row">
+                  <span class="ae-tag accent">ISOMETRY NIP FORGE</span>
+                  <span class="ae-tag safe" id="forge-hw-badge">60 Hz · RTX &amp; GTX</span>
+                </div>
+                <h3 data-i18n="forge_title">Sintetizador adaptativo de perfiles .nip</h3>
+                <p class="ae-sub" data-i18n="forge_sub">Ajusta en vivo energía GPU, límite de FPS/Hz, V-Sync, baja latencia, Shader Cache y GPU preferida (Optimus) en un perfil clean-room RTX &amp; GTX.</p>
+              </div>
+              <button class="ae-btn filled" id="btn-forge-apply">
+                <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+                <span data-i18n="forge_apply_btn">Forjar e importar perfil</span>
+              </button>
+            </div>
+
+            <div class="ae-forge-modes" id="forge-modes-grid"></div>
+
+            <!-- Interactive Parameters Grid -->
+            <div class="ae-forge-controls-grid">
+              <div class="ae-forge-ctrl-block ae-forge-ctrl-wide">
+                <div class="ae-ctrl-head">
+                  <span class="ae-eyebrow" data-i18n="forge_fps_lbl">MONITOR HZ &amp; LÍMITE FPS (FRL V3)</span>
+                  <div class="ae-hz-inline">
+                    <div class="ae-hz-pills" id="forge-hz-pills"></div>
+                    <label class="ae-num-field" title="Hercios de pantalla objetivo">
+                      <input type="number" id="forge-hz-input" min="30" max="540" step="1" value="60" />
+                      <span>Hz</span>
+                    </label>
+                    <label class="ae-num-field" id="forge-custom-fps-wrap" hidden title="Límite FPS manual">
+                      <input type="number" id="forge-custom-fps-input" min="20" max="1000" step="1" value="141" />
+                      <span>FPS</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="ae-seg-island ae-forge-seg" id="forge-fps-tabs">
+                  <button type="button" class="ae-nav-pill active" data-fps-mode="auto" data-i18n="forge_fps_auto">Auto</button>
+                  <button type="button" class="ae-nav-pill" data-fps-mode="hz_minus_3">Hz − 3</button>
+                  <button type="button" class="ae-nav-pill" data-fps-mode="custom" data-i18n="forge_fps_custom">Manual</button>
+                  <button type="button" class="ae-nav-pill" data-fps-mode="off" data-i18n="forge_fps_off">Sin límite</button>
+                </div>
+              </div>
+
+              <div class="ae-forge-ctrl-block">
+                <span class="ae-eyebrow" data-i18n="forge_prefgpu_lbl">GPU PREFERIDA (OPTIMUS)</span>
+                <div class="ae-seg-island ae-forge-seg" id="forge-prefgpu-tabs">
+                  <button type="button" class="ae-nav-pill active" data-prefgpu="auto" data-i18n="forge_fps_auto">Auto</button>
+                  <button type="button" class="ae-nav-pill" data-prefgpu="high_perf" data-i18n="forge_prefgpu_nv">NVIDIA Alto Rend.</button>
+                  <button type="button" class="ae-nav-pill" data-prefgpu="driver_default" data-i18n="forge_prefgpu_def">Auto-select</button>
+                </div>
+              </div>
+
+              <div class="ae-forge-ctrl-block">
+                <span class="ae-eyebrow" data-i18n="forge_pwr_lbl">ENERGÍA GPU</span>
+                <div class="ae-seg-island ae-forge-seg" id="forge-power-tabs">
+                  <button type="button" class="ae-nav-pill active" data-nvpwr="auto" data-i18n="forge_fps_auto">Auto</button>
+                  <button type="button" class="ae-nav-pill" data-nvpwr="max_perf" data-i18n="forge_pwr_max">Máx. rend.</button>
+                  <button type="button" class="ae-nav-pill" data-nvpwr="optimal" data-i18n="forge_pwr_opt">Óptimo</button>
+                  <button type="button" class="ae-nav-pill" data-nvpwr="adaptive" data-i18n="forge_pwr_adp">Adaptativo</button>
+                </div>
+              </div>
+
+              <div class="ae-forge-ctrl-block">
+                <span class="ae-eyebrow" data-i18n="forge_vsync_lbl">VERTICAL SYNC (V-SYNC)</span>
+                <div class="ae-seg-island ae-forge-seg" id="forge-vsync-tabs">
+                  <button type="button" class="ae-nav-pill active" data-vsync="auto" data-i18n="forge_fps_auto">Auto</button>
+                  <button type="button" class="ae-nav-pill" data-vsync="off">Off</button>
+                  <button type="button" class="ae-nav-pill" data-vsync="on">On (G-Sync)</button>
+                  <button type="button" class="ae-nav-pill" data-vsync="app">App</button>
+                </div>
+              </div>
+
+              <div class="ae-forge-ctrl-block">
+                <span class="ae-eyebrow" data-i18n="forge_ull_lbl">BAJA LATENCIA (ULL)</span>
+                <div class="ae-seg-island ae-forge-seg" id="forge-ull-tabs">
+                  <button type="button" class="ae-nav-pill active" data-ull="on">On (Reflex)</button>
+                  <button type="button" class="ae-nav-pill" data-ull="ultra">Ultra</button>
+                  <button type="button" class="ae-nav-pill" data-ull="off">Off</button>
+                </div>
+              </div>
+
+              <div class="ae-forge-ctrl-block">
+                <span class="ae-eyebrow" data-i18n="forge_shader_lbl">SHADER DISK CACHE</span>
+                <div class="ae-seg-island ae-forge-seg" id="forge-shader-tabs">
+                  <button type="button" class="ae-nav-pill active" data-shader="unlimited" data-i18n="forge_shader_unl">Ilimitado</button>
+                  <button type="button" class="ae-nav-pill" data-shader="10gb">10 GB</button>
+                  <button type="button" class="ae-nav-pill" data-shader="default">Default</button>
+                </div>
+              </div>
+
+              <div class="ae-forge-ctrl-block">
+                <span class="ae-eyebrow" data-i18n="forge_tex_lbl">FILTRADO DE TEXTURAS</span>
+                <div class="ae-seg-island ae-forge-seg" id="forge-tex-tabs">
+                  <button type="button" class="ae-nav-pill active" data-tex="auto" data-i18n="forge_fps_auto">Auto</button>
+                  <button type="button" class="ae-nav-pill" data-tex="high_perf" data-i18n="forge_tex_hp">Alto rend.</button>
+                  <button type="button" class="ae-nav-pill" data-tex="perf" data-i18n="forge_tex_p">Rendimiento</button>
+                  <button type="button" class="ae-nav-pill" data-tex="quality" data-i18n="forge_tex_q">Calidad</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Collapsible Forged Specs Preview (Eye Icon) -->
+            <details class="ae-accordion ae-inner-acc" style="margin-top:16px">
+              <summary class="ae-acc-summary">
+                <div>
+                  <span class="ae-eyebrow" data-i18n="forge_specs_eyebrow">RESUMEN DEL PERFIL .NIP A FORJAR</span>
+                  <div class="ae-inner-acc-title" id="forge-specs-summary-lbl" data-i18n="forge_specs_title">Ver flags y valores resultantes</div>
+                </div>
+                <span class="ae-eye-pill" aria-hidden="true">
+                  <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
+                  <svg class="ae-eye-closed" viewBox="0 0 24 24"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5-5.4M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.1M3 3l18 18"/></svg>
+                </span>
+              </summary>
+              <div class="ae-acc-body" style="padding-top:12px;margin-top:12px">
+                <div class="ae-nv-specs" id="forge-preview-specs"></div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Collapsed-by-default NVIDIA Technical Comparison Accordion (Eye Icon) -->
+          <details class="ae-card ae-accordion ae-nv-chart-card">
+            <summary class="ae-acc-summary">
+              <div>
+                <span class="ae-eyebrow accent" data-i18n="nv_chart_eyebrow">COMPARATIVA TÉCNICA DE PERFILES (.NIP)</span>
+                <h3 class="ae-acc-title" data-i18n="nv_chart_title">ISOMETRY NIP FORGE vs. Perfiles Comunitarios vs. Driver Stock</h3>
+              </div>
+              <span class="ae-eye-pill" aria-hidden="true">
+                <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
+                <svg class="ae-eye-closed" viewBox="0 0 24 24"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5-5.4M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.1M3 3l18 18"/></svg>
+              </span>
+            </summary>
+            <div class="ae-acc-body">
+              <div class="ae-chart-legend" style="margin-bottom:12px">
+                <span class="ae-leg-item"><i class="ae-leg-dot p1"></i><span data-i18n="nv_leg_forge">ISOMETRY NIP FORGE (24–26 flags)</span></span>
+                <span class="ae-leg-item"><i class="ae-leg-dot p2"></i><span data-i18n="nv_leg_comm">Perfiles comunitarios (99–104)</span></span>
+                <span class="ae-leg-item"><i class="ae-leg-dot p4"></i><span data-i18n="nv_leg_stock">Driver Stock</span></span>
+              </div>
+              <div class="ae-bar-groups" id="nv-comparison-bars"></div>
+              <p class="ae-sub small" style="margin-top:12px" data-i18n="nv_chart_note">Estimación técnica basada en los flags reales auditados en cada archivo .nip (Shader Cache, baja latencia Reflex-Safe, GPU preferida Optimus, FRL V3 adaptativo a Hz y limpieza sin IDs ajenas ni flags legacy de SLI/3D).</p>
+            </div>
+          </details>
+
+          <div class="ae-grid-3" id="nip-cards"></div>
+        </div>
+
+        <!-- AMD RADEON PANEL -->
+        <div id="gpu-panel-amd" hidden>
+          <div class="ae-card ae-nv-hero">
+            <div class="ae-nv-hero-top">
+              <div class="ae-nv-hero-copy">
+                <div class="ae-eyebrow-row">
+                  <span class="ae-tag accent">AMD RADEON</span>
+                  <span class="ae-tag safe">REGISTRO REVERSIBLE</span>
+                </div>
+                <h3 data-i18n="amd_title">Ajustes seguros para gráficas AMD Radeon</h3>
+                <p class="ae-sub" data-i18n="amd_desc">AMD no requiere herramientas de terceros obsoletas (como RadeonMod). Aplicamos únicamente claves de registro seguras y reversibles, dejando los perfiles por juego a AMD Adrenalin.</p>
+              </div>
+              <button class="ae-btn filled" id="btn-apply-amd-safe">
+                <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+                <span data-i18n="amd_apply_btn">Aplicar ajustes AMD seguros</span>
+              </button>
+            </div>
+            <div class="ae-nv-specs">
+              <div class="ae-spec-item"><span>ULPS (Ultra-Low Power State)</span><strong>Desactivado (menos stutters)</strong></div>
+              <div class="ae-spec-item"><span>DirectX Shader Cache</span><strong>Habilitado y limpio</strong></div>
+              <div class="ae-spec-item"><span>Perfiles por juego</span><strong>AMD Software: Adrenalin (Anti-Lag)</strong></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SISTEMA (PREPARA WINDOWS + BÓVEDA DE SEGURIDAD) -->
+      <section id="view-system" class="ae-view">
+        <div class="ae-card ae-vault-card">
+          <div class="ae-vault-left">
+            <span class="ae-icon-box accent"><svg viewBox="0 0 24 24"><path d="M12 3 19 6v5.5c0 4.7-3 8.3-7 9.5-4-1.2-7-4.8-7-9.5V6z"/></svg></span>
+            <div>
+              <span class="ae-eyebrow accent" data-i18n="vault_eyebrow">BÓVEDA DE SEGURIDAD</span>
+              <h2 data-i18n="vault_title">Respaldo y reversión inmediata</h2>
+              <p class="ae-sub" id="vault-status">Todo cambio aplicado queda registrado en el journal firmado con HMAC.</p>
+            </div>
+          </div>
+          <div class="ae-vault-actions">
+            <button class="ae-btn filled" id="vault-restore-pt" data-i18n="btn_restore_pt">Crear punto de restauración</button>
+            <button class="ae-btn tonal" id="vault-select-applied" data-i18n="vault_sel_applied">Seleccionar aplicados para revertir</button>
+          </div>
+        </div>
+
+        <div class="ae-sub-head" style="margin-top:24px">
+          <div>
+            <h3 data-i18n="sec_windows">Prepara Windows</h3>
+            <p class="ae-sub small" data-i18n="sec_windows_sub">Accesos directos a ajustes nativos de Windows 10/11.</p>
+          </div>
+        </div>
+        <div class="ae-grid-3" id="win-settings-grid"></div>
+      </section>
+    </main>
+
+    <!-- Smart Floating Batch Action Dock -->
+    <div class="ae-batch-bar" id="action-bar" role="region" aria-label="Lote seleccionado">
+      <div class="ae-batch-info">
+        <span class="ae-pulse-dot"></span>
+        <strong id="selection-count">0 seleccionados</strong>
+      </div>
+      <div class="ae-batch-btns">
+        <button class="ae-btn ghost sm" id="btn-clear-sel" data-i18n="btn_clear">Limpiar</button>
+        <button class="ae-btn danger-tonal sm" id="btn-revert-sel" data-i18n="btn_revert">Revertir</button>
+        <button class="ae-btn filled sm" id="btn-apply-sel">
+          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+          <span data-i18n="btn_apply">Aplicar seleccionados</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Ctrl+K Command Palette Modal -->
+    <div class="ae-modal-backdrop" id="cmdk-backdrop" hidden>
+      <div class="ae-cmdk-modal" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
+        <div class="ae-cmdk-input-row">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="cmdk-input" type="text" placeholder="Salta a un ajuste, misión, perfil NVIDIA o ajuste de Windows..." autocomplete="off" />
+          <kbd>ESC</kbd>
+        </div>
+        <div class="ae-cmdk-results" id="cmdk-results"></div>
+      </div>
+    </div>
+
+    <div id="toast" class="ae-toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

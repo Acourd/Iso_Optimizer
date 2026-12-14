@@ -179,7 +179,9 @@ Write-Output ('COUNT=' + @(Get-Journal).Count)
 `$script:LogDir = '$($env:TEMP)'; `$script:LogFile = Join-Path '$($env:TEMP)' 'iso_child_b.log'
 `$count = @(Get-Journal).Count
 `$blocked = 0
-try { Set-RegValue -TweakId 'game-mode-on' -Path 'HKCU:\SOFTWARE\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value 1 -Type DWord } catch { `$blocked = 1 }
+`$curGm = try { Get-ItemPropertyValue -Path 'HKCU:\SOFTWARE\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -ErrorAction Stop } catch { -1 }
+`$nextGm = if (`$curGm -eq 1) { 0 } else { 1 }
+try { Set-RegValue -TweakId 'game-mode-on' -Path 'HKCU:\SOFTWARE\Microsoft\GameBar' -Name 'AutoGameModeEnabled' -Value `$nextGm -Type DWord } catch { `$blocked = 1 }
 Write-Output ('COUNT=' + `$count + ' BLOCKED=' + `$blocked)
 "@
     $rB = Invoke-IsolatedPowerShell $childB

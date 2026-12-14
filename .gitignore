@@ -29,7 +29,8 @@ docs/HANDOFF.md
 
 # Backup executables and lock files
 *.old
-*.lock
+/*.lock
+!ui-tauri/src-tauri/Cargo.lock
 
 # Build intermediates and local crash logs
 build.log
@@ -38,7 +39,7 @@ ISO_Error.txt
 IsometryProtocol.consolidated.ps1
 Program.cs
 app.manifest
-icon.ico
+/icon.ico
 
 Profiles/game_profiles.json
 Profiles/measurement_*.json
@@ -50,3 +51,13 @@ Profiles/Sessions/
 Profiles/preparation_local.json
 
 Profiles/GameBackups/
+
+# Tauri / Rust build artifacts & retired v4 prototype
+ui-tauri/
+ui-aether/src-tauri/target/
+ui-aether/src-tauri/gen/
+Engine/Theme.txt
+
+# Local forged power/GPU exports
+Profiles/Power/
+Profiles/NIP/ISOMETRY_FORGE_*.nip

@@ -175,7 +175,7 @@ try {
     }
     Test-Case 'Payload staging excludes personal journals and signing keys' {
         $payload=Join-Path $script:TestSandbox 'payload';$hash=New-LabPayload $root $payload
-        Assert ($hash -and (Test-Path (Join-Path $payload 'ISO_Optimizer.exe'))) 'Payload incomplete'
+        Assert ($hash -and (Test-Path (Join-Path $payload 'ISOMETRY_v5_AETHER.exe'))) 'Payload incomplete'
         Assert (@(Get-ChildItem -LiteralPath $payload -File -Recurse | Where-Object {$_.Name -like 'Journal.json*' -or $_.Name -eq 'journal.key'}).Count -eq 0) 'Personal recovery data included'
     }
 } finally {Remove-TestEnvironment}

@@ -38,23 +38,44 @@ try {
     $dwmCode = @"
 using System;
 using System.Runtime.InteropServices;
+[StructLayout(LayoutKind.Sequential)]
+public struct ISOMETRY_MARGINS { public int Left, Right, Top, Bottom; }
 public class IsometryDWM {
     [DllImport("dwmapi.dll", PreserveSig = true)]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref ISOMETRY_MARGINS margins);
 }
 "@
     Add-Type -TypeDefinition $dwmCode -Language CSharp -ErrorAction SilentlyContinue
 } catch {}
 
+function Convert-HexToColorRef([string]$Hex){
+    $h=$Hex.TrimStart('#')
+    if($h.Length -eq 8){ $h=$h.Substring(2,6) }
+    if($h.Length -ne 6){return 0x00140F0B}
+    $r=[Convert]::ToInt32($h.Substring(0,2),16)
+    $g=[Convert]::ToInt32($h.Substring(2,2),16)
+    $b=[Convert]::ToInt32($h.Substring(4,2),16)
+    return (($b -shl 16) -bor ($g -shl 8) -bor $r)
+}
 function Set-WindowTheme($Window){
     try {
         $handle=(New-Object Windows.Interop.WindowInteropHelper($Window)).EnsureHandle()
-        [int]$dark=1
+        [int]$dark = if($Palette.IsLight){ 0 } else { 1 }
         [void][IsometryDWM]::DwmSetWindowAttribute($handle,20,[ref]$dark,4)
-        [int]$caption=0x00140F0B;[int]$text=0x00F9F5F2;[int]$border=0x0048382B
+        [int]$caption = Convert-HexToColorRef $Palette.Bg
+        [int]$text    = Convert-HexToColorRef $Palette.Text
+        [int]$border  = Convert-HexToColorRef $Palette.Divider
         [void][IsometryDWM]::DwmSetWindowAttribute($handle,35,[ref]$caption,4)
         [void][IsometryDWM]::DwmSetWindowAttribute($handle,36,[ref]$text,4)
         [void][IsometryDWM]::DwmSetWindowAttribute($handle,34,[ref]$border,4)
+        [int]$round = 2
+        [void][IsometryDWM]::DwmSetWindowAttribute($handle,33,[ref]$round,4)
+        if($Palette.UseBackdrop){
+            [int]$backdrop = if($script:ActiveThemeName -eq 'FluentGlass'){ 3 } else { 2 }
+            [void][IsometryDWM]::DwmSetWindowAttribute($handle,38,[ref]$backdrop,4)
+        }
     } catch {}
 }
 function Apply-DarkThemeToWindow($Window){
@@ -64,15 +85,15 @@ function Apply-DarkThemeToWindow($Window){
 }
 
 # ============================================================
-#  Paleta "Editorial ISO"
+#  Paleta dinámica (IsoGold / Win11Dark / Win11Light)
 # ============================================================
-$Palette = @{
-    Bg='#0B0F14'; Panel='#11171E'; Card='#171F29'
-    Accent='#E4C37C'; AccentHi='#F3D99E'; Accent2='#AD925A'
-    Text='#F2F5F9'; TextDim='#A5B0BE'; TextFaint='#7D8B9C'
-    Hover='#202B38'; Fill1='#11171E'; Divider='#2B3848'; HoverCard='#202B38'
+$script:ActiveThemeName = Get-ActiveThemeName
+$Palette = Get-ThemePalette $script:ActiveThemeName
+$RiskColor = if($Palette.IsLight){
+    @{ Safe='#107C41'; Medium='#B76E00'; High='#C45100'; Danger='#C42B1C' }
+} else {
+    @{ Safe='#82CAA8'; Medium='#E4BE75'; High='#E4A07D'; Danger='#E48D96' }
 }
-$RiskColor = @{ Safe='#82CAA8'; Medium='#E4BE75'; High='#E4A07D'; Danger='#E48D96' }
 $script:IconFontFamily = New-Object Windows.Media.FontFamily 'Segoe MDL2 Assets'
 function B([string]$hex){ Get-UiBrush $hex }
 
@@ -116,9 +137,8 @@ function Show-ThemedMessage([string]$Title, [string]$Message, [string]$Icon = "$
     $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
     $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
 
-    $ic = New-Object Windows.Controls.TextBlock
-    $ic.Text = $Icon; $ic.FontSize = 28; $ic.FontFamily = $script:IconFontFamily
-    $ic.Foreground = if($IsWarning){ B $RiskColor.Medium } else { B $Palette.Accent }
+    $icColor = if($IsWarning){ $RiskColor.Medium } else { $Palette.Accent }
+    $ic = New-VectorIcon -Name $(if($IsWarning){'warning'}else{'check'}) -Size 28 -Color $icColor -StrokeThickness 2.0
     $ic.Margin = '0,0,16,0'; $ic.VerticalAlignment = 'Top'
     [Windows.Controls.Grid]::SetColumn($ic, 0); [void]$topGrid.Children.Add($ic)
 
@@ -159,9 +179,8 @@ function Show-ThemedConfirm([string]$Title, [string]$Message, [string]$ConfirmTe
     $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
     $topGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
 
-    $ic = New-Object Windows.Controls.TextBlock
-    $ic.Text = "$([char]0xE7BA)"; $ic.FontSize = 28; $ic.FontFamily = $script:IconFontFamily
-    $ic.Foreground = if($IsDanger){ B $RiskColor.Danger } else { B $RiskColor.Medium }
+    $icColor = if($IsDanger){ $RiskColor.Danger } else { $RiskColor.Medium }
+    $ic = New-VectorIcon -Name 'warning' -Size 28 -Color $icColor -StrokeThickness 2.0
     $ic.Margin = '0,0,16,0'; $ic.VerticalAlignment = 'Top'
     [Windows.Controls.Grid]::SetColumn($ic, 0); [void]$topGrid.Children.Add($ic)
 
@@ -254,20 +273,20 @@ $script:Async=[hashtable]::Synchronized(@{})
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ISOMETRY Protocol" Height="900" Width="1460" MinHeight="640" MinWidth="1000"
         WindowStartupLocation="CenterScreen" WindowStyle="SingleBorderWindow" ResizeMode="CanResize"
-        Background="#0B0F14" FontFamily="Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        Background="$($Palette.Bg)" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
     <Style x:Key="IsoButton" TargetType="Button">
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid>
-            <Border x:Name="FocusRing" BorderBrush="#E4C37C" BorderThickness="2" CornerRadius="11" Margin="-3" Visibility="Collapsed"/>
+            <Border x:Name="FocusRing" BorderBrush="$($Palette.Accent)" BorderThickness="2" CornerRadius="11" Margin="-3" Visibility="Collapsed"/>
             <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Border>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#F3D99E"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="$($Palette.AccentHi)"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.78"/></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
@@ -278,42 +297,42 @@ $script:Async=[hashtable]::Synchronized(@{})
 
     <!-- Toggle Switch: thumb deslizante animado -->
     <Style TargetType="CheckBox">
-      <Setter Property="Foreground" Value="#F2F5F9"/>
+      <Setter Property="Foreground" Value="$($Palette.Text)"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
-            <Border x:Name="Track" Width="38" Height="22" CornerRadius="11" Background="#202B38" BorderBrush="#485B70" BorderThickness="1" Padding="3" VerticalAlignment="Center">
-              <Ellipse x:Name="Thumb" Width="14" Height="14" Fill="#A5B0BE" HorizontalAlignment="Left"/>
+            <Border x:Name="Track" Width="38" Height="22" CornerRadius="11" Background="$($Palette.TrackOff)" BorderBrush="$($Palette.TrackBorder)" BorderThickness="1" Padding="3" VerticalAlignment="Center">
+              <Ellipse x:Name="Thumb" Width="14" Height="14" Fill="$($Palette.TextDim)" HorizontalAlignment="Left"/>
             </Border>
             <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="#E4C37C"/><Setter TargetName="Track" Property="BorderBrush" Value="#E4C37C"/><Setter TargetName="Thumb" Property="Fill" Value="#0B0F14"/><Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#F3D99E"/><Setter TargetName="Track" Property="BorderThickness" Value="2"/></Trigger>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#F3D99E"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="$($Palette.Accent)"/><Setter TargetName="Track" Property="BorderBrush" Value="$($Palette.Accent)"/><Setter TargetName="Thumb" Property="Fill" Value="$($Palette.Bg)"/><Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="$($Palette.AccentHi)"/><Setter TargetName="Track" Property="BorderThickness" Value="2"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="$($Palette.AccentHi)"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="CaretBrush" Value="#E4C37C"/><Setter Property="SelectionBrush" Value="#E4C37C"/><Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="$($Palette.Text)"/>
+      <Setter Property="CaretBrush" Value="$($Palette.Accent)"/><Setter Property="SelectionBrush" Value="$($Palette.Accent)"/><Setter Property="BorderThickness" Value="0"/>
     </Style>
     <Style TargetType="ComboBoxItem">
-      <Setter Property="Foreground" Value="#F2F5F9"/><Setter Property="Padding" Value="12,10"/>
+      <Setter Property="Foreground" Value="$($Palette.Text)"/><Setter Property="Padding" Value="12,10"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
         <Border x:Name="ItemSurface" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="#263647"/></Trigger>
-          <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="#263647"/><Setter Property="Foreground" Value="#E4C37C"/></Trigger>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="$($Palette.ComboItemHover)"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="$($Palette.ComboItemHover)"/><Setter Property="Foreground" Value="$($Palette.Accent)"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ComboBox">
-      <Setter Property="Foreground" Value="#F2F5F9"/><Setter Property="Background" Value="#11171E"/><Setter Property="BorderBrush" Value="#2B3848"/>
+      <Setter Property="Foreground" Value="$($Palette.Text)"/><Setter Property="Background" Value="$($Palette.Panel)"/><Setter Property="BorderBrush" Value="$($Palette.Divider)"/>
       <Setter Property="MinHeight" Value="42"/><Setter Property="MaxDropDownHeight" Value="260"/><Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
         <Grid>
@@ -322,29 +341,29 @@ $script:Async=[hashtable]::Synchronized(@{})
             <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
           </ToggleButton>
           <ContentPresenter IsHitTestVisible="False" Margin="12,0,38,0" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
-          <Path IsHitTestVisible="False" Data="M 0 0 L 5 5 L 10 0" Stroke="#E4C37C" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
+          <Path IsHitTestVisible="False" Data="M 0 0 L 5 5 L 10 0" Stroke="$($Palette.Accent)" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
           <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-            <Border MinWidth="{TemplateBinding ActualWidth}" Background="#11171E" BorderBrush="#485B70" BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,4,0,0">
+            <Border MinWidth="{TemplateBinding ActualWidth}" Background="$($Palette.ComboPop)" BorderBrush="$($Palette.TrackBorder)" BorderThickness="1" CornerRadius="8" Padding="4" Margin="0,4,0,0">
               <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
             </Border>
           </Popup>
         </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="#E4C37C"/></Trigger>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="#E4C37C"/></Trigger>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="$($Palette.Accent)"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="$($Palette.Accent)"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ToolTip">
-      <Setter Property="Background" Value="#11171E"/><Setter Property="Foreground" Value="#F2F5F9"/>
-      <Setter Property="BorderBrush" Value="#2B3848"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="$($Palette.Panel)"/><Setter Property="Foreground" Value="$($Palette.Text)"/>
+      <Setter Property="BorderBrush" Value="$($Palette.Divider)"/><Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="12,10"/><Setter Property="HasDropShadow" Value="False"/>
       <Setter Property="FontFamily" Value="Segoe UI"/>
     </Style>
     <Style TargetType="ProgressBar">
-      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#E4C37C"/>
-      <Setter Property="BorderBrush" Value="#2B3848"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="$($Palette.Accent)"/>
+      <Setter Property="BorderBrush" Value="$($Palette.Divider)"/><Setter Property="BorderThickness" Value="1"/>
     </Style>
     <!-- ScrollBar minimal: track invisible, thumb redondeado -->
     <Style TargetType="ScrollBar">
@@ -361,10 +380,10 @@ $script:Async=[hashtable]::Synchronized(@{})
                 <Thumb>
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                      <Border x:Name="tb" Background="#2B3848" CornerRadius="4" Margin="1"/>
+                      <Border x:Name="tb" Background="$($Palette.Divider)" CornerRadius="4" Margin="1"/>
                       <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tb" Property="Background" Value="#E4C37C"/></Trigger>
-                        <Trigger Property="IsDragging" Value="True"><Setter TargetName="tb" Property="Background" Value="#F3D99E"/></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tb" Property="Background" Value="$($Palette.Accent)"/></Trigger>
+                        <Trigger Property="IsDragging" Value="True"><Setter TargetName="tb" Property="Background" Value="$($Palette.AccentHi)"/></Trigger>
                       </ControlTemplate.Triggers>
                     </ControlTemplate>
                   </Thumb.Template>
@@ -406,30 +425,33 @@ $script:Async=[hashtable]::Synchronized(@{})
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="100"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
         <ContentControl x:Name="BrandHost" Grid.Column="0" VerticalAlignment="Center"/>
 
-        <Border x:Name="SearchBorder" Grid.Column="2" Width="260" Height="36" CornerRadius="9" BorderBrush="#2B3848" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,16,0">
+        <Border x:Name="SearchBorder" Grid.Column="2" Width="260" Height="36" CornerRadius="9" BorderBrush="$($Palette.Divider)" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,16,0">
           <Grid>
-            <TextBlock x:Name="SearchHint" Foreground="#7D8B9C" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
+            <TextBlock x:Name="SearchHint" Foreground="$($Palette.TextFaint)" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
             <TextBox x:Name="SearchBox" FontSize="12" FontFamily="Segoe UI" VerticalAlignment="Center" Margin="8,0,8,0"
-                     Background="Transparent" Foreground="#F2F5F9" BorderThickness="0" CaretBrush="#E4C37C"/>
+                     Background="Transparent" Foreground="$($Palette.Text)" BorderThickness="0" CaretBrush="$($Palette.Accent)"/>
           </Grid>
         </Border>
 
-        <ContentControl x:Name="RefreshHost" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <ContentControl x:Name="RefreshHost" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,12,0"/>
         <StackPanel Grid.Column="4" Orientation="Vertical" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <TextBlock x:Name="LangToggle" Text="[ ES | EN ]" Background="Transparent" Foreground="#E4C37C" FontSize="11" FontFamily="Segoe UI" FontWeight="Bold" Cursor="Hand" HorizontalAlignment="Right" Margin="0,0,0,4"/>
-          <TextBlock Text="v3.1" Foreground="#7D8B9C" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,4">
+            <TextBlock x:Name="ThemeToggle" Text="[ $($Palette.Label) ]" Background="Transparent" Foreground="$($Palette.TextDim)" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" Cursor="Hand" Margin="0,0,10,0"/>
+            <TextBlock x:Name="LangToggle" Text="[ ES | EN ]" Background="Transparent" Foreground="$($Palette.Accent)" FontSize="11" FontFamily="Segoe UI" FontWeight="Bold" Cursor="Hand"/>
+          </StackPanel>
+          <TextBlock Text="v3.1" Foreground="$($Palette.TextFaint)" FontSize="11" FontFamily="Segoe UI" FontWeight="SemiBold" HorizontalAlignment="Right"/>
         </StackPanel>
       </Grid>
 
       <!-- Main Layout -->
       <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition x:Name="SidebarCol" Width="220"/>
+          <ColumnDefinition x:Name="SidebarCol" Width="74"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition x:Name="DetailCol" Width="310"/>
         </Grid.ColumnDefinitions>
@@ -540,6 +562,28 @@ function Use-CheckStyle($cb){
 }
 
 $script:SelfPath = if($PSCommandPath){ $PSCommandPath } else { $MyInvocation.MyCommand.Path }
+$themeT=$win.FindName('ThemeToggle')
+if($themeT){
+    $themeT.Add_MouseLeftButtonDown({
+        $order = @('IsoGold','Win11Dark','FluentGlass','Win11Light')
+        $idx = [array]::IndexOf($order, $script:ActiveThemeName)
+        $next = $order[($idx + 1) % $order.Count]
+        Set-ActiveThemeName $next
+        $relaunched=$false
+        try {
+            if ($script:IsConsolidated) {
+                $exe=[System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+                if ($exe -and (Test-Path $exe)) { Start-Process -FilePath $exe; $relaunched=$true }
+            } elseif ($script:SelfPath -and (Test-Path $script:SelfPath)) {
+                Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($script:SelfPath)`""
+                $relaunched=$true
+            }
+        } catch {}
+        if (-not $relaunched) { Write-Console 'Theme saved. Reopen app to apply.' }
+        $win.Close()
+        [Environment]::Exit(0)
+    })
+}
 $langT=$win.FindName('LangToggle')
 $langT.Add_MouseLeftButtonDown({
     $newLang = if($script:Lang -eq 'ES') { 'EN' } else { 'ES' }
@@ -572,23 +616,33 @@ $brand2=New-Object Windows.Controls.TextBlock; $brand2.Text='P R O T O C O L'; $
 $win.FindName('BrandHost').Content=$spBrand
 
 $sideBd=New-Object Windows.Controls.Border
-$sideBd.Background=B $Palette.Fill1; $sideBd.BorderBrush=B $Palette.Divider; $sideBd.BorderThickness=1; $sideBd.CornerRadius=12; $sideBd.Padding='8'
-$side = New-Object Windows.Controls.StackPanel; $side.Orientation='Vertical'; $side.VerticalAlignment='Stretch'
+$sideBd.Background=B $Palette.Fill1; $sideBd.BorderBrush=B $Palette.Divider; $sideBd.BorderThickness=1; $sideBd.CornerRadius=14; $sideBd.Padding='6,10,6,10'
+$side = New-Object Windows.Controls.StackPanel; $side.Orientation='Vertical'; $side.VerticalAlignment='Stretch'; $side.HorizontalAlignment='Center'
 $sideScroll=New-Object Windows.Controls.ScrollViewer
 $sideScroll.VerticalScrollBarVisibility='Auto';$sideScroll.HorizontalScrollBarVisibility='Disabled';$sideScroll.Content=$side
 $sideBd.Child=$sideScroll
-$navEyebrow=New-Object Windows.Controls.TextBlock;$navEyebrow.Text=Get-Locale 'UI_NAV_EYEBROW';$navEyebrow.FontSize=9;$navEyebrow.FontWeight='SemiBold';$navEyebrow.Foreground=B $Palette.TextFaint;$navEyebrow.Margin='12,10,0,14'
+$navEyebrow=New-Object Windows.Controls.TextBlock;$navEyebrow.Text=Get-Locale 'UI_NAV_EYEBROW';$navEyebrow.FontSize=9;$navEyebrow.FontWeight='SemiBold';$navEyebrow.Foreground=B $Palette.TextFaint;$navEyebrow.Visibility='Collapsed'
 [void]$side.Children.Add($navEyebrow)
 $navMap=@{}
 $catOrder = @($tweaks | Group-Object Category | ForEach-Object { $_.Name })
 
 function New-NavItem($key,$icon,$label){
-    $b=New-Object Windows.Controls.Border; $b.Padding='12,12,10,12'; $b.Margin='0,0,0,4'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=8
-    $dp=New-Object Windows.Controls.StackPanel; $dp.Orientation='Horizontal'
-    $ix=New-Object Windows.Controls.TextBlock; $ix.Text=$icon; $ix.Foreground=B $Palette.TextFaint; $ix.FontSize=14; $ix.FontFamily=$script:IconFontFamily; $ix.FontWeight='SemiBold'; $ix.Width=24; $ix.Margin='0,0,8,0'; $ix.VerticalAlignment='Center'; $ix.TextAlignment='Center'
-    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=12; $nm.FontFamily='Segoe UI'; $nm.FontWeight='SemiBold'; $nm.VerticalAlignment='Center'; $nm.TextWrapping='NoWrap'
+    $resolvedIcon = switch($key){
+        '__library' { 'library' }
+        '__session' { 'games' }
+        '__measure' { 'chart' }
+        '__games'   { 'bolt' }
+        default     { $icon }
+    }
+    $b=New-Object Windows.Controls.Border; $b.Width=46; $b.Height=42; $b.Margin='0,0,0,6'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=10
+    $b.ToolTip = $label
+    $dp=New-Object Windows.Controls.Grid
+    $ix=New-VectorIcon -Name $resolvedIcon -Size 18 -Color $Palette.TextFaint -StrokeThickness 1.8
+    $ix.HorizontalAlignment='Center'; $ix.VerticalAlignment='Center'
+    $ixPath = $ix.Child.Children[0]
+    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.FontSize=12; $nm.FontFamily='Segoe UI'; $nm.FontWeight='SemiBold'; $nm.Visibility='Collapsed'
     [void]$dp.Children.Add($ix); [void]$dp.Children.Add($nm)
-    $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; Index=$ix }
+    $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; IconPath=$ixPath }
     $b.Add_MouseEnter({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B $Palette.HoverCard) } })
     $b.Add_MouseLeave({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B '#00000000') } })
     $b.Add_MouseLeftButtonUp({ Set-CategoryFilter $args[0].Tag.Key })
@@ -596,12 +650,25 @@ function New-NavItem($key,$icon,$label){
 }
 
 function New-SubNavItem($key, $label){
-    $b=New-Object Windows.Controls.Border; $b.Padding='28,8,8,8'; $b.Margin='0,0,0,1'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=6
-    $dp=New-Object Windows.Controls.StackPanel; $dp.Orientation='Horizontal'
-    $bullet=New-Object Windows.Controls.TextBlock; $bullet.Text="$([char]0x2022)"; $bullet.Foreground=B $Palette.TextFaint; $bullet.FontSize=11; $bullet.Width=14; $bullet.VerticalAlignment='Center'
-    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.Foreground=B $Palette.TextDim; $nm.FontSize=12; $nm.FontFamily='Segoe UI'; $nm.FontWeight='Normal'; $nm.VerticalAlignment='Center'
-    [void]$dp.Children.Add($bullet); [void]$dp.Children.Add($nm)
-    $b.Child=$dp; $b.Tag=@{ Key=$key; Name=$nm; Bullet=$bullet }
+    $subIcon = switch($key){
+        '__favorites'  { 'star-on' }
+        '__all'        { 'grid' }
+        'Rendimiento'  { 'cpu' }
+        'Sistema'      { 'sys' }
+        'Gráficos'     { 'gpu' }
+        'Conectividad' { 'network' }
+        'Experimental' { 'flask' }
+        default        { 'grid' }
+    }
+    $b=New-Object Windows.Controls.Border; $b.Width=44; $b.Height=34; $b.Margin='0,0,0,4'; $b.Cursor='Hand'; $b.Background=B '#00000000'; $b.CornerRadius=8
+    $b.ToolTip = $label
+    $g=New-Object Windows.Controls.Grid
+    $ix=New-VectorIcon -Name $subIcon -Size 16 -Color $Palette.TextFaint -StrokeThickness 1.7
+    $ix.HorizontalAlignment='Center'; $ix.VerticalAlignment='Center'
+    $ixPath = $ix.Child.Children[0]
+    $nm=New-Object Windows.Controls.TextBlock; $nm.Text=$label; $nm.FontSize=12; $nm.FontFamily='Segoe UI Variable Text, Segoe UI'; $nm.Visibility='Collapsed'
+    [void]$g.Children.Add($ix); [void]$g.Children.Add($nm)
+    $b.Child=$g; $b.Tag=@{ Key=$key; Name=$nm; IconPath=$ixPath }
     $b.Add_MouseEnter({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B $Palette.HoverCard) } })
     $b.Add_MouseLeave({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B '#00000000') } })
     $b.Add_MouseLeftButtonUp({ Set-CategoryFilter $args[0].Tag.Key })
@@ -609,29 +676,24 @@ function New-SubNavItem($key, $label){
 }
 
 # 1. Centro de Control
-$navMap['__home'] = New-NavItem '__home' "$([char]0xE80F)" (Get-Locale 'UI_NAV_CONTROL')
+$navMap['__home'] = New-NavItem '__home' 'home' (Get-Locale 'UI_NAV_CONTROL')
 [void]$side.Children.Add($navMap['__home'])
 
 # 2. Catálogo de Tweaks (Expandible)
-$script:TunerSubmenu = New-Object Windows.Controls.StackPanel; $script:TunerSubmenu.Visibility = 'Collapsed'; $script:TunerSubmenu.Margin = '0,0,0,3'
+$script:TunerSubmenu = New-Object Windows.Controls.StackPanel; $script:TunerSubmenu.Visibility = 'Collapsed'; $script:TunerSubmenu.Margin = '0,0,0,4'; $script:TunerSubmenu.HorizontalAlignment='Center'
 
-$bTuner = New-Object Windows.Controls.Border; $bTuner.Padding='10,8,10,8'; $bTuner.Margin='0,0,0,1'; $bTuner.Cursor='Hand'; $bTuner.Background=B '#00000000'; $bTuner.CornerRadius=8
+$bTuner = New-Object Windows.Controls.Border; $bTuner.Width=46; $bTuner.Height=42; $bTuner.Margin='0,0,0,4'; $bTuner.Cursor='Hand'; $bTuner.Background=B '#00000000'; $bTuner.CornerRadius=10
+$bTuner.ToolTip = (Get-Locale 'UI_NAV_TUNER')
 $tunerGrid = New-Object Windows.Controls.Grid
-$tunerGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
-$tunerGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
-$tunerGrid.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
-
-$tunerIcon = New-Object Windows.Controls.TextBlock; $tunerIcon.Text="$([char]0xEC4A)"; $tunerIcon.Foreground=B $Palette.TextFaint; $tunerIcon.FontSize=14; $tunerIcon.FontFamily=$script:IconFontFamily; $tunerIcon.FontWeight='SemiBold'; $tunerIcon.Width=24; $tunerIcon.Margin='0,0,8,0'; $tunerIcon.VerticalAlignment='Center'; $tunerIcon.TextAlignment='Center'
+$tunerIcon = New-VectorIcon -Name 'tuner' -Size 18 -Color $Palette.TextFaint -StrokeThickness 1.8
+$tunerIcon.HorizontalAlignment='Center'; $tunerIcon.VerticalAlignment='Center'
+$tunerIconPath = $tunerIcon.Child.Children[0]
 [void]$tunerGrid.Children.Add($tunerIcon)
-
-$tunerName = New-Object Windows.Controls.TextBlock; $tunerName.Text=(Get-Locale 'UI_NAV_TUNER'); $tunerName.Foreground=B $Palette.TextDim; $tunerName.FontSize=12; $tunerName.FontFamily='Segoe UI'; $tunerName.FontWeight='SemiBold'; $tunerName.VerticalAlignment='Center'
-[Windows.Controls.Grid]::SetColumn($tunerName, 1); [void]$tunerGrid.Children.Add($tunerName)
-
-$tunerArrow = New-Object Windows.Controls.TextBlock; $tunerArrow.Text="$([char]0x25B8)"; $tunerArrow.Foreground=B $Palette.TextFaint; $tunerArrow.FontSize=10; $tunerArrow.VerticalAlignment='Center'; $tunerArrow.Margin='0,0,4,0'
-[Windows.Controls.Grid]::SetColumn($tunerArrow, 2); [void]$tunerGrid.Children.Add($tunerArrow)
-
+$tunerName = New-Object Windows.Controls.TextBlock; $tunerName.Text=(Get-Locale 'UI_NAV_TUNER'); $tunerName.FontSize=12; $tunerName.FontFamily='Segoe UI'; $tunerName.FontWeight='SemiBold'; $tunerName.Visibility='Collapsed'
+$tunerArrow = New-Object Windows.Controls.TextBlock; $tunerArrow.Text="$([char]0x25B8)"; $tunerArrow.Visibility='Collapsed'
+[void]$tunerGrid.Children.Add($tunerName); [void]$tunerGrid.Children.Add($tunerArrow)
 $bTuner.Child = $tunerGrid
-$bTuner.Tag = @{ Key = ''; Name = $tunerName; Index = $tunerIcon; Arrow = $tunerArrow; Submenu = $script:TunerSubmenu }
+$bTuner.Tag = @{ Key = ''; Name = $tunerName; IconPath = $tunerIconPath; Arrow = $tunerArrow; Submenu = $script:TunerSubmenu }
 $bTuner.Add_MouseEnter({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B $Palette.HoverCard) } })
 $bTuner.Add_MouseLeave({ if($script:ActiveCat -ne $args[0].Tag.Key){ $args[0].Background=(B '#00000000') } })
 $bTuner.Add_MouseLeftButtonUp({ 
@@ -675,23 +737,23 @@ $navMap['Experimental'] = New-SubNavItem 'Experimental' (Get-Locale 'UI_NAV_SUB_
 [void]$side.Children.Add($script:TunerSubmenu)
 
 # 3. Perfiles de Juegos
-$navMap['Perfiles'] = New-NavItem 'Perfiles' "$([char]0xE7FC)" (Get-Locale 'UI_NAV_GAMES')
+$navMap['Perfiles'] = New-NavItem 'Perfiles' 'games' (Get-Locale 'UI_NAV_GAMES')
 [void]$side.Children.Add($navMap['Perfiles'])
 
 # 4. Doctor de Red
-$navMap['__network'] = New-NavItem '__network' "$([char]0xE704)" (Get-Locale 'UI_NAV_NETWORK')
+$navMap['__network'] = New-NavItem '__network' 'network' (Get-Locale 'UI_NAV_NETWORK')
 [void]$side.Children.Add($navMap['__network'])
 
 # 5. Herramientas en Vivo
-$navMap['__live'] = New-NavItem '__live' "$([char]0xE950)" (Get-Locale 'UI_NAV_LIVE')
+$navMap['__live'] = New-NavItem '__live' 'live' (Get-Locale 'UI_NAV_LIVE')
 [void]$side.Children.Add($navMap['__live'])
 
 # 6. Mantenimiento
-$navMap['__cleaner'] = New-NavItem '__cleaner' "$([char]0xE90F)" (Get-Locale 'UI_NAV_MAINT')
+$navMap['__cleaner'] = New-NavItem '__cleaner' 'maint' (Get-Locale 'UI_NAV_MAINT')
 [void]$side.Children.Add($navMap['__cleaner'])
 
 # 7. Historial
-$navMap['__history'] = New-NavItem '__history' "$([char]0xE81C)" (Get-Locale 'UI_HISTORY_TITLE')
+$navMap['__history'] = New-NavItem '__history' 'history' (Get-Locale 'UI_HISTORY_TITLE')
 [void]$side.Children.Add($navMap['__history'])
 
 $win.FindName('SideHost').Content=$sideBd
@@ -735,11 +797,13 @@ $homeScroll=New-Object Windows.Controls.ScrollViewer; $homeScroll.Margin='22,18,
 $homeSP=New-Object Windows.Controls.StackPanel; $homeScroll.Content=$homeSP
 [void]$homePanel.Children.Add($homeScroll)
 
-$hero=New-Object Windows.Controls.Border;$hero.CornerRadius=16;$hero.Padding='26';$hero.Margin='0,0,0,20';$hero.BorderBrush=B '#36495C';$hero.BorderThickness=1
+$hero=New-Object Windows.Controls.Border;$hero.CornerRadius=16;$hero.Padding='26';$hero.Margin='0,0,0,20';$hero.BorderBrush=B $Palette.Divider;$hero.BorderThickness=1
 $gradient=New-Object Windows.Media.LinearGradientBrush
 $gradient.StartPoint=[Windows.Point]::new(0,0);$gradient.EndPoint=[Windows.Point]::new(1,1)
-$gradient.GradientStops.Add([Windows.Media.GradientStop]::new(([Windows.Media.ColorConverter]::ConvertFromString('#1E2D3C')),0))
-$gradient.GradientStops.Add([Windows.Media.GradientStop]::new(([Windows.Media.ColorConverter]::ConvertFromString('#121A24')),1));$gradient.Freeze();$hero.Background=$gradient
+$heroStart = if($Palette.IsLight){'#FFFFFF'}else{'#1E2D3C'}
+$heroEnd   = if($Palette.IsLight){'#E6EFFA'}else{'#121A24'}
+$gradient.GradientStops.Add([Windows.Media.GradientStop]::new(([Windows.Media.ColorConverter]::ConvertFromString($heroStart)),0))
+$gradient.GradientStops.Add([Windows.Media.GradientStop]::new(([Windows.Media.ColorConverter]::ConvertFromString($heroEnd)),1));$gradient.Freeze();$hero.Background=$gradient
 $heroGrid=New-Object Windows.Controls.Grid
 $heroGrid.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$heroGrid.ColumnDefinitions[0].Width=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star)
 $heroGrid.ColumnDefinitions.Add([Windows.Controls.ColumnDefinition]::new());$heroGrid.ColumnDefinitions[1].Width=[Windows.GridLength]::new(240)
@@ -767,7 +831,8 @@ function New-DashCard([string]$Icon,[string]$Title,[string]$Value){
     $bd.Background=B $Palette.Card; $bd.BorderBrush=B $Palette.Divider; $bd.BorderThickness=1
     $sp=New-Object Windows.Controls.StackPanel
     $top=New-Object Windows.Controls.StackPanel; $top.Orientation='Horizontal'
-    $ic=New-Object Windows.Controls.TextBlock; $ic.Text=$Icon; $ic.FontFamily=$script:IconFontFamily; $ic.FontSize=18; $ic.Foreground=B $Palette.Accent; $ic.Width=30
+    $ic=New-VectorIcon -Name $Icon -Size 18 -Color $Palette.Accent -StrokeThickness 1.8
+    $ic.Margin='0,0,10,0'; $ic.VerticalAlignment='Center'
     $tt=New-Object Windows.Controls.TextBlock; $tt.Text=$Title; $tt.FontSize=11; $tt.FontWeight='Bold'; $tt.Foreground=B $Palette.TextDim; $tt.VerticalAlignment='Center'
     [void]$top.Children.Add($ic); [void]$top.Children.Add($tt)
     $val=New-Object Windows.Controls.TextBlock; $val.Text=$Value; $val.FontSize=18; $val.FontWeight='SemiBold'; $val.Foreground=B $Palette.Text; $val.TextWrapping='Wrap'; $val.Margin='0,12,0,0'
@@ -776,10 +841,10 @@ function New-DashCard([string]$Icon,[string]$Title,[string]$Value){
     $bd.Child=$sp; [void]$dashWrap.Children.Add($bd)
     return @{ Value=$val; Sub=$sub }
 }
-$script:HomeHealth=New-DashCard "$([char]0xE9D9)" (Get-Locale 'UI_HOME_HEALTH') ''
-$script:HomeSelection=New-DashCard "$([char]0xE8CB)" (Get-Locale 'UI_HOME_SELECTION') ''
-$script:HomeDevice=New-DashCard "$([char]0xE7F8)" (Get-Locale 'UI_HOME_DETAIL_HARDWARE') ''
-$script:HomeLast=New-DashCard "$([char]0xE81C)" (Get-Locale 'UI_HOME_LAST') ''
+$script:HomeHealth=New-DashCard 'shield' (Get-Locale 'UI_HOME_HEALTH') ''
+$script:HomeSelection=New-DashCard 'tuner' (Get-Locale 'UI_HOME_SELECTION') ''
+$script:HomeDevice=New-DashCard 'gpu' (Get-Locale 'UI_HOME_DETAIL_HARDWARE') ''
+$script:HomeLast=New-DashCard 'history' (Get-Locale 'UI_HOME_LAST') ''
 
 # --- HERO PRESETS ON HOME PANEL ---
 $presetHeaderGrid = New-Object Windows.Controls.Grid; $presetHeaderGrid.Margin = '0,14,0,12'
@@ -810,7 +875,7 @@ function New-HeroPresetCard([string]$Icon, [string]$Badge, [string]$Title, [stri
     $top.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::Auto}))
     $top.ColumnDefinitions.Add((New-Object Windows.Controls.ColumnDefinition -Property @{Width=[Windows.GridLength]::new(1, [Windows.GridUnitType]::Star)}))
     
-    $ic = New-Object Windows.Controls.TextBlock; $ic.Text = $Icon; $ic.FontSize = 18; $ic.Foreground = B $AccentColor; $ic.FontFamily = $script:IconFontFamily
+    $ic = New-VectorIcon -Name $Icon -Size 18 -Color $AccentColor -StrokeThickness 1.8
     [void]$top.Children.Add($ic)
     
     $badgeBd = New-Object Windows.Controls.Border; $badgeBd.CornerRadius = 3; $badgeBd.Padding = '6,2,6,2'; $badgeBd.BorderThickness = 1
@@ -843,9 +908,9 @@ function New-HeroPresetCard([string]$Icon, [string]$Badge, [string]$Title, [stri
     [void]$presetGrid.Children.Add($bd)
 }
 
-New-HeroPresetCard "$([char]0xEC4A)" (Get-Locale 'UI_PRESET_COMP_BADGE') (Get-Locale 'UI_HERO_PRESET_COMP_TITLE') (Get-Locale 'UI_PRESET_COMP_SUB') (Get-Locale 'UI_HERO_PRESET_COMP_DESC') 'gaming_competitivo.json' $Palette.Accent
-New-HeroPresetCard "$([char]0xE774)" (Get-Locale 'UI_PRESET_SAFE_BADGE') (Get-Locale 'UI_HERO_PRESET_SAFE_TITLE') (Get-Locale 'UI_PRESET_SAFE_SUB') (Get-Locale 'UI_HERO_PRESET_SAFE_DESC') 'uso_general.json' $RiskColor.Safe
-New-HeroPresetCard "$([char]0xE767)" 'OBS & AUDIO' (Get-Locale 'UI_HERO_PRESET_STREAM_TITLE') (Get-Locale 'UI_PRESET_STREAM_SUB') (Get-Locale 'UI_HERO_PRESET_STREAM_DESC') 'streaming.json' '#8EBCE8'
+New-HeroPresetCard 'bolt' (Get-Locale 'UI_PRESET_COMP_BADGE') (Get-Locale 'UI_HERO_PRESET_COMP_TITLE') (Get-Locale 'UI_PRESET_COMP_SUB') (Get-Locale 'UI_HERO_PRESET_COMP_DESC') 'gaming_competitivo.json' $Palette.Accent
+New-HeroPresetCard 'shield' (Get-Locale 'UI_PRESET_SAFE_BADGE') (Get-Locale 'UI_HERO_PRESET_SAFE_TITLE') (Get-Locale 'UI_PRESET_SAFE_SUB') (Get-Locale 'UI_HERO_PRESET_SAFE_DESC') 'uso_general.json' $RiskColor.Safe
+New-HeroPresetCard 'live' 'OBS & AUDIO' (Get-Locale 'UI_HERO_PRESET_STREAM_TITLE') (Get-Locale 'UI_PRESET_STREAM_SUB') (Get-Locale 'UI_HERO_PRESET_STREAM_DESC') 'streaming.json' '#8EBCE8'
 
 $homeScroll.Add_SizeChanged({
     $width=$args[0].ActualWidth-16
@@ -1130,12 +1195,14 @@ function Set-CategoryFilter($key){
         if($isActive){ 
             $b.Background=(B $Palette.Card)
             if($b.Tag.Name){ $b.Tag.Name.Foreground=(B $Palette.Accent) }
-            if($b.Tag.Index){ $b.Tag.Index.Foreground=(B $Palette.Accent) }
+            if($b.Tag.IconPath){ $b.Tag.IconPath.Stroke=(B $Palette.Accent) }
+            elseif($b.Tag.Index){ $b.Tag.Index.Foreground=(B $Palette.Accent) }
             if($b.Tag.Bullet){ $b.Tag.Bullet.Foreground=(B $Palette.Accent) }
         } else { 
             $b.Background=(B '#00000000')
             if($b.Tag.Name){ $b.Tag.Name.Foreground=(B $Palette.TextDim) }
-            if($b.Tag.Index){ $b.Tag.Index.Foreground=(B $Palette.TextFaint) }
+            if($b.Tag.IconPath){ $b.Tag.IconPath.Stroke=(B $Palette.TextFaint) }
+            elseif($b.Tag.Index){ $b.Tag.Index.Foreground=(B $Palette.TextFaint) }
             if($b.Tag.Bullet){ $b.Tag.Bullet.Foreground=(B $Palette.TextFaint) }
         }
     }
@@ -1577,7 +1644,7 @@ $ramLiveText.Text = ((Get-Locale 'UI_RAM_LIVE_STATS') -f $ramStats.UsedGB, $ramS
 $ramLiveText.Foreground = B $Palette.Accent; $ramLiveText.FontSize = 11.5; $ramLiveText.FontWeight = 'SemiBold'; $ramLiveText.Margin = '0,14,0,6'
 [void]$ramSP.Children.Add($ramLiveText)
 
-$ramBarBg = New-Object Windows.Controls.Border; $ramBarBg.Background = B '#202B38'; $ramBarBg.Height = 8; $ramBarBg.CornerRadius = 4; $ramBarBg.HorizontalAlignment = 'Stretch'
+$ramBarBg = New-Object Windows.Controls.Border; $ramBarBg.Background = B $Palette.TrackOff; $ramBarBg.Height = 8; $ramBarBg.CornerRadius = 4; $ramBarBg.HorizontalAlignment = 'Stretch'
 $ramBarFill = New-Object Windows.Controls.Border; $ramBarFill.Background = B $Palette.Accent; $ramBarFill.Height = 8; $ramBarFill.CornerRadius = 4; $ramBarFill.HorizontalAlignment = 'Left'
 $ramBarBg.Tag=[double]$ramStats.PctUsed
 $ramBarFill.Width=0
@@ -1666,6 +1733,91 @@ $bTestTimer.Add_Click({
     Write-Console "Timer precision: $ms ms"
 })
 
+# --- NVIDIA PROFILE INSPECTOR (.nip) ---
+[void]$liveSP.Children.Add((New-SectionHeader '03' 'NVIDIA Profile Inspector (.nip)'))
+$npiCard = New-Object Windows.Controls.Border
+$npiCard.Background = B $Palette.Card; $npiCard.BorderBrush = B $Palette.Divider; $npiCard.BorderThickness = 1
+$npiCard.CornerRadius = 10; $npiCard.Padding = '18,16,18,16'; $npiCard.Margin = '0,4,0,16'
+$npiSP = New-Object Windows.Controls.StackPanel
+$npiTop = New-Object Windows.Controls.StackPanel; $npiTop.Orientation = 'Horizontal'; $npiTop.Margin = '0,0,0,8'
+$npiIc = New-VectorIcon -Name 'gpu' -Size 18 -Color $Palette.Accent -StrokeThickness 1.8
+$npiIc.Margin = '0,0,10,0'; $npiIc.VerticalAlignment = 'Center'
+$npiTitle = New-Object Windows.Controls.TextBlock
+$npiTitle.Text = if($script:Lang -eq 'EN'){'Import .nip driver profiles'}else{'Importar perfiles .nip al driver NVIDIA'}
+$npiTitle.Foreground = B $Palette.Accent; $npiTitle.FontSize = 13.5; $npiTitle.FontWeight = 'Bold'; $npiTitle.VerticalAlignment = 'Center'
+[void]$npiTop.Children.Add($npiIc); [void]$npiTop.Children.Add($npiTitle)
+[void]$npiSP.Children.Add($npiTop)
+
+$npiDesc = New-Object Windows.Controls.TextBlock
+$npiDesc.Text = if($script:Lang -eq 'EN'){'Select a curated .nip profile from Profiles\NIP or browse your own .nip file to apply silently with NVIDIA Profile Inspector.'}else{'Elige un perfil .nip de Profiles\NIP o selecciona un archivo .nip externo para importarlo con NVIDIA Profile Inspector.'}
+$npiDesc.Foreground = B $Palette.TextDim; $npiDesc.FontSize = 11; $npiDesc.TextWrapping = 'Wrap'; $npiDesc.Margin = '0,0,0,12'
+[void]$npiSP.Children.Add($npiDesc)
+
+$npiRow = New-Object Windows.Controls.WrapPanel
+$npiCombo = New-Object Windows.Controls.ComboBox; $npiCombo.Width = 260; $npiCombo.Margin = '0,0,10,8'; $npiCombo.VerticalAlignment = 'Center'
+$npiBaseDir = if($script:IsConsolidated){ Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) } else { $PSScriptRoot }
+$npiProfilesDir = Join-Path $npiBaseDir 'Profiles\NIP'
+if(Test-Path -LiteralPath $npiProfilesDir){
+    Get-ChildItem -LiteralPath $npiProfilesDir -Filter '*.nip' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
+        [void]$npiCombo.Items.Add($_.Name)
+    }
+}
+if($npiCombo.Items.Count -gt 0){ $npiCombo.SelectedIndex = 0 }
+
+$bNipImport = New-ChButton -Text $(if($script:Lang -eq 'EN'){'Import .nip'}else{'Importar .nip'}) -W 140 -H 38 -FS 11 -Primary
+$bNipBrowse = New-ChButton -Text $(if($script:Lang -eq 'EN'){'Browse .nip...'}else{'Elegir .nip...'}) -W 135 -H 38 -FS 11
+$bNipOpen   = New-ChButton -Text $(if($script:Lang -eq 'EN'){'Open Inspector'}else{'Abrir Inspector'}) -W 140 -H 38 -FS 11
+foreach($el in $npiCombo,$bNipImport,$bNipBrowse,$bNipOpen){ [void]$npiRow.Children.Add($el) }
+[void]$npiSP.Children.Add($npiRow)
+
+$npiStatus = New-Object Windows.Controls.TextBlock
+$npiStatus.Foreground = B $Palette.TextDim; $npiStatus.FontSize = 11; $npiStatus.Margin = '0,6,0,0'
+$npiStatus.Text = if($npiCombo.Items.Count -gt 0){ "Profiles\NIP: $($npiCombo.Items.Count) perfil(es) disponibles" } else { 'No se encontraron .nip en Profiles\NIP' }
+[void]$npiSP.Children.Add($npiStatus)
+$npiCard.Child = $npiSP
+[void]$liveSP.Children.Add($npiCard)
+
+function Invoke-NipProfile([string]$NipPath, [switch]$OpenOnly){
+    $exePath = Join-Path $npiBaseDir 'tools\NvidiaProfileInspector\nvidiaProfileInspector.exe'
+    if(-not (Test-Path -LiteralPath $exePath)){
+        Show-ThemedMessage 'NVIDIA Profile Inspector' "No se encontro: $exePath" 'warning' $true
+        return
+    }
+    if($OpenOnly){
+        Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath)
+        return
+    }
+    if(-not (Test-Path -LiteralPath $NipPath)){
+        Show-ThemedMessage 'NVIDIA Profile Inspector' "No se encontro el perfil: $NipPath" 'warning' $true
+        return
+    }
+    try {
+        $proc = Start-Process -FilePath $exePath -ArgumentList "`"$NipPath`" -silentImport" -WorkingDirectory (Split-Path -Parent $exePath) -Wait -PassThru
+        if($proc.ExitCode -eq 0){
+            $npiStatus.Text = "Perfil importado: $(Split-Path -Leaf $NipPath)"
+            $npiStatus.Foreground = B $RiskColor.Safe
+            Write-Console "NVIDIA .nip importado: $NipPath"
+        } else {
+            $npiStatus.Text = "Finalizo con codigo $($proc.ExitCode)"
+            $npiStatus.Foreground = B $RiskColor.Medium
+        }
+    } catch {
+        Show-ThemedMessage 'NVIDIA Profile Inspector' $_.Exception.Message 'warning' $true
+    }
+}
+$bNipImport.Add_Click({
+    if(-not $npiCombo.SelectedItem){ return }
+    $p = Join-Path $npiProfilesDir ([string]$npiCombo.SelectedItem)
+    Invoke-NipProfile $p
+})
+$bNipBrowse.Add_Click({
+    $ofd = New-Object Microsoft.Win32.OpenFileDialog
+    $ofd.Filter = 'NVIDIA Profile (*.nip)|*.nip'
+    $ofd.Title = 'Seleccionar perfil .nip'
+    if($ofd.ShowDialog()){ Invoke-NipProfile $ofd.FileName }
+})
+$bNipOpen.Add_Click({ Invoke-NipProfile '' -OpenOnly })
+
 # ============================================================
 #  DOCTOR DE RED & DIAGNÓSTICO ($networkPanel)
 # ============================================================
@@ -1676,7 +1828,7 @@ $netSP=New-Object Windows.Controls.StackPanel; $netScroll.Content=$netSP
 # --- 1-CLICK TOTAL NETWORK RESCUE CARD ---
 [void]$netSP.Children.Add((New-SectionHeader '01' (Get-Locale 'UI_NET_RESCUE_TITLE')))
 $rescueCard = New-Object Windows.Controls.Border
-$rescueCard.Background = B '#16212B'; $rescueCard.BorderBrush = B $Palette.Accent; $rescueCard.BorderThickness = 1
+$rescueCard.Background = B $Palette.Card; $rescueCard.BorderBrush = B $Palette.Accent; $rescueCard.BorderThickness = 1
 $rescueCard.CornerRadius = 10; $rescueCard.Padding = '16,14,16,14'; $rescueCard.Margin = '0,4,0,16'
 
 $rescueGrid = New-Object Windows.Controls.Grid
@@ -2340,7 +2492,7 @@ if ($env:ISOMETRIA_NOSHOW -eq '1') {
     if($checked.Template.FindName('Thumb',$checked).HorizontalAlignment -ne 'Right'){throw 'UI selftest: checked thumb starts on the wrong side'}
     if(-not $bApply.Focusable -or $bApply -isnot [Windows.Controls.Button]){throw 'UI selftest: primary action is not keyboard accessible'}
     if($StatusR.Text -notmatch '\d'){throw 'UI selftest: initial status is empty'}
-    $blockedPlan=New-OptimizationPlan -Ids @('power-highperf','power-plan-ultimate') -Context $script:Compatibility
+    $blockedPlan=New-OptimizationPlan -Ids @('net-autotuning-off','net-autotuning-normal') -Context $script:Compatibility
     $planDialog=New-PlanDialog $blockedPlan
     if($planDialog.Tag.Apply.IsEnabled){throw 'UI selftest: blocked plan can be confirmed'}
     $script:PlanDecision='cancel'
@@ -2413,7 +2565,7 @@ if ($env:ISOMETRIA_RENDER) {
     $hostGrid.BeginAnimation([Windows.UIElement]::OpacityProperty,$null)
     $hostGrid.Opacity=1
     if($env:ISOMETRIA_RENDER_PLAN -eq '1'){
-        $preview=New-PlanDialog (New-OptimizationPlan -Ids @('game-mode-on','power-highperf') -Context $script:Compatibility -ReadCurrent)
+        $preview=New-PlanDialog (New-OptimizationPlan -Ids @('game-mode-on','power-boost-aggressive') -Context $script:Compatibility -ReadCurrent)
         $previewContent=$preview.Content;$preview.Content=$null;$previewContent.Margin='0'
         $rootEl=New-Object Windows.Controls.Border;$rootEl.Background=B $Palette.Bg;$rootEl.Padding='24';$rootEl.Child=$previewContent;$rootEl.Resources=$win.Resources
         $W=[int]$preview.Width;$H=[int]$preview.Height

@@ -136,7 +136,7 @@ foreach($key in @('Graphics','Display','Startup','Downloads','GameMode','Power')
     $button.Tag.Setting=$key;[void]$content.Children.Add($button);$card.Child=$content;[void]$windowsCards.Children.Add($card)
 }
 $homeSP.Children.Clear()
-foreach($section in @($xpHero,$windowsHeading,$windowsSub,$windowsCards,$goalBar,$xpGamesHeading,$script:ExperienceHomeLibrary,$metricGrid,$xpRecommendationsHeading,$script:ExperienceRecommendations)){[void]$homeSP.Children.Add($section)}
+foreach($section in @($xpHero,$bentoGrid,$metricGrid,$windowsHeading,$windowsSub,$windowsCards,$goalBar,$xpGamesHeading,$script:ExperienceHomeLibrary,$xpRecommendationsHeading,$script:ExperienceRecommendations)){[void]$homeSP.Children.Add($section)}
 # Keep analysis on a separate button; the primary action now opens Windows adjustments.
 $heroActions.Children.Clear()
 [void]$heroActions.Children.Add((New-ExperienceAction (Get-Locale 'W_OPTIMIZE') {Set-CategoryFilter '__all'} -Primary -Width 210))
