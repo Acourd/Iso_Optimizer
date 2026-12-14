@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>Español</strong>
+  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>Español</strong> &nbsp;·&nbsp; <a href="assets/trailer.html">Tráiler de lanzamiento (1080p 60fps + Audio)</a>
 </p>
 
 <p align="center">
@@ -54,7 +54,8 @@
 Iso_Optimizer/
 |-- ISOMETRY_v5_AETHER.exe     Ejecutable nativo Rust + Tauri v2 (con manifiesto UAC)
 |-- assets/
-|   `-- isometry-aether-banner.svg  Motion graphic SVG animado para el README
+|   |-- isometry-aether-banner.svg  Banner SVG animado de 4 escenas
+|   `-- trailer.html                Tráiler interactivo 1080p 60fps (audio 128 BPM + exportación WebM)
 |-- ui-aether/
 |   |-- frontend/              Interfaz Cristal visionOS (HTML/CSS/JS, ES/EN, Claro/Oscuro)
 |   `-- src-tauri/             Puente Rust <-> PowerShell 5.1, NVAPI DRS, NIP FORGE y POWER FORGE
