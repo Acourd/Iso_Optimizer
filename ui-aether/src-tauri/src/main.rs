@@ -2065,6 +2065,35 @@ try {
             if ($cl -and $cl.PSObject.Properties[$targetPath]) { $compatExisted = $true; $compatVal = [string]$cl.PSObject.Properties[$targetPath].Value }
         }
 
+        # Persist exact prior-state snapshot to disk BEFORE any registry mutation (fail-closed)
+        $createdBackupNow = $false
+        if (-not (Test-Path -LiteralPath $backupFile -PathType Leaf)) {
+            if (-not (Test-Path -LiteralPath $backupDir -PathType Container)) {
+                New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction Stop | Out-Null
+            }
+            $snapObj = [ordered]@{
+                managedByIsometry = $true
+                gameName = $gameName
+                targetExe = $targetExe
+                targetPath = $targetPath
+                ifeoModified = $true
+                ifeoCpuExisted = $ifeoCpuExisted
+                ifeoCpuValue = $ifeoCpuVal
+                ifeoIoExisted = $ifeoIoExisted
+                ifeoIoValue = $ifeoIoVal
+                gpuModified = $true
+                gpuPrefExisted = $gpuPrefExisted
+                gpuPrefValue = $gpuPrefVal
+                compatModified = ($preset -eq 'competitive')
+                compatExisted = $compatExisted
+                compatValue = $compatVal
+            }
+            $tmpBackup = "$backupFile.tmp"
+            [System.IO.File]::WriteAllText($tmpBackup, ($snapObj | ConvertTo-Json -Depth 4), [System.Text.Encoding]::UTF8)
+            Move-Item -LiteralPath $tmpBackup -Destination $backupFile -Force -ErrorAction Stop
+            $createdBackupNow = $true
+        }
+
         $ifeoModified = $false; $gpuOk = $false; $compatModified = $false
         # 1. IFEO High CPU + I/O Priority (HKLM — requires Administrator)
         try {
@@ -2102,28 +2131,8 @@ try {
                 if (-not $ifeoErr) { $ifeoErr = $_.Exception.Message }
             }
         }
-        if ($applied -gt 0 -and -not (Test-Path -LiteralPath $backupFile -PathType Leaf)) {
-            if (-not (Test-Path -LiteralPath $backupDir -PathType Container)) {
-                New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction SilentlyContinue | Out-Null
-            }
-            $snapObj = [ordered]@{
-                managedByIsometry = $true
-                gameName = $gameName
-                targetExe = $targetExe
-                targetPath = $targetPath
-                ifeoModified = $ifeoModified
-                ifeoCpuExisted = $ifeoCpuExisted
-                ifeoCpuValue = $ifeoCpuVal
-                ifeoIoExisted = $ifeoIoExisted
-                ifeoIoValue = $ifeoIoVal
-                gpuModified = $gpuOk
-                gpuPrefExisted = $gpuPrefExisted
-                gpuPrefValue = $gpuPrefVal
-                compatModified = $compatModified
-                compatExisted = $compatExisted
-                compatValue = $compatVal
-            }
-            [System.IO.File]::WriteAllText($backupFile, ($snapObj | ConvertTo-Json -Depth 4), [System.Text.Encoding]::UTF8)
+        if ($applied -eq 0 -and $createdBackupNow -and (Test-Path -LiteralPath $backupFile -PathType Leaf)) {
+            Remove-Item -LiteralPath $backupFile -Force -ErrorAction SilentlyContinue
         }
         if ($ifeoErr -and -not $gpuOk) {
             $ok = $false

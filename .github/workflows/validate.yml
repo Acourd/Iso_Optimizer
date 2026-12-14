@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  # 1) Build ISOMETRY_v5_AETHER.exe from the exact commit SHA, run Rust tests and full validate.ps1
+  # 1) Build ISOMETRY_v5_AETHER.exe from the exact commit SHA, run Rust tests, validate.ps1, and upload verified artifact + SHA256
   build-and-validate:
     runs-on: windows-latest
     steps:
@@ -32,11 +32,22 @@ jobs:
       - name: Validate engine, contracts, journal security and built artifact
         shell: powershell
         run: .\validate.ps1
-      - name: Print SHA256 of built ISOMETRY_v5_AETHER.exe
+      - name: Record validated SHA256
         shell: powershell
-        run: (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
+        run: |
+          $hash = (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
+          "$hash  ISOMETRY_v5_AETHER.exe" | Out-File -FilePath .\ISOMETRY_v5_AETHER.validated.sha256 -Encoding ascii
+          Write-Host "Validated SHA256: $hash"
+      - name: Upload validated executable and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: isometry-v5-aether-validated
+          path: |
+            ISOMETRY_v5_AETHER.exe
+            ISOMETRY_v5_AETHER.validated.sha256
+          if-no-files-found: error
 
-  # 2) Signed releases (tags v*): builds from the exact tagged SHA, signs with Authenticode, validates and publishes
+  # 2) Signed releases (tags v*): downloads the EXACT validated executable, verifies its SHA256, signs with Authenticode, validates and publishes
   release-signed:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build-and-validate
@@ -54,13 +65,18 @@ jobs:
           if (-not $env:ISOMETRY_SIGN_PFX_BASE64) { throw 'Falta el secreto ISOMETRY_SIGN_PFX_BASE64: los releases exigen firma.' }
         env:
           ISOMETRY_SIGN_PFX_BASE64: ${{ secrets.ISOMETRY_SIGN_PFX_BASE64 }}
-      - name: Build ISOMETRY_v5_AETHER.exe
+      - name: Download validated executable from build-and-validate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: isometry-v5-aether-validated
+          path: .
+      - name: Verify downloaded executable matches validated SHA256
         shell: powershell
-        working-directory: ui-aether/src-tauri
         run: |
-          cargo test
-          cargo build --release
-          Copy-Item -Path .\target\release\isometry-protocol.exe -Destination ..\..\ISOMETRY_v5_AETHER.exe -Force
+          $expected = ((Get-Content .\ISOMETRY_v5_AETHER.validated.sha256 -Raw).Trim() -split '\s+')[0]
+          $actual = (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
+          if ($expected -ne $actual) { throw "Artifact SHA256 mismatch: expected=$expected actual=$actual" }
+          Write-Host "Verified artifact provenance SHA256: $actual"
       - name: Sign ISOMETRY_v5_AETHER.exe with Authenticode
         shell: powershell
         env:
