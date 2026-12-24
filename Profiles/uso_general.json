@@ -17,7 +17,5 @@
   "sys-startup-delay-off",
   "svc-diagtrack-off",
   "svc-edgeupdate-manual",
-  "pack-telemetry-tasks",
-  "pack-qol-privacy",
-  "pack-bloatware-xbox"
+  "pack-telemetry-tasks"
 ]

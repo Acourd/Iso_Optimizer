@@ -1,4 +1,6 @@
-﻿# ISOMETRY 3.1 — Windows y Doctor de red
+﻿> **Nota histórica:** Describe la interfaz WPF v3.1 (`IsometryProtocol.ps1`). Para la app actual **ISOMETRY AETHER v5** (Rust + Tauri v2), consulta [README.es.md](../README.es.md) o [README.md](../README.md).
+
+# ISOMETRY 3.1 — Windows y Doctor de red
 28 de octubre de 2026. Iteración de desarrollo.
 
 ## Navegación y presentación

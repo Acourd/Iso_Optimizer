@@ -436,9 +436,9 @@ $script:Catalog = @(
         Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' -Name 'GlobalUserDisabled' -Value 1 -Type DWord }
     }
     [pscustomobject]@{
-        Id='pack-qol-privacy'; Name='Quality of Life & Privacy Pack'; Name_EN='Quality of Life & Privacy Pack'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='[MACRO] Desactiva animaciones innecesarias, oculta el Action Center, apaga la telemetría forzada y deshabilita Sticky Keys de golpe.'
-        Why_EN='[MACRO] Disables unneeded animations, hides Action Center, turns off telemetry and sticky keys.'
+        Id='pack-qol-privacy'; Name='Quality of Life & Privacy Pack'; Name_EN='Quality of Life & Privacy Pack'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='[MACRO] Desactiva efectos visuales de Windows, oculta el Centro de notificaciones (Action Center), reduce telemetria y apaga Sticky Keys. Contra: pierdes la bandeja de notificaciones y animaciones hasta revertir.'
+        Why_EN='[MACRO] Turns off Windows visual effects, hides Action Center / Notifications, reduces telemetry, and disables Sticky Keys. Con: removes the notification drawer and animations until reverted.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' -Name 'VisualFXSetting' -Value 2 -Type DWord
             Set-RegValue -TweakId $id -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'DisableNotificationCenter' -Value 1 -Type DWord
@@ -477,7 +477,7 @@ $script:Catalog = @(
     }
     [pscustomobject]@{
         Id='exp-largesystemcache-WARN'; Informational=$true; Name='[NO en 8GB] LargeSystemCache'; Name_EN='[NO on 8GB] LargeSystemCache'; Category='Experimental'; Category_EN='Experimental'; Risk='Danger'; Hardware='All'; Default=$false
-        Why='Prioriza cache de sistema sobre apps. En equipos con 8GB como el tuyo provoca MAS paginacion y stutter. Incluido solo como advertencia; no lo actives.'
+        Why='Prioriza cache de sistema sobre apps. En equipos con 8GB de RAM provoca MAS paginacion y stutter. Incluido solo como advertencia; no lo actives.'
         Why_EN='Prioritizes system cache over apps. On 8GB systems this causes heavy pagefiling and stutter. Included only as warning.'
         Apply={ param($id) Write-Log 'LargeSystemCache omitido: perjudicial con 8GB RAM.' 'WARN' }
     }
@@ -505,9 +505,9 @@ $script:Catalog = @(
     
     # ====================== PACKS ======================
     [pscustomobject]@{
-        Id='pack-bloatware-xbox'; Name='Bloatware & Xbox Pack'; Name_EN='Bloatware & Xbox Pack'; Category='Sistema'; Category_EN='System'; Risk='Safe'; Hardware='All'; Default=$false
-        Why='[MACRO] Desinstala e inutiliza servicios de Xbox, GameBar y OneDrive.'
-        Why_EN='[MACRO] Disables Xbox services, GameBar and OneDrive.'
+        Id='pack-bloatware-xbox'; Name='Bloatware & Xbox Pack'; Name_EN='Bloatware & Xbox Pack'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
+        Why='[MACRO] Desactiva OneDrive, Xbox Game Bar/DVR y 4 servicios de Xbox. Contra: puede romper Xbox Game Pass, guardados en la nube, inicio de sesion Xbox (Minecraft/Forza) y la sincronizacion de OneDrive.'
+        Why_EN='[MACRO] Disables OneDrive sync, Xbox Game Bar/DVR, and 4 Xbox services. Con: can break Xbox Game Pass, cloud saves, Xbox sign-in (Minecraft/Forza), and OneDrive backup.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' -Name 'DisableFileSyncNGSC' -Value 1 -Type DWord
             Set-RegValue -TweakId $id -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' -Name 'AllowGameDVR' -Value 0 -Type DWord
@@ -775,8 +775,8 @@ $script:Catalog = @(
     }
     [pscustomobject]@{
         Id='sys-global-timer-res'; Name='Resolucion de timer GLOBAL (estilo Win10)'; Name_EN='GLOBAL Timer Resolution (Win10 style)'; Category='Sistema'; Category_EN='System'; Risk='Medium'; Hardware='All'; Default=$false
-        Why='En Win11 la resolucion de timer es por proceso. Esta clave restaura el comportamiento global: la peticion de 0.5ms del holder de ISOMETRY (Utilidades) beneficia a TODOS los procesos. Requiere reinicio.'
-        Why_EN='On Win11 timer resolution is per-process. This key restores global behavior: the 0.5ms request from the ISOMETRY holder (Utilities) benefits ALL processes. Requires reboot.'
+        Why='En Win11 la resolucion de timer es por proceso. Esta clave restaura el comportamiento global para que las peticiones de timer de apps compatibles beneficien a todo el sistema. Requiere reinicio.'
+        Why_EN='On Win11 timer resolution is per-process. This key restores global behavior so timer requests from compatible apps benefit all processes. Requires reboot.'
         Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name 'GlobalTimerResolutionRequests' -Value 1 -Type DWord }
     }
     [pscustomobject]@{
@@ -840,8 +840,8 @@ $script:Catalog = @(
     }
     [pscustomobject]@{
         Id='sys-hvci-off'; Name='Desactivar Integridad de memoria (HVCI / Core Isolation)'; Name_EN='Disable Memory Integrity (HVCI / Core Isolation)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$false
-        Why='Desactiva HVCI (Hypervisor-Enforced Code Integrity) sin apagar Hyper-V/WSL2. Reduce sobrecarga en juegos manteniendo virtualizacion disponible. Requiere reinicio. Reversible via journal.'
-        Why_EN='Disables HVCI (Hypervisor-Enforced Code Integrity) without turning off Hyper-V/WSL2. Reduces gaming overhead while keeping virtualization available. Requires reboot. Reversible via journal.'
+        Why='Desactiva HVCI (Hypervisor-Enforced Code Integrity) sin apagar Hyper-V/WSL2. Puede mejorar rendimiento en juegos manteniendo virtualizacion disponible. Contra: reduce la proteccion de integridad de nucleo de Windows frente a drivers maliciosos. Requiere reinicio. Reversible via journal.'
+        Why_EN='Disables HVCI (Hypervisor-Enforced Code Integrity) without turning off Hyper-V/WSL2. Can improve gaming overhead while keeping virtualization available. Con: lowers Windows kernel code integrity protection against malicious drivers. Requires reboot. Reversible via journal.'
         Apply={ param($id)
             Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard' -Name 'HypervisorEnforcedCodeIntegrity' -Value 0 -Type DWord
             Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' -Name 'Enabled' -Value 0 -Type DWord

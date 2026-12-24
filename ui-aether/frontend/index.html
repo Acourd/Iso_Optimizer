@@ -26,7 +26,7 @@
         <button class="ae-nav-pill" data-view="tweaks">
           <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16M9 5v4M15 10v4M11 15v4"/></svg>
           <span data-i18n="nav_tweaks">Ajustes</span>
-          <span class="ae-nav-count" id="nav-tweaks-count">84</span>
+          <span class="ae-nav-count" id="nav-tweaks-count">--</span>
         </button>
         <button class="ae-nav-pill" data-view="power">
           <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
@@ -82,6 +82,13 @@
 
     <!-- Main Scrollable Canvas -->
     <main class="ae-viewport">
+      <div class="ae-error-banner" id="load-error-banner" role="alert" hidden>
+        <div class="ae-error-copy">
+          <strong id="load-error-title">No se pudo conectar con el motor</strong>
+          <span id="load-error-detail">Verifica que Engine\ y Profiles\ estén junto a ISOMETRY_v5_AETHER.exe.</span>
+        </div>
+        <button type="button" class="ae-btn tonal sm" id="load-error-retry">Reintentar</button>
+      </div>
       <!-- VIEW 1: RESUMEN (HARDWARE INTELLIGENCE + MISSION STUDIO) -->
       <section id="view-home" class="ae-view active">
         <div class="ae-home-grid">
@@ -135,7 +142,7 @@
               </div>
               <div class="ae-ring-meta">
                 <span class="ae-eyebrow" data-i18n="ring_title">ESTADO DEL SISTEMA</span>
-                <div class="ae-ring-stat" id="ring-applied-txt">0 / 84 contratos activos</div>
+                <div class="ae-ring-stat" id="ring-applied-txt">0 / -- contratos activos</div>
                 <div class="ae-sub small" data-i18n="ring_sub">Journal firmado · Rollback en 1 clic</div>
                 <div class="ae-ring-btns">
                   <button class="ae-btn tonal sm" id="home-restore-pt" data-i18n="btn_restore_short">Punto seguro</button>
@@ -336,6 +343,7 @@
             <div>
               <span class="ae-eyebrow accent" data-i18n="pwr_cmp_eyebrow">COMPARATIVA DE ENERGÍA</span>
               <h3 class="ae-acc-title" data-i18n="pwr_cmp_title">Comparativa técnica de perfiles Power Forge</h3>
+              <p class="ae-sub small" data-i18n="cmp_est_badge" style="margin-top:2px">Estimación técnica basada en parámetros · no es benchmark medido</p>
             </div>
             <span class="ae-eye-pill" aria-hidden="true">
               <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
@@ -501,6 +509,7 @@
               <div>
                 <span class="ae-eyebrow accent" data-i18n="nv_chart_eyebrow">COMPARATIVA TÉCNICA DE PERFILES (.NIP)</span>
                 <h3 class="ae-acc-title" data-i18n="nv_chart_title">ISOMETRY NIP FORGE vs. Perfiles Comunitarios vs. Driver Stock</h3>
+                <p class="ae-sub small" data-i18n="cmp_est_badge" style="margin-top:2px">Estimación técnica basada en parámetros · no es benchmark medido</p>
               </div>
               <span class="ae-eye-pill" aria-hidden="true">
                 <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
@@ -528,7 +537,7 @@
               <div class="ae-nv-hero-copy">
                 <div class="ae-eyebrow-row">
                   <span class="ae-tag accent">AMD RADEON</span>
-                  <span class="ae-tag safe">REGISTRO REVERSIBLE</span>
+                  <span class="ae-tag safe" data-i18n="amd_badge">REGISTRO REVERSIBLE</span>
                 </div>
                 <h3 data-i18n="amd_title">Ajustes seguros para gráficas AMD Radeon</h3>
                 <p class="ae-sub" data-i18n="amd_desc">AMD no requiere herramientas de terceros obsoletas (como RadeonMod). Aplicamos únicamente claves de registro seguras y reversibles, dejando los perfiles por juego a AMD Adrenalin.</p>
@@ -539,9 +548,9 @@
               </button>
             </div>
             <div class="ae-nv-specs">
-              <div class="ae-spec-item"><span>ULPS (Ultra-Low Power State)</span><strong>Desactivado (menos stutters)</strong></div>
-              <div class="ae-spec-item"><span>DirectX Shader Cache</span><strong>Habilitado y limpio</strong></div>
-              <div class="ae-spec-item"><span>Perfiles por juego</span><strong>AMD Software: Adrenalin (Anti-Lag)</strong></div>
+              <div class="ae-spec-item"><span data-i18n="amd_spec1_k">Radeon Chill / Boost</span><strong data-i18n="amd_spec1_v">Desactivados (sin bajar relojes)</strong></div>
+              <div class="ae-spec-item"><span data-i18n="amd_spec2_k">Adrenalin (telemetría / UI)</span><strong data-i18n="amd_spec2_v">AutoUpdate, web y animaciones Off</strong></div>
+              <div class="ae-spec-item"><span data-i18n="amd_spec3_k">ULPS / Perfiles por juego</span><strong data-i18n="amd_spec3_v">Intacto (ULPS opcional en Ajustes)</strong></div>
             </div>
           </div>
         </div>
@@ -599,6 +608,27 @@
           <kbd>ESC</kbd>
         </div>
         <div class="ae-cmdk-results" id="cmdk-results"></div>
+      </div>
+    </div>
+
+    <!-- In-App Safety Confirmation Modal (Zero browser confirm()) -->
+    <div class="ae-modal-backdrop ae-confirm-backdrop" id="confirm-backdrop" hidden>
+      <div class="ae-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+        <div class="ae-confirm-head">
+          <span class="ae-icon-box accent" id="confirm-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+          </span>
+          <div>
+            <span class="ae-eyebrow accent" id="confirm-eyebrow">CONFIRMACIÓN</span>
+            <h3 id="confirm-title">¿Continuar?</h3>
+          </div>
+        </div>
+        <p class="ae-sub" id="confirm-body"></p>
+        <ul class="ae-confirm-list" id="confirm-list" hidden></ul>
+        <div class="ae-confirm-actions">
+          <button type="button" class="ae-btn ghost sm" id="confirm-cancel">Cancelar</button>
+          <button type="button" class="ae-btn filled sm" id="confirm-ok">Confirmar</button>
+        </div>
       </div>
     </div>
 

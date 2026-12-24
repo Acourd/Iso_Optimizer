@@ -1,4 +1,6 @@
-﻿# ISOMETRY 3.0 — Del catálogo a la sesión de juego
+﻿> **Nota histórica:** Describe la interfaz WPF v3.0 (`IsometryProtocol.ps1`). Para la app actual **ISOMETRY AETHER v5** (Rust + Tauri v2), consulta [README.es.md](../README.es.md) o [README.md](../README.md).
+
+# ISOMETRY 3.0 — Del catálogo a la sesión de juego
 28 de octubre de 2026. Iteración de desarrollo.
 
 ## Qué cambió

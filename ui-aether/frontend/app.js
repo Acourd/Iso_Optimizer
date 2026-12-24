@@ -107,6 +107,10 @@ const i18n = {
     amd_title: 'Ajustes seguros para gráficas AMD Radeon',
     amd_desc: 'AMD no requiere herramientas de terceros obsoletas (como RadeonMod). Aplicamos únicamente claves de registro seguras y reversibles, dejando los perfiles por juego a AMD Adrenalin.',
     amd_apply_btn: 'Aplicar ajustes AMD seguros',
+    amd_badge: 'REGISTRO REVERSIBLE',
+    amd_spec1_k: 'Radeon Chill / Boost', amd_spec1_v: 'Desactivados (sin bajar relojes)',
+    amd_spec2_k: 'Adrenalin (telemetría / UI)', amd_spec2_v: 'AutoUpdate, web y animaciones Off',
+    amd_spec3_k: 'ULPS / Perfiles por juego', amd_spec3_v: 'Intacto (ULPS opcional en Ajustes)',
     activate_plan: 'Activar plan',
     vault_eyebrow: 'BÓVEDA DE SEGURIDAD', vault_title: 'Respaldo y reversión inmediata',
     btn_restore_pt: 'Crear punto de restauración', vault_sel_applied: 'Seleccionar aplicados para revertir',
@@ -136,7 +140,11 @@ const i18n = {
     nv_leg_forge: 'ISOMETRY NIP FORGE (24–26 flags)',
     nv_leg_comm: 'Perfiles comunitarios (99–104)',
     nv_leg_stock: 'Driver Stock',
-    nv_chart_note: 'Estimación técnica basada en los flags reales auditados en cada archivo .nip (Shader Cache, baja latencia, limpieza sin IDs de GPU ajenas ni flags legacy de SLI/3D). Los FPS reales varían según el juego y tu cuello de botella CPU/GPU.'
+    nv_chart_note: 'Estimación técnica basada en los flags reales auditados en cada archivo .nip (Shader Cache, baja latencia, limpieza sin IDs de GPU ajenas ni flags legacy de SLI/3D). Los FPS reales varían según el juego y tu cuello de botella CPU/GPU.',
+    cmp_est_badge: 'Estimación técnica basada en parámetros · no es benchmark medido',
+    load_err_title: 'No se pudo conectar con el motor',
+    load_err_hint: 'Verifica que Engine\\ y Profiles\\ estén en la misma carpeta que ISOMETRY_v5_AETHER.exe.',
+    load_err_retry: 'Reintentar'
   },
   en: {
     nav_home: 'Overview', nav_tweaks: 'Tweaks', nav_power: 'Power', nav_gpu: 'Graphics', nav_system: 'System',
@@ -201,6 +209,10 @@ const i18n = {
     amd_title: 'Safe tweaks for AMD Radeon GPUs',
     amd_desc: 'AMD does not need outdated third-party tools (like RadeonMod). We apply only safe reversible registry keys, leaving per-game profiles to AMD Adrenalin.',
     amd_apply_btn: 'Apply safe AMD tweaks',
+    amd_badge: 'REVERSIBLE REGISTRY',
+    amd_spec1_k: 'Radeon Chill / Boost', amd_spec1_v: 'Disabled (prevents clock throttling)',
+    amd_spec2_k: 'Adrenalin (telemetry / UI)', amd_spec2_v: 'AutoUpdate, web & animations Off',
+    amd_spec3_k: 'ULPS / Per-game profiles', amd_spec3_v: 'Untouched (ULPS optional in Tweaks)',
     activate_plan: 'Activate plan',
     vault_eyebrow: 'SAFETY VAULT', vault_title: 'Backup & instant rollback',
     btn_restore_pt: 'Create restore point', vault_sel_applied: 'Select applied to revert',
@@ -230,7 +242,11 @@ const i18n = {
     nv_leg_forge: 'ISOMETRY NIP FORGE (24–26 flags)',
     nv_leg_comm: 'Community Profiles (99–104)',
     nv_leg_stock: 'Stock Driver',
-    nv_chart_note: 'Technical estimate derived from audited flags in each .nip file (Shader Cache, low latency, clean hardware-agnostic profile without foreign GPU IDs or legacy SLI/3D clutter). Actual FPS depends on game and CPU/GPU bottleneck.'
+    nv_chart_note: 'Technical estimate derived from audited flags in each .nip file (Shader Cache, low latency, clean hardware-agnostic profile without foreign GPU IDs or legacy SLI/3D clutter). Actual FPS depends on game and CPU/GPU bottleneck.',
+    cmp_est_badge: 'Technical estimate from parameters · not a live benchmark',
+    load_err_title: 'Could not connect to the engine',
+    load_err_hint: 'Make sure Engine\\ and Profiles\\ are in the same folder as ISOMETRY_v5_AETHER.exe.',
+    load_err_retry: 'Retry'
   }
 };
 
@@ -280,7 +296,7 @@ const DEV_PREVIEW_DATA = {
     avanzado: ['sys-hvci-off', 'io-data-queue-16', 'amd-safe-tweaks', 'net-nagle-off']
   },
   tweaks: [
-    { id: 'sys-hvci-off', name: 'Desactivar HVCI / Integridad de Memoria', nameEn: 'Disable HVCI / Memory Integrity', category: 'Sistema', categoryEn: 'System', risk: 'Safe', hardware: 'All', applied: true, why: 'Desactiva la virtualización de código de núcleo. Recomendado por Microsoft para recuperar 6–12% de rendimiento CPU en Valorant y juegos competitivos.', whyEn: 'Disables kernel code virtualization to recover 6–12% CPU performance in competitive shooters.' },
+    { id: 'sys-hvci-off', name: 'Desactivar HVCI / Integridad de Memoria', nameEn: 'Disable HVCI / Memory Integrity', category: 'Sistema', categoryEn: 'System', risk: 'Medium', hardware: 'All', applied: true, why: 'Desactiva la virtualización de código de núcleo para reducir sobrecarga en juegos. Contra: baja la protección de integridad de núcleo de Windows.', whyEn: 'Disables kernel code virtualization to reduce gaming overhead. Con: lowers Windows kernel integrity protection.' },
     { id: 'gfx-windowed-flip-on', name: 'Optimización Flip Model para Ventana', nameEn: 'Windowed Game Flip Model', category: 'Gráficos', categoryEn: 'Graphics', risk: 'Safe', hardware: 'Win11', applied: true, why: 'Reduce el input lag en juegos en modo ventana sin bordes activando presentación directa DXGI Flip.', whyEn: 'Reduces input lag in borderless windowed games via direct DXGI Flip presentation.' },
     { id: 'nv-silk-unhide', name: 'NVIDIA Silk Smoothness & Low Latency', nameEn: 'NVIDIA Silk Smoothness & Low Latency', category: 'Gráficos', categoryEn: 'Graphics', risk: 'Safe', hardware: 'NVIDIA', applied: false, why: 'Desbloquea el ajuste oculto de suavizado de frames para estabilizar los 1% lows en RTX.', whyEn: 'Unlocks hidden frame-pacing control to stabilize 1% lows on RTX GPUs.' },
     { id: 'io-data-queue-16', name: 'Cola de Datos I/O (16 buffers)', nameEn: 'I/O Data Queue Size (16)', category: 'Rendimiento', categoryEn: 'Performance', risk: 'Medium', hardware: 'All', applied: false, why: 'Aumenta los buffers de cola de entrada/salida para reducir micro-tirones de lectura en NVMe.', whyEn: 'Increases I/O queue buffers to reduce NVMe micro-stutters during gameplay.' },
@@ -340,11 +356,96 @@ function showToast(msg) {
 
 function setBusy(busy) {
   state.isBusy = busy;
-  ['btn-apply-sel', 'btn-revert-sel', 'btn-mission-apply', 'home-restore-pt', 'home-refresh', 'vault-restore-pt', 'btn-restore-nvidia', 'btn-forge-apply', 'btn-restore-power', 'btn-pwr-forge-apply', 'btn-pwr-forge-export'].forEach(id => {
+  ['btn-apply-sel', 'btn-revert-sel', 'btn-mission-apply', 'home-restore-pt', 'home-refresh', 'vault-restore-pt', 'btn-restore-nvidia', 'btn-forge-apply', 'btn-restore-power', 'btn-pwr-forge-apply', 'btn-pwr-forge-export', 'btn-apply-amd-safe', 'insp-direct'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.disabled = busy;
   });
-  document.querySelectorAll('[data-nip], [data-game-idx]').forEach(el => { el.disabled = busy; });
+  document.querySelectorAll('[data-nip], [data-game-idx], [data-pwr-activate], [data-pwr-delete]').forEach(el => { el.disabled = busy; });
+}
+
+let _confirmResolver = null;
+function closeConfirm(result) {
+  const bd = document.getElementById('confirm-backdrop');
+  if (bd) bd.hidden = true;
+  if (_confirmResolver) {
+    const fn = _confirmResolver;
+    _confirmResolver = null;
+    fn(Boolean(result));
+  }
+}
+function askConfirm({ eyebrow, title, body, bullets = [], confirmLabel, cancelLabel, danger = false }) {
+  const es = state.lang !== 'en';
+  const bd = document.getElementById('confirm-backdrop');
+  if (!bd) return Promise.resolve(true);
+  document.getElementById('confirm-eyebrow').textContent = eyebrow || (es ? 'CONFIRMACIÓN' : 'CONFIRMATION');
+  document.getElementById('confirm-title').textContent = title || (es ? '¿Continuar?' : 'Continue?');
+  document.getElementById('confirm-body').textContent = body || '';
+  const listEl = document.getElementById('confirm-list');
+  if (bullets.length) {
+    listEl.innerHTML = bullets.map(b => `<li>${escapeHtml(b)}</li>`).join('');
+    listEl.hidden = false;
+  } else {
+    listEl.innerHTML = '';
+    listEl.hidden = true;
+  }
+  const okBtn = document.getElementById('confirm-ok');
+  const cancelBtn = document.getElementById('confirm-cancel');
+  okBtn.textContent = confirmLabel || (es ? 'Confirmar' : 'Confirm');
+  cancelBtn.textContent = cancelLabel || (es ? 'Cancelar' : 'Cancel');
+  okBtn.className = `ae-btn ${danger ? 'danger-tonal' : 'filled'} sm`;
+  bd.hidden = false;
+  cancelBtn.focus();
+  return new Promise(resolve => { _confirmResolver = resolve; });
+}
+
+function collectBatchWarnings(ids) {
+  const es = state.lang !== 'en';
+  const byId = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
+  const warnings = [];
+  const hasId = (id) => ids.includes(id);
+  if (hasId('sys-vbs-off')) {
+    warnings.push(es
+      ? 'VBS & Hyper-V (Peligro): baja la seguridad frente a malware y desactiva la virtualización.'
+      : 'VBS & Hyper-V (Danger): lowers malware protection and turns off virtualization.');
+  }
+  if (hasId('sys-hvci-off')) {
+    warnings.push(es
+      ? 'Integridad de memoria (HVCI): reduce la protección de núcleo de Windows (reversible).'
+      : 'Memory Integrity (HVCI): lowers Windows kernel integrity protection (reversible).');
+  }
+  if (hasId('pack-bloatware-xbox')) {
+    warnings.push(es
+      ? 'Bloatware & Xbox Pack: desactiva OneDrive, Game Bar y servicios Xbox (puede romper Game Pass/Minecraft).'
+      : 'Bloatware & Xbox Pack: disables OneDrive sync, Game Bar, and Xbox services (may break Game Pass/Minecraft).');
+  }
+  if (hasId('pack-qol-privacy')) {
+    warnings.push(es
+      ? 'QoL & Privacy Pack: oculta el Centro de notificaciones y desactiva efectos visuales de Windows.'
+      : 'QoL & Privacy Pack: hides Action Center/Notifications and turns off Windows visual effects.');
+  }
+  if (hasId('net-ndu-off')) {
+    warnings.push(es
+      ? 'Driver Ndu: perderás el historial de uso de datos por aplicación en Configuración.'
+      : 'Ndu driver: removes per-app network data usage history in Windows Settings.');
+  }
+  if (hasId('sys-memcompression-off')) {
+    warnings.push(es
+      ? 'Compresión de memoria: puede aumentar la paginación si tu equipo tiene poca RAM.'
+      : 'Memory Compression: may increase disk paging on low-RAM PCs.');
+  }
+  const highOrDanger = ids.filter(id => ['High', 'Danger'].includes(byId.get(id)?.risk));
+  if (highOrDanger.length) {
+    warnings.push(es
+      ? `Incluye ${highOrDanger.length} ajuste(s) Avanzado/Peligro. Mide antes y después.`
+      : `Includes ${highOrDanger.length} Advanced/Danger tweak(s). Benchmark before and after.`);
+  }
+  const needsReboot = ids.some(id => /reinicio|reboot/i.test(`${byId.get(id)?.why || ''} ${byId.get(id)?.whyEn || ''}`));
+  if (needsReboot) {
+    warnings.push(es
+      ? 'Al menos un ajuste requiere reiniciar Windows para surtir efecto.'
+      : 'At least one tweak requires a Windows reboot to take effect.');
+  }
+  return warnings;
 }
 
 function applyAppearance() {
@@ -501,8 +602,8 @@ function renderHardwareIntelligence() {
   const sub = document.getElementById('intel-sub');
   if (hw.ramGb && hw.ramGb <= 8 && hw.isLaptop) {
     hl.textContent = state.lang === 'en'
-      ? '8 GB Laptop detected — focus on RAM, HVCI & thermals.'
-      : 'Laptop con 8 GB detectada — prioriza RAM, HVCI y estabilidad térmica.';
+      ? '8 GB Laptop detected — focus on free RAM & thermals.'
+      : 'Laptop con 8 GB detectada — prioriza RAM libre y estabilidad térmica.';
     sub.textContent = state.lang === 'en'
       ? `Instead of blind checkboxes, pick a mission tuned for low-memory laptops with 1-click rollback.`
       : `En vez de marcar ${total} opciones a ciegas, elige una misión afinada para tu equipo con reversión en 1 clic.`;
@@ -868,8 +969,18 @@ function renderInstalledPowerPlans() {
     btn.addEventListener('click', async () => {
       if (!invoke) { showToast(t('toast_preview_only')); return; }
       if (state.isBusy) { showToast(t('toast_busy')); return; }
-      setBusy(true);
       const pName = btn.dataset.pwrName || btn.dataset.pwrDelete;
+      const confirmed = await askConfirm({
+        eyebrow: es ? 'ELIMINAR PLAN' : 'DELETE PLAN',
+        title: es ? `¿Eliminar "${pName}"?` : `Delete "${pName}"?`,
+        body: es
+          ? 'El plan se quitará permanentemente de Windows. Si está activo, se restaurará Windows Equilibrado automáticamente.'
+          : 'The plan will be permanently removed from Windows. If it is active, Windows Balanced will be restored automatically.',
+        confirmLabel: es ? 'Eliminar plan' : 'Delete plan',
+        danger: true
+      });
+      if (!confirmed) return;
+      setBusy(true);
       showToast(es ? `Eliminando ${pName}...` : `Deleting ${pName}...`);
       try {
         const res = await invoke('delete_installed_power_plan', { guid: btn.dataset.pwrDelete });
@@ -1272,8 +1383,29 @@ async function runBatch(action, ids) {
   if (!invoke) { showToast(t('toast_preview_only')); return; }
   if (state.isBusy) { showToast(t('toast_busy')); return; }
   if (!ids.length) return;
+  const es = state.lang !== 'en';
+  if (action === 'apply') {
+    const warnings = collectBatchWarnings(ids);
+    if (warnings.length) {
+      const okGo = await askConfirm({
+        eyebrow: es ? 'REVISIÓN ANTES DE APLICAR' : 'REVIEW BEFORE APPLYING',
+        title: es
+          ? `¿Aplicar ${ids.length} ajuste(s) con cambios sensibles?`
+          : `Apply ${ids.length} tweak(s) with sensitive changes?`,
+        body: es
+          ? 'Todos los cambios quedan registrados en Journal.json para revertirse en 1 clic, pero conviene revisar estos efectos:'
+          : 'All changes are logged in Journal.json for 1-click rollback, but please review these trade-offs first:',
+        bullets: warnings,
+        confirmLabel: es ? `Aplicar ${ids.length}` : `Apply ${ids.length}`,
+        danger: warnings.some(w => /Peligro|Danger|VBS/i.test(w))
+      });
+      if (!okGo) return;
+    }
+  }
   setBusy(true);
-  showToast(`${action === 'apply' ? 'Aplicando' : 'Revirtiendo'} ${ids.length}...`);
+  showToast(action === 'apply'
+    ? (es ? `Aplicando ${ids.length}...` : `Applying ${ids.length}...`)
+    : (es ? `Revirtiendo ${ids.length}...` : `Reverting ${ids.length}...`));
   try {
     const cmd = action === 'apply' ? 'apply_tweaks' : 'revert_tweaks';
     const r = await invoke(cmd, { payload: { ids } });
@@ -1282,7 +1414,7 @@ async function runBatch(action, ids) {
       ? (r.messages.find(m => /^(Error|Bloqueado)/i.test(String(m))) || r.messages[r.messages.length - 1] || '')
       : '';
     const detail = r.failed && errMsg ? ` — ${errMsg}` : '';
-    showToast(`OK: ${okCount} · Fallos: ${r.failed || 0}${detail}`);
+    showToast(`OK: ${okCount} · ${es ? 'Fallos' : 'Failed'}: ${r.failed || 0}${detail}`);
     await refreshData();
     // Clear from selection any ID whose live state now reflects the completed action
     const liveById = new Map((state.data?.tweaks || []).map(x => [x.id, x]));
@@ -1324,7 +1456,7 @@ function showInspector(item) {
     <div class="ae-meta-box">
       <span><strong>ID:</strong> ${escapeHtml(item.id)}</span>
       <span><strong>Hardware:</strong> ${escapeHtml(item.hardware)}</span>
-      <span><strong>Estado:</strong> <strong style="color:${item.applied ? 'var(--primary)' : 'var(--ink)'}">${escapeHtml(item.applied ? t('applied') : t('not_applied'))}</strong></span>
+      <span><strong>${escapeHtml(state.lang === 'en' ? 'Status' : 'Estado')}:</strong> <strong style="color:${item.applied ? 'var(--primary)' : 'var(--ink)'}">${escapeHtml(item.applied ? t('applied') : t('not_applied'))}</strong></span>
     </div>
     ${item.informational ? '' : `
     <div class="ae-insp-actions">
@@ -1428,15 +1560,31 @@ function renderAll() {
 }
 
 async function refreshData() {
-  if (!invoke) { state.data = DEV_PREVIEW_DATA; renderAll(); return true; }
+  const errBanner = document.getElementById('load-error-banner');
+  if (!invoke) {
+    if (errBanner) errBanner.hidden = true;
+    state.data = DEV_PREVIEW_DATA;
+    renderAll();
+    return true;
+  }
   try {
     state.data = await invoke('load_initial_data');
+    if (errBanner) errBanner.hidden = true;
     state.optimizedGames = new Set(
       (state.data.games || []).filter(g => g.optimized).map(g => g.key || g.name)
     );
     renderAll();
     return true;
-  } catch (e) { showToast('Error: ' + e); return false; }
+  } catch (e) {
+    if (errBanner) {
+      document.getElementById('load-error-title').textContent = t('load_err_title');
+      document.getElementById('load-error-detail').textContent = `${t('load_err_hint')} (${String(e)})`;
+      document.getElementById('load-error-retry').textContent = t('load_err_retry');
+      errBanner.hidden = false;
+    }
+    showToast('Error: ' + e);
+    return false;
+  }
 }
 
 function closePopovers() {
@@ -1520,7 +1668,7 @@ if (pwrRestoreBtn) pwrRestoreBtn.addEventListener('click', async () => {
       if (Array.isArray(res.installedPowerPlans)) state.data.installedPowerPlans = res.installedPowerPlans;
       renderPowerForge();
     }
-    showToast(res.message || (res.ok ? 'Windows Equilibrado' : 'Error'));
+    showToast(res.message || (res.ok ? (state.lang === 'en' ? 'Windows Balanced' : 'Windows Equilibrado') : 'Error'));
   } catch (e) { showToast(String(e)); }
   finally { setBusy(false); }
 });
@@ -1540,9 +1688,22 @@ document.getElementById('cmdk-input').addEventListener('keydown', e => {
   if (e.key === 'ArrowUp') { e.preventDefault(); state.cmdkIndex = (state.cmdkIndex - 1 + Math.max(1, items.length)) % Math.max(1, items.length); renderCmdk(); }
   if (e.key === 'Enter' && items[state.cmdkIndex]) { e.preventDefault(); items[state.cmdkIndex].run(); closeCmdk(); }
 });
+document.getElementById('confirm-cancel')?.addEventListener('click', () => closeConfirm(false));
+document.getElementById('confirm-ok')?.addEventListener('click', () => closeConfirm(true));
+document.getElementById('confirm-backdrop')?.addEventListener('click', e => {
+  if (e.target.id === 'confirm-backdrop') closeConfirm(false);
+});
+document.getElementById('load-error-retry')?.addEventListener('click', async () => {
+  if (state.isBusy) return;
+  setBusy(true);
+  try { await refreshData(); } finally { setBusy(false); }
+});
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
-  else if (e.key === 'Escape') closeCmdk();
+  else if (e.key === 'Escape') {
+    if (!document.getElementById('confirm-backdrop')?.hidden) closeConfirm(false);
+    else closeCmdk();
+  }
 });
 
 document.getElementById('palette-btn').addEventListener('click', e => {
@@ -1597,8 +1758,8 @@ const triggerRestore = async () => {
   if (!invoke) { showToast(t('toast_preview_only')); return; }
   if (state.isBusy) { showToast(t('toast_busy')); return; }
   setBusy(true);
-  showToast('Creando punto de restauración...');
-  try { const r = await invoke('create_restore_point'); showToast(r.message || 'Listo'); }
+  showToast(state.lang === 'en' ? 'Creating restore point...' : 'Creando punto de restauración...');
+  try { const r = await invoke('create_restore_point'); showToast(r.message || (state.lang === 'en' ? 'Done' : 'Listo')); }
   catch (e) { showToast(String(e)); }
   finally { setBusy(false); }
 };

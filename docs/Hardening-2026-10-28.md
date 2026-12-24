@@ -1,4 +1,6 @@
-﻿> Historical report for the first hardening iteration. For the current behavior and limits see [ISOMETRY 2.2](Iteration-2.md).
+﻿> **Nota histórica:** Este informe documenta la arquitectura WPF anterior a v5 (`ISO_Optimizer.exe` / 74 entradas). Para la versión actual **ISOMETRY AETHER v5** (Rust + Tauri v2, 77 ajustes · 81 contratos), consulta [README.es.md](../README.es.md) o [README.md](../README.md).
+>
+> Historical report for the first hardening iteration. For the current behavior and limits see [ISOMETRY 2.2](Iteration-2.md).
 
 # ISOMETRY — Endurecimiento técnico y de interfaz
 

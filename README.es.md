@@ -38,13 +38,16 @@
 
 ## Inicio rápido
 
-1. Ejecuta **`ISOMETRY_v5_AETHER.exe`** (incluye manifiesto UAC para solicitar permisos de Administrador de forma transparente).
-2. En **Resumen**, revisa el diagnóstico detectado para tu equipo y crea un **Punto seguro** antes de tu primer lote.
-3. Elige una misión o inspecciona contrato por contrato en **Ajustes**; cada mutación se registra en `Journal.json` firmado con HMAC para revertirse en 1 clic.
-4. En **Energía**, usa **POWER FORGE** para sintetizar y activar un plan calibrado a tu CPU y formato (o limpia planes duplicados en *Planes instalados en Windows*).
-5. En **Gráfica**, usa **NIP FORGE** para forjar e importar un perfil calibrado a los Hz de tu monitor (o aplica los ajustes seguros de AMD Radeon).
+1. **Descarga y descomprime el ZIP portable completo** desde [Releases](https://github.com/Acourd/Iso_Optimizer/releases) (`ISOMETRY-AETHER-*-win64-portable.zip`) — **mantén `ISOMETRY_v5_AETHER.exe` dentro de su carpeta** junto a `Engine/`, `Profiles/` y `tools/` (no muevas el `.exe` solo).
+2. Ejecuta **`ISOMETRY_v5_AETHER.exe`** (incluye manifiesto UAC para solicitar permisos de Administrador de forma transparente).
+   - *Aviso de SmartScreen:* Si una compilación aún no tiene firma digital, Windows Defender SmartScreen puede mostrar *"Windows protegió su PC"*. Puedes verificar la integridad contra el archivo `.sha256` adjunto (`Get-FileHash .\ISOMETRY-AETHER-*-win64-portable.zip -Algorithm SHA256`), o compilar desde el código fuente.
+3. En **Resumen**, revisa el diagnóstico detectado para tu equipo y crea un **Punto seguro** antes de tu primer lote.
+4. Elige una misión o inspecciona contrato por contrato en **Ajustes**; cada mutación se registra en `Journal.json` firmado con HMAC para revertirse en 1 clic.
+   - *Sin sorpresas por defecto:* **Equilibrado Diario** mantiene activos **OneDrive**, **Xbox / Game Pass** y el **Centro de notificaciones**. Los ajustes con impacto sensible (como desactivar Integridad de memoria/HVCI o el paquete opcional de Xbox/OneDrive) muestran una confirmación clara antes de aplicarse.
+5. En **Energía**, usa **POWER FORGE** para sintetizar y activar un plan calibrado a tu CPU y formato (o limpia planes duplicados en *Planes instalados en Windows* — pide confirmación antes de borrar).
+6. En **Gráfica**, usa **NIP FORGE** para forjar e importar un perfil calibrado a los Hz de tu monitor (o aplica los ajustes seguros de AMD Radeon).
 
-> **Nota de transparencia:** Ninguna ganancia de FPS está garantizada universalmente; los resultados dependen del juego, la GPU y el cuello de botella de tu hardware. Consulta [docs/Measurement-guide.md](docs/Measurement-guide.md) para medir antes y después con rigor (PresentMon / 1% lows).
+> **Nota de transparencia:** Ninguna ganancia de FPS está garantizada universalmente; los resultados dependen del juego, la GPU y el cuello de botella de tu hardware. Las gráficas comparativas dentro de la app son estimaciones técnicas basadas en parámetros, no benchmarks medidos. Consulta [docs/Measurement-guide.md](docs/Measurement-guide.md) para medir antes y después con rigor (PresentMon / 1% lows).
 
 ---
 
@@ -105,8 +108,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\validate.ps1
 
 ---
 
-## Licencia
+## Licencia y avisos de terceros
 
 Distribuido bajo la [Licencia MIT](LICENSE).
+
+Las utilidades open-source incluidas conservan sus licencias originales:
+- **NVIDIA Profile Inspector** (`tools/NvidiaProfileInspector/`) — Licencia MIT © 2016 Orbmu2k ([LICENSE.txt](tools/NvidiaProfileInspector/LICENSE.txt)).
+- **Intel PresentMon** (`tools/PresentMon/`) — ver [LICENSE.txt](tools/PresentMon/LICENSE.txt).
 
 > Documentación técnica adicional: [Guía de medición](docs/Measurement-guide.md) · [Endurecimiento de seguridad](docs/Hardening-2026-10-28.md) · [Windows y Doctor de red](docs/Windows-red-3.1.md) · [Funciones de juego](docs/Producto-3.0.md)

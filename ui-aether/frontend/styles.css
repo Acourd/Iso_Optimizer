@@ -957,6 +957,45 @@ kbd {
 .ae-cmdk-item small { color: var(--ink-muted); font-size: 11.5px; }
 .ae-cmdk-item.active small { color: var(--on-primary-soft); opacity: 0.85; }
 
+/* Error banner (when engine cannot be reached) */
+.ae-error-banner {
+  margin-bottom: 18px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 107, 129, 0.38);
+  background: rgba(255, 107, 129, 0.08);
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+}
+.ae-error-banner[hidden] { display: none; }
+.ae-error-copy { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.ae-error-copy strong { color: var(--ink); }
+.ae-error-copy span { color: var(--ink-muted); font-size: 12px; }
+
+/* In-app Safety Confirmation Modal */
+.ae-confirm-backdrop { align-items: center; padding-top: 0; z-index: 90; }
+.ae-confirm-modal {
+  width: min(500px, calc(100vw - 28px));
+  padding: 22px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.58);
+  display: flex; flex-direction: column; gap: 14px;
+  animation: aeFade 0.18s var(--ease-m3);
+}
+.ae-confirm-head { display: flex; align-items: center; gap: 12px; }
+.ae-confirm-head h3 { font-size: 17px; font-weight: 700; margin-top: 2px; }
+.ae-confirm-list {
+  margin: 0; padding: 12px 14px 12px 28px;
+  border-radius: 14px;
+  background: var(--surface-high);
+  border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 6px;
+  font-size: 12.5px; color: var(--ink);
+}
+.ae-confirm-list[hidden] { display: none; }
+.ae-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
 /* Toast */
 .ae-toast {
   position: fixed; right: 24px; bottom: 86px;

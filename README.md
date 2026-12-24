@@ -38,13 +38,16 @@
 
 ## Quick Start
 
-1. Run **`ISOMETRY_v5_AETHER.exe`** (embeds a UAC `requireAdministrator` manifest for seamless elevation).
-2. In **Overview**, review your detected hardware profile and create a **Restore Point** before applying your first batch.
-3. Choose a hardware-adaptive mission or inspect contracts one by one in **Tweaks**; every mutation is recorded in an HMAC-signed `Journal.json` for exact 1-click rollback.
-4. In **Power**, use **POWER FORGE** to synthesize and activate a plan tuned to your CPU and form factor (or clean up duplicate Windows power plans in *Installed Power Plans*).
-5. In **Graphics**, use **NIP FORGE** to forge and import a driver profile calibrated to your monitor refresh rate (or apply safe AMD Radeon tweaks).
+1. **Download & extract the full portable ZIP** from [Releases](https://github.com/Acourd/Iso_Optimizer/releases) (`ISOMETRY-AETHER-*-win64-portable.zip`) — **keep `ISOMETRY_v5_AETHER.exe` inside its extracted folder** alongside `Engine/`, `Profiles/`, and `tools/` (do not move the `.exe` alone).
+2. Run **`ISOMETRY_v5_AETHER.exe`** (embeds a UAC `requireAdministrator` manifest for seamless elevation).
+   - *SmartScreen notice:* If a release build is unsigned, Windows Defender SmartScreen may show *"Windows protected your PC"*. You can verify the download checksum against the accompanying `.sha256` file (`Get-FileHash .\ISOMETRY-AETHER-*-win64-portable.zip -Algorithm SHA256`), or build from source below.
+3. In **Overview**, review your detected hardware profile and create a **Restore Point** before applying your first batch.
+4. Choose a hardware-adaptive mission or inspect contracts one by one in **Tweaks**; every mutation is recorded in an HMAC-signed `Journal.json` for exact 1-click rollback.
+   - *Zero-surprise defaults:* **Daily Balanced** intentionally leaves **OneDrive**, **Xbox / Game Pass**, and **Action Center / Notifications** enabled. Sensitive trade-offs (like disabling Memory Integrity/HVCI or the optional Xbox/OneDrive Pack) show a clear warning dialog before applying.
+5. In **Power**, use **POWER FORGE** to synthesize and activate a plan tuned to your CPU and form factor (or clean up duplicate Windows power plans in *Installed Power Plans* — deleting asks for confirmation first).
+6. In **Graphics**, use **NIP FORGE** to forge and import a driver profile calibrated to your monitor refresh rate (or apply safe AMD Radeon tweaks).
 
-> **Transparency Note:** No universal FPS gain is guaranteed; real-world results depend on the game engine, GPU, and hardware bottleneck. See [docs/Measurement-guide.md](docs/Measurement-guide.md) to benchmark before and after rigorously (PresentMon / 1% lows).
+> **Transparency Note:** No universal FPS gain is guaranteed; real-world results depend on the game engine, GPU, and hardware bottleneck. Comparison charts inside the app are parameter-based technical estimates, not live benchmarks. See [docs/Measurement-guide.md](docs/Measurement-guide.md) to benchmark before and after rigorously (PresentMon / 1% lows).
 
 ---
 
@@ -105,8 +108,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\validate.ps1
 
 ---
 
-## License
+## License & Third-Party Notices
 
 Released under the [MIT License](LICENSE).
+
+Bundled open-source utilities remain under their respective licenses:
+- **NVIDIA Profile Inspector** (`tools/NvidiaProfileInspector/`) — MIT License © 2016 Orbmu2k ([LICENSE.txt](tools/NvidiaProfileInspector/LICENSE.txt)).
+- **Intel PresentMon** (`tools/PresentMon/`) — see [LICENSE.txt](tools/PresentMon/LICENSE.txt).
 
 > Additional documentation: [Measurement Guide](docs/Measurement-guide.md) · [Security Hardening](docs/Hardening-2026-10-28.md) · [Windows & Network Doctor](docs/Windows-red-3.1.md) · [Game Features](docs/Producto-3.0.md)

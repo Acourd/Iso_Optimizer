@@ -58,6 +58,7 @@ ui-aether/src-tauri/target/
 ui-aether/src-tauri/gen/
 Engine/Theme.txt
 
-# Local forged power/GPU exports
+# Local forged power/GPU exports & portable build output
 Profiles/Power/
 Profiles/NIP/ISOMETRY_FORGE_*.nip
+dist/

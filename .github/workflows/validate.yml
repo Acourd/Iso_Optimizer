@@ -32,19 +32,25 @@ jobs:
       - name: Validate engine, contracts, journal security and built artifact
         shell: powershell
         run: .\validate.ps1
+      - name: Build portable release ZIP (unsigned validation artifact)
+        shell: powershell
+        run: |
+          .\tools\Package-Portable.ps1 -Version "ci-$($env:GITHUB_SHA.Substring(0,7))" -OutputDir dist
       - name: Record validated SHA256
         shell: powershell
         run: |
           $hash = (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
           "$hash  ISOMETRY_v5_AETHER.exe" | Out-File -FilePath .\ISOMETRY_v5_AETHER.validated.sha256 -Encoding ascii
           Write-Host "Validated SHA256: $hash"
-      - name: Upload validated executable and checksum
+      - name: Upload validated executable, portable ZIP and checksum
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: isometry-v5-aether-validated
           path: |
             ISOMETRY_v5_AETHER.exe
             ISOMETRY_v5_AETHER.validated.sha256
+            dist/*.zip
+            dist/*.sha256
           if-no-files-found: error
 
   # 2) Signed releases (tags v*): downloads the EXACT validated executable, verifies its SHA256, signs with Authenticode, validates and publishes
@@ -91,11 +97,16 @@ jobs:
       - name: Validate signed artifact (signature required)
         shell: powershell
         run: .\validate.ps1 -RequireSignature
-      - name: Publish signed binary and SHA256
+      - name: Package signed portable ZIP and publish release
         shell: powershell
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $hash = (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
-          "$hash  ISOMETRY_v5_AETHER.exe" | Out-File -FilePath .\ISOMETRY_v5_AETHER.exe.sha256 -Encoding ascii
-          gh release create "$env:GITHUB_REF_NAME" .\ISOMETRY_v5_AETHER.exe .\ISOMETRY_v5_AETHER.exe.sha256 --title "ISOMETRY AETHER $env:GITHUB_REF_NAME" --notes "Firmado (Authenticode). SHA256: $hash"
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          .\tools\Package-Portable.ps1 -Version $ver -OutputDir dist
+          $zip = Get-Item .\dist\ISOMETRY-AETHER-*-win64-portable.zip | Select-Object -First 1
+          $zipSha = Get-Item "$($zip.FullName).sha256"
+          $exeHash = (Get-FileHash .\ISOMETRY_v5_AETHER.exe -Algorithm SHA256).Hash
+          $zipHash = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash
+          "$exeHash  ISOMETRY_v5_AETHER.exe" | Out-File -FilePath .\ISOMETRY_v5_AETHER.exe.sha256 -Encoding ascii
+          gh release create "$env:GITHUB_REF_NAME" $zip.FullName $zipSha.FullName .\ISOMETRY_v5_AETHER.exe.sha256 --title "ISOMETRY AETHER $env:GITHUB_REF_NAME" --notes "Portable ZIP (Authenticode signed). Extract the full archive before running ISOMETRY_v5_AETHER.exe.`n`nZIP SHA256: $zipHash`nEXE SHA256: $exeHash"

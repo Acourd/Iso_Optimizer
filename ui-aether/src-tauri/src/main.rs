@@ -2018,27 +2018,45 @@ try {
                     $ifeoErr = $_.Exception.Message
                 }
             }
+            $revertErrs = New-Object 'System.Collections.Generic.List[string]'
             if ($snap.gpuModified -and $snapPath) {
-                if ($snap.gpuPrefExisted) {
-                    if (-not (Test-Path -LiteralPath $gpuPrefs)) { New-Item -Path $gpuPrefs -Force -ErrorAction SilentlyContinue | Out-Null }
-                    New-ItemProperty -LiteralPath $gpuPrefs -Name $snapPath -Value ([string]$snap.gpuPrefValue) -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
-                } elseif (Test-Path -LiteralPath $gpuPrefs) {
-                    Remove-ItemProperty -LiteralPath $gpuPrefs -Name $snapPath -ErrorAction SilentlyContinue
+                try {
+                    if ($snap.gpuPrefExisted) {
+                        if (-not (Test-Path -LiteralPath $gpuPrefs)) { New-Item -Path $gpuPrefs -Force -ErrorAction Stop | Out-Null }
+                        New-ItemProperty -LiteralPath $gpuPrefs -Name $snapPath -Value ([string]$snap.gpuPrefValue) -PropertyType String -Force -ErrorAction Stop | Out-Null
+                    } elseif (Test-Path -LiteralPath $gpuPrefs) {
+                        $gpNow = Get-ItemProperty -LiteralPath $gpuPrefs -ErrorAction Stop
+                        if ($gpNow.PSObject.Properties[$snapPath]) {
+                            Remove-ItemProperty -LiteralPath $gpuPrefs -Name $snapPath -ErrorAction Stop
+                        }
+                    }
+                    $applied++
+                } catch {
+                    $revertErrs.Add("GPU: $($_.Exception.Message)")
                 }
-                $applied++
             }
             if ($snap.compatModified -and $snapPath) {
-                if ($snap.compatExisted) {
-                    if (-not (Test-Path -LiteralPath $compatLayers)) { New-Item -Path $compatLayers -Force -ErrorAction SilentlyContinue | Out-Null }
-                    New-ItemProperty -LiteralPath $compatLayers -Name $snapPath -Value ([string]$snap.compatValue) -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
-                } elseif (Test-Path -LiteralPath $compatLayers) {
-                    Remove-ItemProperty -LiteralPath $compatLayers -Name $snapPath -ErrorAction SilentlyContinue
+                try {
+                    if ($snap.compatExisted) {
+                        if (-not (Test-Path -LiteralPath $compatLayers)) { New-Item -Path $compatLayers -Force -ErrorAction Stop | Out-Null }
+                        New-ItemProperty -LiteralPath $compatLayers -Name $snapPath -Value ([string]$snap.compatValue) -PropertyType String -Force -ErrorAction Stop | Out-Null
+                    } elseif (Test-Path -LiteralPath $compatLayers) {
+                        $clNow = Get-ItemProperty -LiteralPath $compatLayers -ErrorAction Stop
+                        if ($clNow.PSObject.Properties[$snapPath]) {
+                            Remove-ItemProperty -LiteralPath $compatLayers -Name $snapPath -ErrorAction Stop
+                        }
+                    }
+                    $applied++
+                } catch {
+                    $revertErrs.Add("Compat/FSO: $($_.Exception.Message)")
                 }
-                $applied++
             }
             if ($ifeoErr) {
                 $ok = $false
                 $msg = "Se requieren permisos de Administrador para revertir IFEO de $gameName ($targetExe)."
+            } elseif ($revertErrs.Count -gt 0) {
+                $ok = $false
+                $msg = "Reversion parcial de $gameName ($targetExe); se conserva el respaldo: $($revertErrs -join '; ')"
             } else {
                 Remove-Item -LiteralPath $backupFile -Force -ErrorAction SilentlyContinue
                 $ok = $true
@@ -2597,6 +2615,8 @@ mod tests {
         assert!(GAME_OPTIMIZE_SCRIPT.contains("GpuPreference=2;"));
         assert!(GAME_OPTIMIZE_SCRIPT.contains("DISABLEDXMAXIMIZEDWINDOWEDMODE"));
         assert!(GAME_OPTIMIZE_SCRIPT.contains("-ErrorAction Stop"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("revertErrs"));
+        assert!(GAME_OPTIMIZE_SCRIPT.contains("Reversion parcial"));
     }
 
     #[test]

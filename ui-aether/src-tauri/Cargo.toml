@@ -1,7 +1,7 @@
 [package]
 name = "isometry-protocol"
-version = "4.0.0"
-description = "ISOMETRY Protocol - Windows Gaming Optimizer"
+version = "5.0.0"
+description = "ISOMETRY AETHER - Clean-Room Windows Gaming Optimizer"
 authors = ["ISOMETRY"]
 edition = "2021"
 
