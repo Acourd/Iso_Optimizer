@@ -85,7 +85,7 @@ $script:Catalog = @(
     # ====================== CPU ======================
     [pscustomobject]@{
         Id='cpu-priorityseparation'; Name='Win32PrioritySeparation (favorece foreground)'; Name_EN='Win32PrioritySeparation (Foreground focus)'; Category='Rendimiento'; Category_EN='Performance'; Risk='Medium'; Hardware='All'; Default=$true
-        Why='0x26 = quantum corto + variable + boost 2:1 a la ventana activa. Da mas tiempo de CPU al juego en foco. Valor popular para gaming (tu coleccion tenia 0x16/0x25/0x26 en conflicto; este es el estandar competitivo).'
+        Why='0x26 = quantum corto + variable + boost 2:1 a la ventana activa. Da mas tiempo de CPU al juego en foco y evita conflictos entre valores habituales como 0x16/0x25/0x26.'
         Why_EN='0x26 = short quantum + variable + 2:1 boost to active window. Gives more CPU time to the focused game. Competitive standard value.'
         Apply={ param($id) Set-RegValue -TweakId $id -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' -Name 'Win32PrioritySeparation' -Value 0x26 -Type DWord }
     }

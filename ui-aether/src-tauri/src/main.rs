@@ -2298,18 +2298,18 @@ mod tests {
 
     #[test]
     fn validate_nip_filename_blocks_traversal_and_bad_extensions() {
-        assert_eq!(validate_nip_filename("Synergy.nip").unwrap(), "Synergy.nip");
+        assert_eq!(validate_nip_filename("Custom.nip").unwrap(), "Custom.nip");
         assert_eq!(
-            validate_nip_filename("Stix-Free-NPI.NIP").unwrap(),
-            "Stix-Free-NPI.NIP"
+            validate_nip_filename("Sample-Profile.NIP").unwrap(),
+            "Sample-Profile.NIP"
         );
         assert!(validate_nip_filename("").is_err());
         assert!(validate_nip_filename("..\\secret.nip").is_err());
         assert!(validate_nip_filename("../secret.nip").is_err());
-        assert!(validate_nip_filename("sub/Synergy.nip").is_err());
-        assert!(validate_nip_filename("C:\\Synergy.nip").is_err());
-        assert!(validate_nip_filename("Synergy.exe").is_err());
-        assert!(validate_nip_filename(" Synergy.nip ").is_err());
+        assert!(validate_nip_filename("sub/Custom.nip").is_err());
+        assert!(validate_nip_filename("C:\\Custom.nip").is_err());
+        assert!(validate_nip_filename("Custom.exe").is_err());
+        assert!(validate_nip_filename(" Custom.nip ").is_err());
     }
 
     #[test]
@@ -2796,7 +2796,7 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{{ canApply = [bool]$plan.CanApply; bl
 
         // 5. Script generation with .pow export contains expected powercfg commands,
         //    exact display-name regex, and PS 5.1 stderr resilience ($ErrorActionPreference='Continue')
-        let export_p = Path::new(r"E:\Ayxol\Iso_Optimizer\Profiles\Power\ISOMETRY_FORGE_Ryzen_CPPC2.pow");
+        let export_p = Path::new(r"C:\Temp\ISOMETRY\Profiles\Power\ISOMETRY_FORGE_Ryzen_CPPC2.pow");
         let script = power_forge::build_script(&ryzen, Some(export_p));
         assert!(script.contains("$ErrorActionPreference = 'Continue'"));
         assert!(script.contains(r"$namePattern = '\(' + [regex]::Escape($name) + '\)'"));

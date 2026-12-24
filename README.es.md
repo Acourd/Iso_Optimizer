@@ -1,119 +1,103 @@
 <p align="center">
-  <img src="assets/isometry-aether-banner.svg" alt="ISOMETRY AETHER v5 — Optimizador Clean-Room para Windows" width="100%" />
+  <img src="assets/isometry-aether-banner.svg" alt="ISOMETRY AETHER v5 — Optimizador para Windows que se cierra limpio" width="100%" />
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>Español</strong> &nbsp;·&nbsp; <a href="assets/trailer.html">Tráiler de lanzamiento (1080p 60fps + Audio)</a>
+  <a href="README.md">English</a> &nbsp;·&nbsp; <strong>Español</strong> &nbsp;·&nbsp; <a href="assets/trailer.html">Tráiler (1080p 60fps)</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Plataforma-Windows%2010%20%2F%2011-0A0A10?style=flat-square&logo=windows&logoColor=C4B5FD" alt="Windows 10/11" />
-  <img src="https://img.shields.io/badge/Stack-Rust%20%2B%20Tauri%20v2-0A0A10?style=flat-square&logo=rust&logoColor=C4B5FD" alt="Rust + Tauri v2" />
-  <img src="https://img.shields.io/badge/Motor-77%20Ajustes%20%C2%B7%2081%20Contratos-0A0A10?style=flat-square&color=6D28D9" alt="77 Ajustes · 81 Contratos" />
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0A0A10?style=flat-square&logo=windows&logoColor=C4B5FD" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/Rust%20%2B%20Tauri%20v2-Desktop-0A0A10?style=flat-square&logo=rust&logoColor=C4B5FD" alt="Rust + Tauri v2" />
+  <img src="https://img.shields.io/badge/77%20Ajustes%20%C2%B7%2081%20Contratos-Reversible-0A0A10?style=flat-square&color=6D28D9" alt="77 Ajustes · 81 Contratos" />
   <img src="https://img.shields.io/badge/Licencia-MIT-0A0A10?style=flat-square&color=8B5CF6" alt="Licencia MIT" />
 </p>
 
 ---
 
-> **Ajuste de precisión para Windows 10/11 — cero procesos residentes, 100% clean-room y rollback transaccional en 1 clic.**
+La mayoría de optimizadores para Windows se quedan abiertos en segundo plano, apagan cosas que sí usas y te dejan sin forma clara de volver atrás si algo no te convence.
 
-**ISOMETRY AETHER** es un optimizador de un solo uso para Windows construido con **Rust + Tauri v2** y un motor transaccional firmado en **PowerShell 5.1**. Aplica cambios auditados sobre energía, gráficos, red, entrada y servicios del sistema, y luego se cierra por completo sin dejar servicios ni telemetría corriendo en segundo plano.
+**ISOMETRY AETHER** hace justo lo contrario. Lo abres una vez, eliges solo lo que entiendes y te sirve, aplicas y lo cierras. No deja servicios residentes ni telemetría, y cada ajuste del catálogo queda guardado en un registro firmado para deshacerlo en un clic.
 
-> **¿Por qué *AETHER*?** En física clásica, el *éter* (*aether*) representa el medio ligero y sin fricción por el que viaja la energía. Ese es el principio del proyecto: quitar sobrecarga del sistema, dejar que tu hardware respire y desaparecer sin procesos residentes.
+Funciona como carpeta portable construida con **Rust + Tauri v2** sobre un motor en **PowerShell 5.1**.
 
 ---
 
-## Qué incluye v5 AETHER
+## Pruébalo en menos de dos minutos
 
-| Módulo | Qué hace por tu equipo |
+1. Descarga el ZIP portable (`ISOMETRY-AETHER-*-win64-portable.zip`) en [Releases](https://github.com/Acourd/Iso_Optimizer/releases) y **descomprímelo completo**. Mantén `ISOMETRY_v5_AETHER.exe` junto a `Engine/`, `Profiles/` y `tools/`.
+2. Abre **`ISOMETRY_v5_AETHER.exe`** (pedirá permisos de Administrador mediante UAC).
+   - *Sobre SmartScreen:* Si una versión aún no tiene firma digital, Windows mostrará *"Windows protegió su PC"*. Puedes comprobar la descarga con su archivo `.sha256` (`Get-FileHash .\ISOMETRY-AETHER-*-win64-portable.zip -Algorithm SHA256`) o compilarlo desde el código fuente.
+3. Pulsa **Punto seguro** en **Resumen** antes de tocar nada.
+4. Elige una misión acorde a cómo usas tu PC, o revisa cada ajuste uno por uno en **Ajustes**.
+
+> **Sin sorpresas por defecto:** **Equilibrado Diario** deja funcionando **OneDrive**, **Xbox / Game Pass** y el **Centro de notificaciones**. Los ajustes con contrapartidas reales (como Integridad de memoria/HVCI o el paquete opcional de Xbox/OneDrive) muestran una confirmación antes de aplicarse.
+
+---
+
+## Qué incluye por dentro
+
+| Sección | Qué hace realmente |
 | --- | --- |
-| **Resumen** | Diagnóstico en vivo de hardware (CPU, GPU, RAM, Hz de monitores, Laptop/Desktop), anillo de **Estado del Sistema** actualizado en tiempo real, 4 misiones adaptativas al hardware (*Competitivo FPS*, *Equilibrado Diario*, *Streaming / OBS*, *Laboratorio Avanzado*) y optimizador en 1 clic por juego detectado (`Riot / VALORANT`, `Steam`, `Epic`: prioridad CPU+I/O IFEO, GPU dedicada DirectX y FSO). |
-| **Ajustes (3 zonas)** | **77 ajustes de catálogo** (2 informativos, respaldados por **81 contratos AST**) con barra lateral por categorías y filtros de riesgo (`Seguro`, `Medio`, `Avanzado`, `Peligro`, `Solo pendientes`), interruptores visuales donde los ajustes ya activos permanecen encendidos en morado (y se pueden apagar para revertir), Inspector detallado de impacto y ejecución por lote o individual con reversión exacta. |
-| **POWER FORGE (`Energía`)** | Sintetizador clean-room nativo vía `powercfg` (sin archivos `.pow` de terceros) con 4 modos (*Competitivo* con **autodetección Intel vs. AMD**, *Térmico / Equilibrado*, *AMD Ryzen*, *Intel Core*), selector **Desktop vs. Laptop**, controles adaptativos al CPU (**Boost Mode**, **EPP CPPC2/HWP**, **Core Parking**), mínimo de CPU fijo al **5%**, tabla desplegable AC vs. DC, exportación `.pow`, **gestor de higiene de planes instalados en Windows** (activar o eliminar planes duplicados en 1 clic con protección para *Windows Equilibrado*) y restauración rápida. |
-| **NIP FORGE (`Gráfica`)** | Sintetizador interactivo clean-room de perfiles `.nip` (RTX & GTX) importados mediante la utilidad open-source incluida `NvidiaProfileInspector.exe`, con selector de Hz multi-monitor y tope FPS manual (`FRL V3`), **GPU Preferida (Optimus — Procesador NVIDIA de Alto Rendimiento)**, energía GPU, V-Sync, Baja Latencia (`ULL`), Shader Cache y filtrado de texturas, más restauración nativa vía **NVAPI DRS** (`System32\nvapi64.dll`) y ajustes seguros para **AMD Radeon**. |
-| **Sistema** | **Bóveda de Seguridad** (punto de restauración de Windows y selección instantánea de ajustes aplicados para revertir) + accesos directos nativos a *Prepara Windows*. |
-| **Paleta `Ctrl+K`** | Navegación instantánea por teclado a cualquier contrato, misión, modo de Power Forge o ajuste de Windows, con cambio en vivo de idioma (`ES`/`EN`), paletas sobrias y modo Claro/Oscuro (Mica nativo). |
+| **Resumen** | Detecta tu CPU, GPU, RAM, Hz de monitor y si es laptop o escritorio. Incluye 4 misiones de partida (*Competitivo FPS*, *Equilibrado Diario*, *Streaming / OBS*, *Laboratorio Avanzado*) y detecta juegos instalados (`Riot / VALORANT`, `Steam`, `Epic`) para ajustar GPU dedicada y prioridad por juego. |
+| **Ajustes** | **77 ajustes de catálogo** (2 informativos, respaldados por **81 contratos AST**). Filtra por categoría o riesgo, lee qué cambia cada uno, ve al instante cuáles están activos y aplica o revierte por lotes. |
+| **Energía (`POWER FORGE`)** | Crea un plan limpio usando `powercfg` nativo (sin archivos `.pow` de terceros). Se adapta a **AMD Ryzen** o **Intel Core** y a **Desktop o Laptop** (reglas separadas en corriente y batería, mínimo de CPU al 5%). También permite borrar planes duplicados protegiendo *Windows Equilibrado*. |
+| **Gráfica (`NIP FORGE`)** | Genera perfiles `.nip` limpios para RTX y GTX usando `NvidiaProfileInspector.exe` (open-source incluido): tope FPS según tus Hz, GPU preferida (Optimus), energía GPU, V-Sync, baja latencia y Shader Cache, con restauración nativa vía `System32\nvapi64.dll`. En **AMD Radeon**, aplica ajustes seguros y reversibles para desactivar Chill, Boost y telemetría/animaciones de Adrenalin (sin tocar ULPS salvo que lo elijas en Ajustes). |
+| **Sistema** | **Bóveda de Seguridad** para crear un punto de restauración y seleccionar ajustes activos para revertir, más accesos rápidos a la configuración nativa de Windows. |
+| **Paleta `Ctrl+K`** | Salta a cualquier ajuste, misión o opción desde el teclado. Cambia idioma (**ES / EN**), modo claro/oscuro y paleta de color sin reiniciar. |
 
 ---
 
-## Inicio rápido
+## Expectativas claras
 
-1. **Descarga y descomprime el ZIP portable completo** desde [Releases](https://github.com/Acourd/Iso_Optimizer/releases) (`ISOMETRY-AETHER-*-win64-portable.zip`) — **mantén `ISOMETRY_v5_AETHER.exe` dentro de su carpeta** junto a `Engine/`, `Profiles/` y `tools/` (no muevas el `.exe` solo).
-2. Ejecuta **`ISOMETRY_v5_AETHER.exe`** (incluye manifiesto UAC para solicitar permisos de Administrador de forma transparente).
-   - *Aviso de SmartScreen:* Si una compilación aún no tiene firma digital, Windows Defender SmartScreen puede mostrar *"Windows protegió su PC"*. Puedes verificar la integridad contra el archivo `.sha256` adjunto (`Get-FileHash .\ISOMETRY-AETHER-*-win64-portable.zip -Algorithm SHA256`), o compilar desde el código fuente.
-3. En **Resumen**, revisa el diagnóstico detectado para tu equipo y crea un **Punto seguro** antes de tu primer lote.
-4. Elige una misión o inspecciona contrato por contrato en **Ajustes**; cada mutación se registra en `Journal.json` firmado con HMAC para revertirse en 1 clic.
-   - *Sin sorpresas por defecto:* **Equilibrado Diario** mantiene activos **OneDrive**, **Xbox / Game Pass** y el **Centro de notificaciones**. Los ajustes con impacto sensible (como desactivar Integridad de memoria/HVCI o el paquete opcional de Xbox/OneDrive) muestran una confirmación clara antes de aplicarse.
-5. En **Energía**, usa **POWER FORGE** para sintetizar y activar un plan calibrado a tu CPU y formato (o limpia planes duplicados en *Planes instalados en Windows* — pide confirmación antes de borrar).
-6. En **Gráfica**, usa **NIP FORGE** para forjar e importar un perfil calibrado a los Hz de tu monitor (o aplica los ajustes seguros de AMD Radeon).
-
-> **Nota de transparencia:** Ninguna ganancia de FPS está garantizada universalmente; los resultados dependen del juego, la GPU y el cuello de botella de tu hardware. Las gráficas comparativas dentro de la app son estimaciones técnicas basadas en parámetros, no benchmarks medidos. Consulta [docs/Measurement-guide.md](docs/Measurement-guide.md) para medir antes y después con rigor (PresentMon / 1% lows).
+Ningún optimizador duplica los FPS por arte de magia en cualquier PC. El resultado depende del juego, la GPU, las temperaturas y dónde esté tu cuello de botella. Las barras comparativas de la app son estimaciones basadas en parámetros, no mediciones reales; para comparar antes y después con datos, sigue la [guía de medición](docs/Measurement-guide.md) (PresentMon y 1% lows).
 
 ---
 
-## Arquitectura y mapa del proyecto
+## Cómo funcionan la seguridad y la reversión
 
-```text
-Iso_Optimizer/
-|-- ISOMETRY_v5_AETHER.exe     Ejecutable nativo Rust + Tauri v2 (con manifiesto UAC)
-|-- assets/
-|   |-- isometry-aether-banner.svg  Banner SVG animado de 4 escenas
-|   `-- trailer.html                Tráiler interactivo 1080p 60fps (audio 128 BPM + exportación WebM)
-|-- ui-aether/
-|   |-- frontend/              Interfaz Cristal visionOS (HTML/CSS/JS, ES/EN, Claro/Oscuro)
-|   `-- src-tauri/             Puente Rust <-> PowerShell 5.1, NVAPI DRS, NIP FORGE y POWER FORGE
-|-- Engine/
-|   |-- Core.ps1               Motor transaccional, journal HMAC, backups y utilidades
-|   |-- Catalog.ps1            77 ajustes de catálogo (2 informativos)
-|   |-- Contracts.json         81 contratos generados desde el AST (incluye 4 utilitarios)
-|   |-- Planning.ps1           Validación de políticas y detección de conflictos
-|   `-- Gaming.ps1             Detección de biblioteca de juegos (Riot, Steam, Epic)
-|-- Profiles/
-|   |-- NIP/                   Perfil oficial clean-room ISOMETRY_NVIDIA.nip y perfiles forjados
-|   |-- Power/                 Planes .pow exportados por POWER FORGE (local)
-|   `-- *.json                 Misiones preconfiguradas (uso_general, gaming_competitivo, streaming, avanzado)
-|-- tests/                     Suite de regresión y seguridad del motor PowerShell
-|-- tools/                     Utilidades de soporte (NvidiaProfileInspector, PresentMon, generador de contratos)
-|-- validate.ps1               Validación integral del motor y contratos
-`-- docs/                      Guía de medición, arquitectura y endurecimiento de seguridad
-```
+ISOMETRY trata el historial de cambios como datos no confiables:
+
+- **Contratos permitidos (`Engine/Contracts.json`):** cada ajuste se valida contra su contrato generado desde el AST (`tools\New-JournalContracts.ps1`) antes de tocar Windows.
+- **Journal firmado (`Journal.json`):** las entradas llevan firma HMAC local, ID de instalación y *nonce* de un solo uso protegido con DPAPI. Lo revertido queda marcado con lápidas firmadas, con respaldo `.bak` y bloqueo si se manipula.
+- **Alcance exacto de reversión:** el catálogo revierte con `Journal.json`. Los juegos guardan copia previa en `Profiles/GameBackups/*.json` (conservándola si falla algún paso al restaurar). `POWER FORGE` vuelve a *Windows Equilibrado* y `NIP FORGE` restaura los valores de fábrica vía `System32\nvapi64.dll`.
 
 ---
 
-## Seguridad y motor transaccional
-
-ISOMETRY modifica configuración de Windows y trata el journal de reversión como datos no confiables:
-
-- **Contratos verificados (`Engine/Contracts.json`):** cada mutación valida su contrato exacto (generado desde el AST del catálogo por `tools\New-JournalContracts.ps1`) antes de tocar el sistema, limitando escrituras a rutas de registro, servicios o acciones permitidas.
-- **Journal firmado con HMAC + DPAPI:** cada entrada exige firma HMAC local de máquina, identidad de instalación y *nonce* de un solo uso (clave protegida con DPAPI, sin respaldo en texto plano). Las entradas revertidas registran *tombstones* firmados y se validan contra una cabecera versionada (`Journal.json.head`) con recuperación automática desde `.bak` o bloqueo *fail-closed* ante manipulación.
-- **Transacciones atómicas con bloqueo exclusivo:** cada ajuste captura su estado previo real antes de mutar, mantiene bloqueo exclusivo entre procesos durante `snapshot -> apply -> rollback` y conserva entradas pendientes para reintento si una compensación falla.
-- **Alcance de reversión y transparencia:** los ajustes del catálogo se registran en `Journal.json` firmado con HMAC para rollback exacto en 1 clic. Las optimizaciones por juego guardan un respaldo previo exacto en `Profiles/GameBackups/*.json` antes de mutar. Los sintetizadores directos (**POWER FORGE** vía `powercfg` nativo y **NIP FORGE** vía XML UTF-16LE clean-room + `NvidiaProfileInspector.exe` open-source incluido) se restauran directamente mediante *Windows Equilibrado* y valores de fábrica vía `System32\nvapi64.dll` DRS. La medición opcional utiliza `PresentMon` incluido.
-
----
-
-## Desarrollo, pruebas y compilación
+## Compilar desde código y correr pruebas
 
 ```powershell
-# 1. Ejecutar pruebas unitarias y de puente Rust <-> PowerShell 5.1
+# Pruebas Rust y puente con PowerShell (no requiere Administrador)
 cd ui-aether\src-tauri
 cargo test
 
-# 2. Compilar ejecutable release (Rust + Tauri v2)
+# Ejecutable release (UAC requireAdministrator + CSP estricto)
 cargo build --release
 
-# 3. Validar motor PowerShell, contratos y seguridad del journal
+# Validación del motor, contratos, seguridad del journal y sintaxis
 cd ..\..
 powershell -NoProfile -ExecutionPolicy Bypass -File .\validate.ps1
+
+# Generar ZIP portable limpio en dist/
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Package-Portable.ps1 -Version 5.0.0
 ```
 
 ---
 
-## Licencia y avisos de terceros
+## Licencia y créditos
 
-Distribuido bajo la [Licencia MIT](LICENSE).
+ISOMETRY AETHER se distribuye bajo la [Licencia MIT](LICENSE).
 
-Las utilidades open-source incluidas conservan sus licencias originales:
-- **NVIDIA Profile Inspector** (`tools/NvidiaProfileInspector/`) — Licencia MIT © 2016 Orbmu2k ([LICENSE.txt](tools/NvidiaProfileInspector/LICENSE.txt)).
-- **Intel PresentMon** (`tools/PresentMon/`) — ver [LICENSE.txt](tools/PresentMon/LICENSE.txt).
+Las herramientas y recursos de terceros incluidos conservan sus licencias originales:
+- **NVIDIA Profile Inspector** (`tools/NvidiaProfileInspector/`) — Licencia MIT © 2016 Orbmu2k ([LICENSE.txt](tools/NvidiaProfileInspector/LICENSE.txt))
+- **Intel PresentMon** (`tools/PresentMon/`) — Licencia MIT © 2017–2024 Intel Corporation ([LICENSE.txt](tools/PresentMon/LICENSE.txt))
+- **Plus Jakarta Sans** (`ui-aether/frontend/fonts/`) — SIL Open Font License 1.1 © 2020 The Plus Jakarta Sans Project Authors ([OFL.txt](ui-aether/frontend/fonts/OFL.txt))
 
-> Documentación técnica adicional: [Guía de medición](docs/Measurement-guide.md) · [Endurecimiento de seguridad](docs/Hardening-2026-10-28.md) · [Windows y Doctor de red](docs/Windows-red-3.1.md) · [Funciones de juego](docs/Producto-3.0.md)
+---
+
+<p align="center">
+  <a href="docs/Measurement-guide.md">Guía de medición</a> &nbsp;·&nbsp;
+  <a href="docs/Hardening-2026-10-28.md">Notas de seguridad (v2)</a> &nbsp;·&nbsp;
+  <a href="docs/Windows-red-3.1.md">Red y Windows (v3)</a> &nbsp;·&nbsp;
+  <a href="docs/Producto-3.0.md">Funciones de juego (v3)</a>
+</p>

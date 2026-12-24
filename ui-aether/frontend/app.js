@@ -282,10 +282,10 @@ const POWER_FORGE_MODES = [
 
 const DEV_PREVIEW_DATA = {
   isAdmin: true,
-  hardware: { cpu: 'AMD Ryzen 5 7535HS', gpus: ['NVIDIA GeForce RTX 3050 4GB'], ramGb: 8, isLaptop: true, hasNvidia: true, hasAmd: false, isAmdCpu: true, isIntelCpu: false, refreshHz: 144, refreshRates: [144, 60] },
+  hardware: { cpu: 'AMD Ryzen 5 (Preview)', gpus: ['NVIDIA GeForce RTX (Preview)'], ramGb: 16, isLaptop: false, hasNvidia: true, hasAmd: false, isAmdCpu: true, isIntelCpu: false, refreshHz: 144, refreshRates: [144, 60] },
   activePowerPlan: { guid: '381b4222-f694-41f0-9685-ff5bb260df2e', name: 'Equilibrado' },
   appliedCount: 3,
-  games: [{ key: 'riot:valorant', name: 'VALORANT', platform: 'Riot', executable: 'C:\\Riot Games\\VALORANT\\live\\VALORANT.exe', installDir: 'C:\\Riot Games\\VALORANT\\live' }],
+  games: [{ key: 'riot:valorant', name: 'VALORANT', platform: 'Riot', executable: 'C:\\Games\\VALORANT\\live\\VALORANT.exe', installDir: 'C:\\Games\\VALORANT\\live' }],
   nips: [
     { name: 'ISOMETRY_NVIDIA.nip', sizeKb: 4 }
   ],

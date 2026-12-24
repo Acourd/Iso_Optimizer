@@ -39,6 +39,12 @@ foreach ($doc in @('README.md', 'README.es.md', 'LICENSE')) {
         Copy-Item -LiteralPath $src -Destination $stageRoot -Force
     }
 }
+$fontOfl = Join-Path $root 'ui-aether\frontend\fonts\OFL.txt'
+if (Test-Path -LiteralPath $fontOfl -PathType Leaf) {
+    $noticesDst = Join-Path $stageRoot 'THIRD_PARTY_NOTICES'
+    New-Item -ItemType Directory -Path $noticesDst -Force | Out-Null
+    Copy-Item -LiteralPath $fontOfl -Destination (Join-Path $noticesDst 'PlusJakartaSans-OFL.txt') -Force
+}
 
 # Engine/ (exclude local runtime keys/theme)
 $engineDst = Join-Path $stageRoot 'Engine'
