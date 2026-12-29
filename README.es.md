@@ -13,6 +13,10 @@
   <img src="https://img.shields.io/badge/Licencia-MIT-0A0A10?style=flat-square&color=8B5CF6" alt="Licencia MIT" />
 </p>
 
+<p align="center">
+  <img src="assets/previews/trailer_es.webp" alt="Tráiler de lanzamiento de ISOMETRY AETHER PULSE (vista animada)" width="100%" />
+</p>
+
 ---
 
 La mayoría de optimizadores para Windows se quedan abiertos en segundo plano, apagan cosas que sí usas y te dejan sin forma clara de volver atrás si algo no te convence.

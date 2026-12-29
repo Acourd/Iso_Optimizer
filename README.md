@@ -13,6 +13,10 @@
   <img src="https://img.shields.io/badge/License-MIT-0A0A10?style=flat-square&color=8B5CF6" alt="MIT License" />
 </p>
 
+<p align="center">
+  <img src="assets/previews/trailer_en.webp" alt="ISOMETRY AETHER PULSE launch trailer (animated preview)" width="100%" />
+</p>
+
 ---
 
 Most Windows optimizers ask you to leave a service running in the background, disable features you actually use, and hope nothing breaks.
