@@ -2655,7 +2655,7 @@ document.getElementById('bs-sfc-scan')?.addEventListener('click', async () => {
     const res = await withActivity('SFC /scannow (sistema)', () => invoke('run_integrity_check', { mode: 'SfcScan' }));
     const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
     const rawOut = String(res.Output || '').trim();
-    const shortOut = rawOut.length > 320 ? rawOut.slice(0, 320) + '...' : (rawOut || `Código de salida: ${res.ExitCode ?? 0}`);
+    const shortOut = rawOut.length > 320 ? '...' + rawOut.slice(-320) : (rawOut || `Código de salida: ${res.ExitCode ?? 0}`);
     if (statusEl) statusEl.textContent = shortOut;
     showResultModal({
       eyebrow: res.Ok ? 'SFC FINALIZADO' : 'SFC CON ERROR',
