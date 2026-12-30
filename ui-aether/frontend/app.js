@@ -1707,9 +1707,13 @@ document.getElementById('load-error-retry')?.addEventListener('click', async () 
   try { await refreshData(); } finally { setBusy(false); }
 });
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!_confirmResolver) openCmdk(); }
-  else if (e.key === 'Escape') {
+  const resultOpen = !document.getElementById('bs-result-backdrop')?.hidden;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (!_confirmResolver && !resultOpen) openCmdk();
+  } else if (e.key === 'Escape') {
     if (!document.getElementById('confirm-backdrop')?.hidden) closeConfirm(false);
+    else if (resultOpen) closeResultModal();
     else closeCmdk();
   }
 });
@@ -1944,13 +1948,40 @@ function showResultModal({ eyebrow = 'COMPLETADO', title = 'Operación completad
   }
   bsResultUndoFn = typeof onUndo === 'function' ? onUndo : null;
   if (undoBtn) undoBtn.hidden = !bsResultUndoFn;
+  setModalBackgroundInert(true);
   bd.hidden = false;
+  document.getElementById('bs-result-close')?.focus();
 }
 
 function closeResultModal() {
   const bd = document.getElementById('bs-result-backdrop');
   if (bd) bd.hidden = true;
   bsResultUndoFn = null;
+  if (!_confirmResolver) setModalBackgroundInert(false);
+}
+
+function markBsScanBtnDone(id) {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  btn.classList.remove('filled');
+  btn.classList.add('tonal');
+  btn.textContent = 'Re-escanear';
+}
+
+function updateBsPrivacyCleanBtn() {
+  const cbtn = document.getElementById('bs-priv-clean');
+  if (!cbtn) return;
+  const canClean = bsState.selectedPrivacy.size > 0;
+  cbtn.disabled = !canClean;
+  cbtn.classList.toggle('filled', canClean);
+  cbtn.classList.toggle('ghost', !canClean);
+  cbtn.textContent = canClean ? `Limpiar (${bsState.selectedPrivacy.size})` : 'Limpiar seleccionados';
+}
+
+function clearBsPrivacyBackupUi() {
+  bsState.lastPrivacyBackupId = '';
+  const rb = document.getElementById('bs-priv-restore');
+  if (rb) rb.hidden = true;
 }
 
 document.getElementById('bs-result-close')?.addEventListener('click', closeResultModal);
@@ -2115,26 +2146,17 @@ function renderBoostScan(scan) {
   const diskBox = document.getElementById('bs-disk-results');
   if (diskEmpty) diskEmpty.hidden = true;
   if (diskBox) diskBox.hidden = false;
-  const diskScanBtn = document.getElementById('bs-disk-scan');
-  if (diskScanBtn) { diskScanBtn.classList.remove('filled'); diskScanBtn.classList.add('tonal'); diskScanBtn.textContent = 'Re-escanear'; }
+  markBsScanBtnDone('bs-disk-scan');
 
   const privEmpty = document.getElementById('bs-priv-empty');
   const privBox = document.getElementById('bs-priv-results');
   if (privEmpty) privEmpty.hidden = true;
   if (privBox) privBox.hidden = false;
-  const privScanBtn = document.getElementById('bs-priv-rescan');
-  if (privScanBtn) { privScanBtn.classList.remove('filled'); privScanBtn.classList.add('tonal'); privScanBtn.textContent = 'Re-escanear'; }
+  markBsScanBtnDone('bs-priv-rescan');
   setTxt('bs-priv-kpi-traces', scan.Privacy?.TotalItems || 0);
   setTxt('bs-priv-kpi-sel', bsState.selectedPrivacy.size);
   setTxt('bs-priv-kpi-reg', (scan.RegistryIssues?.Issues || []).length);
-  const privCleanBtn = document.getElementById('bs-priv-clean');
-  if (privCleanBtn) {
-    const canCleanPriv = bsState.selectedPrivacy.size > 0;
-    privCleanBtn.disabled = !canCleanPriv;
-    privCleanBtn.classList.toggle('filled', canCleanPriv);
-    privCleanBtn.classList.toggle('ghost', !canCleanPriv);
-    privCleanBtn.textContent = canCleanPriv ? `Limpiar (${bsState.selectedPrivacy.size})` : 'Limpiar seleccionados';
-  }
+  updateBsPrivacyCleanBtn();
 }
 
 function updateBsFixBtn() {
@@ -2407,14 +2429,7 @@ function renderBsPrivacy(targets, issues) {
     if (card) card.classList.toggle('is-checked', cb.checked);
     const selEl = document.getElementById('bs-priv-kpi-sel');
     if (selEl) selEl.textContent = String(bsState.selectedPrivacy.size);
-    const cbtn = document.getElementById('bs-priv-clean');
-    if (cbtn) {
-      const canClean = bsState.selectedPrivacy.size > 0;
-      cbtn.disabled = !canClean;
-      cbtn.classList.toggle('filled', canClean);
-      cbtn.classList.toggle('ghost', !canClean);
-      cbtn.textContent = canClean ? `Limpiar (${bsState.selectedPrivacy.size})` : 'Limpiar seleccionados';
-    }
+    updateBsPrivacyCleanBtn();
     updateBsFixBtn();
   }));
 }
@@ -2508,12 +2523,13 @@ document.getElementById('bs-clean-apply')?.addEventListener('click', async () =>
   if (!ok) return;
   if (state.isBusy) { showToast(t('toast_busy')); return; }
   setBusy(true);
+  let modalCfg = null;
   try {
     const t0 = performance.now();
     const res = await withActivity(`Limpiando ${fmtBytes(selBytes)}`, () => invoke('run_deep_clean', { categories: ids }));
     const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
     const inUseTxt = (res.InUse || 0) > 0 ? ` · ${res.InUse} en uso (omitidos)` : '';
-    showResultModal({
+    modalCfg = {
       eyebrow: res.Ok ? 'LIMPIEZA COMPLETADA' : 'LIMPIEZA PARCIAL',
       title: res.Ok ? `${fmtBytes(res.FreedBytes)} liberados` : 'Limpieza finalizada con avisos',
       subtitle: res.Ok
@@ -2526,10 +2542,11 @@ document.getElementById('bs-clean-apply')?.addEventListener('click', async () =>
         { label: 'Fallos', value: String(Number(res.Failed) || 0) },
         { label: 'Tiempo', value: secs }
       ]
-    });
+    };
     await runBsFastCleanScan(true);
   } catch (e) { showToast(String(e)); }
   finally { setBusy(false); }
+  if (modalCfg) showResultModal(modalCfg);
 });
 
 document.getElementById('bs-priv-clean')?.addEventListener('click', async () => {
@@ -2552,6 +2569,7 @@ document.getElementById('bs-priv-clean')?.addEventListener('click', async () => 
   if (!ok) return;
   if (state.isBusy) { showToast(t('toast_busy')); return; }
   setBusy(true);
+  let modalCfg = null;
   try {
     const t0 = performance.now();
     const res = await withActivity('Limpiando rastros de privacidad', () => invoke('run_privacy_clean', { targets: ids }));
@@ -2561,7 +2579,7 @@ document.getElementById('bs-priv-clean')?.addEventListener('click', async () => 
       const rb = document.getElementById('bs-priv-restore');
       if (rb) rb.hidden = false;
     }
-    showResultModal({
+    modalCfg = {
       eyebrow: res.Ok ? 'PRIVACIDAD LIMPIA' : 'LIMPIEZA PARCIAL',
       title: `${Number(res.Cleaned) || 0} elementos limpiados`,
       subtitle: res.BackupId ? 'Se guardó un respaldo automático de tus valores de registro.' : 'Limpieza directa completada.',
@@ -2573,19 +2591,16 @@ document.getElementById('bs-priv-clean')?.addEventListener('click', async () => 
         { label: 'Tiempo', value: secs }
       ],
       onUndo: res.BackupId ? async () => {
-        const rr = await invoke('restore_privacy_backup', { backupId: res.BackupId });
-        if (rr.Ok) {
-          bsState.lastPrivacyBackupId = '';
-          const rb = document.getElementById('bs-priv-restore');
-          if (rb) rb.hidden = true;
-        }
+        const rr = await withActivity('Restaurando respaldo de privacidad', () => invoke('restore_privacy_backup', { backupId: res.BackupId }));
+        if (rr.Ok) clearBsPrivacyBackupUi();
         showToast(rr.Ok ? `Respaldo restaurado (${rr.Restored} valores)` : (rr.Error || 'Error al restaurar'));
         await runBsPrivacyScan(true);
       } : null
-    });
+    };
     await runBsPrivacyScan(true);
   } catch (e) { showToast(String(e)); }
   finally { setBusy(false); }
+  if (modalCfg) showResultModal(modalCfg);
 });
 
 document.getElementById('bs-priv-restore')?.addEventListener('click', async () => {
@@ -2595,9 +2610,7 @@ document.getElementById('bs-priv-restore')?.addEventListener('click', async () =
   try {
     const res = await withActivity('Restaurando respaldo de privacidad', () => invoke('restore_privacy_backup', { backupId: bsState.lastPrivacyBackupId }));
     if (res.Ok) {
-      bsState.lastPrivacyBackupId = '';
-      const rb = document.getElementById('bs-priv-restore');
-      if (rb) rb.hidden = true;
+      clearBsPrivacyBackupUi();
       await runBsPrivacyScan(true);
     }
     showToast(res.Ok ? `Respaldo restaurado (${res.Restored} valores)` : (res.Error || 'Error al restaurar'));
@@ -2657,7 +2670,7 @@ document.getElementById('bs-btn-fix')?.addEventListener('click', async () => {
       } catch (e) { errors++; showToast(String(e)); }
     }
     const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
-    showResultModal({
+    const modalCfg = {
       eyebrow: errors === 0 ? 'REPARACIÓN COMPLETADA' : 'REPARACIÓN PARCIAL',
       title: errors === 0 ? `${fmtBytes(freedBytes)} liberados` : `Completado con ${errors} aviso(s)`,
       subtitle: 'Tu equipo fue analizado y limpiado de forma segura.',
@@ -2669,17 +2682,16 @@ document.getElementById('bs-btn-fix')?.addEventListener('click', async () => {
         { label: 'Tiempo', value: secs }
       ],
       onUndo: backupId ? async () => {
-        const rr = await invoke('restore_privacy_backup', { backupId });
-        if (rr.Ok) {
-          bsState.lastPrivacyBackupId = '';
-          const rb = document.getElementById('bs-priv-restore');
-          if (rb) rb.hidden = true;
-        }
+        const rr = await withActivity('Restaurando respaldo de privacidad', () => invoke('restore_privacy_backup', { backupId }));
+        if (rr.Ok) clearBsPrivacyBackupUi();
         showToast(rr.Ok ? `Respaldo restaurado (${rr.Restored} valores)` : (rr.Error || 'Error al restaurar'));
         await runBsHealthScan(true);
       } : null
-    });
+    };
     await runBsHealthScan(true);
+    setBusy(false);
+    showResultModal(modalCfg);
+    return;
   } finally { setBusy(false); }
 });
 
@@ -2886,7 +2898,7 @@ async function runBsDiskScan(fromBusy = false) {
       const box = document.getElementById('bs-disk-results');
       if (empty) empty.hidden = true;
       if (box) box.hidden = false;
-      if (btn) { btn.classList.remove('filled'); btn.classList.add('tonal'); btn.textContent = 'Re-escanear'; }
+      markBsScanBtnDone('bs-disk-scan');
     }
   } catch (e) { showToast(String(e)); }
   finally {
@@ -2919,15 +2931,8 @@ async function runBsPrivacyScan(fromBusy = false) {
       setTxt('bs-priv-kpi-traces', res.Privacy?.TotalItems || 0);
       setTxt('bs-priv-kpi-sel', bsState.selectedPrivacy.size);
       setTxt('bs-priv-kpi-reg', issues.length);
-      if (btn) { btn.classList.remove('filled'); btn.classList.add('tonal'); btn.textContent = 'Re-escanear'; }
-      const cbtn = document.getElementById('bs-priv-clean');
-      if (cbtn) {
-        const canClean = bsState.selectedPrivacy.size > 0;
-        cbtn.disabled = !canClean;
-        cbtn.classList.toggle('filled', canClean);
-        cbtn.classList.toggle('ghost', !canClean);
-        cbtn.textContent = canClean ? `Limpiar (${bsState.selectedPrivacy.size})` : 'Limpiar seleccionados';
-      }
+      markBsScanBtnDone('bs-priv-rescan');
+      updateBsPrivacyCleanBtn();
     }
   } catch (e) { showToast(String(e)); }
   finally {

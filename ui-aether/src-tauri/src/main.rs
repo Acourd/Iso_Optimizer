@@ -2353,6 +2353,93 @@ fn is_drive_root(path: &Path) -> bool {
     }
 }
 
+fn is_file_older_than(meta: &std::fs::Metadata, now: std::time::SystemTime, min_age_secs: u64) -> bool {
+    meta.modified()
+        .ok()
+        .and_then(|m| now.duration_since(m).ok())
+        .map(|d| d.as_secs() >= min_age_secs)
+        .unwrap_or(false)
+}
+
+fn matches_cleaner_filter(name: &str, patterns: &[String], exts: &[String]) -> bool {
+    if !patterns.is_empty() {
+        let nl = name.to_ascii_lowercase();
+        let hit = patterns.iter().any(|p| {
+            let pl = p.to_ascii_lowercase();
+            if let Some(rest) = pl.strip_suffix('*') {
+                nl.starts_with(rest)
+            } else if let Some(rest) = pl.strip_prefix('*') {
+                nl.ends_with(rest)
+            } else if let Some((pre, suf)) = pl.split_once('*') {
+                nl.starts_with(pre) && nl.ends_with(suf)
+            } else {
+                nl == pl
+            }
+        });
+        if !hit {
+            return false;
+        }
+    }
+    if !exts.is_empty() {
+        let nl = name.to_ascii_lowercase();
+        if !exts.iter().any(|e| nl.ends_with(&e.to_ascii_lowercase())) {
+            return false;
+        }
+    }
+    true
+}
+
+fn extract_rule_filters_and_paths(r: &Value) -> (Vec<String>, Vec<String>, Vec<PathBuf>) {
+    let patterns: Vec<String> = r
+        .get("filePatterns")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+    let exts: Vec<String> = r
+        .get("extensions")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+
+    let mut target_paths: Vec<PathBuf> = Vec::new();
+    if let Some(cr) = r.get("chromiumRoot").and_then(|v| v.as_str()) {
+        let base = PathBuf::from(expand_win_env(cr));
+        if let Ok(ents) = std::fs::read_dir(&base) {
+            for ent in ents.flatten() {
+                let fname = ent.file_name().to_string_lossy().to_string();
+                if fname == "Default" || fname.starts_with("Profile ") || fname == "Guest Profile" {
+                    for sub in ["Cache\\Cache_Data", "Code Cache\\js", "GPUCache"] {
+                        let cand = ent.path().join(sub);
+                        if cand.is_dir() {
+                            target_paths.push(cand);
+                        }
+                    }
+                }
+            }
+        }
+    } else if let Some(fr) = r.get("firefoxRoot").and_then(|v| v.as_str()) {
+        let base = PathBuf::from(expand_win_env(fr));
+        if let Ok(ents) = std::fs::read_dir(&base) {
+            for ent in ents.flatten() {
+                let cand = ent.path().join("cache2");
+                if cand.is_dir() {
+                    target_paths.push(cand);
+                }
+            }
+        }
+    } else if let Some(arr) = r.get("paths").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(ps) = item.as_str() {
+                let exp = expand_win_env(ps);
+                if !exp.is_empty() {
+                    target_paths.push(PathBuf::from(exp));
+                }
+            }
+        }
+    }
+    (patterns, exts, target_paths)
+}
+
 fn scan_dir_stats_native(
     path: &Path,
     min_age_secs: u64,
@@ -2370,39 +2457,10 @@ fn scan_dir_stats_native(
     let mut files: u64 = 0;
     let mut bytes: u64 = 0;
 
-    let matches_filter = |name: &str| -> bool {
-        if !patterns.is_empty() {
-            let nl = name.to_ascii_lowercase();
-            let hit = patterns.iter().any(|p| {
-                let pl = p.to_ascii_lowercase();
-                if let Some(rest) = pl.strip_suffix('*') {
-                    nl.starts_with(rest)
-                } else if let Some(rest) = pl.strip_prefix('*') {
-                    nl.ends_with(rest)
-                } else if let Some((pre, suf)) = pl.split_once('*') {
-                    nl.starts_with(pre) && nl.ends_with(suf)
-                } else {
-                    nl == pl
-                }
-            });
-            if !hit { return false; }
-        }
-        if !exts.is_empty() {
-            let nl = name.to_ascii_lowercase();
-            if !exts.iter().any(|e| nl.ends_with(&e.to_ascii_lowercase())) {
-                return false;
-            }
-        }
-        true
-    };
-
     if meta.is_file() {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        if matches_filter(&name) {
-            let old_enough = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
-            if old_enough {
-                return (1, meta.len());
-            }
+        if matches_cleaner_filter(&name, patterns, exts) && is_file_older_than(&meta, now, min_age_secs) {
+            return (1, meta.len());
         }
         return (0, 0);
     }
@@ -2423,10 +2481,9 @@ fn scan_dir_stats_native(
             }
             if !ft.is_file() { continue; }
             let name = ent.file_name().to_string_lossy().to_string();
-            if !matches_filter(&name) { continue; }
+            if !matches_cleaner_filter(&name, patterns, exts) { continue; }
             let Ok(m) = ent.metadata() else { continue };
-            let old_enough = m.modified().ok().and_then(|mt| now.duration_since(mt).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
-            if !old_enough { continue; }
+            if !is_file_older_than(&m, now, min_age_secs) { continue; }
             files += 1;
             bytes = bytes.saturating_add(m.len());
         }
@@ -2476,43 +2533,7 @@ fn fast_analyze_deep_clean_native(root: &Path, min_age_hours: u64) -> Result<Val
             continue;
         }
 
-        let patterns: Vec<String> = r.get("filePatterns").and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-            .unwrap_or_default();
-        let exts: Vec<String> = r.get("extensions").and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
-            .unwrap_or_default();
-
-        let mut target_paths: Vec<PathBuf> = Vec::new();
-        if let Some(cr) = r.get("chromiumRoot").and_then(|v| v.as_str()) {
-            let base = PathBuf::from(expand_win_env(cr));
-            if let Ok(ents) = std::fs::read_dir(&base) {
-                for ent in ents.flatten() {
-                    let fname = ent.file_name().to_string_lossy().to_string();
-                    if fname == "Default" || fname.starts_with("Profile ") || fname == "Guest Profile" {
-                        for sub in ["Cache\\Cache_Data", "Code Cache\\js", "GPUCache"] {
-                            let cand = ent.path().join(sub);
-                            if cand.is_dir() { target_paths.push(cand); }
-                        }
-                    }
-                }
-            }
-        } else if let Some(fr) = r.get("firefoxRoot").and_then(|v| v.as_str()) {
-            let base = PathBuf::from(expand_win_env(fr));
-            if let Ok(ents) = std::fs::read_dir(&base) {
-                for ent in ents.flatten() {
-                    let cand = ent.path().join("cache2");
-                    if cand.is_dir() { target_paths.push(cand); }
-                }
-            }
-        } else if let Some(arr) = r.get("paths").and_then(|v| v.as_array()) {
-            for item in arr {
-                if let Some(ps) = item.as_str() {
-                    let exp = expand_win_env(ps);
-                    if !exp.is_empty() { target_paths.push(PathBuf::from(exp)); }
-                }
-            }
-        }
+        let (patterns, exts, target_paths) = extract_rule_filters_and_paths(&r);
 
         let mut cat_files: u64 = 0;
         let mut cat_bytes: u64 = 0;
@@ -2565,30 +2586,10 @@ fn collect_clean_targets_native(
     let now = std::time::SystemTime::now();
     let max_files: usize = 300_000;
 
-    let matches_filter = |name: &str| -> bool {
-        if !patterns.is_empty() {
-            let nl = name.to_ascii_lowercase();
-            let hit = patterns.iter().any(|p| {
-                let pl = p.to_ascii_lowercase();
-                if let Some(rest) = pl.strip_suffix('*') { nl.starts_with(rest) }
-                else if let Some(rest) = pl.strip_prefix('*') { nl.ends_with(rest) }
-                else if let Some((pre, suf)) = pl.split_once('*') { nl.starts_with(pre) && nl.ends_with(suf) }
-                else { nl == pl }
-            });
-            if !hit { return false; }
-        }
-        if !exts.is_empty() {
-            let nl = name.to_ascii_lowercase();
-            if !exts.iter().any(|e| nl.ends_with(&e.to_ascii_lowercase())) { return false; }
-        }
-        true
-    };
-
     if meta.is_file() {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        if matches_filter(&name) {
-            let old = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
-            if old { out.push((path.to_path_buf(), meta.len())); }
+        if matches_cleaner_filter(&name, patterns, exts) && is_file_older_than(&meta, now, min_age_secs) {
+            out.push((path.to_path_buf(), meta.len()));
         }
         return out;
     }
@@ -2606,10 +2607,9 @@ fn collect_clean_targets_native(
             if ft.is_dir() { stack.push(p); continue; }
             if !ft.is_file() { continue; }
             let name = ent.file_name().to_string_lossy().to_string();
-            if !matches_filter(&name) { continue; }
+            if !matches_cleaner_filter(&name, patterns, exts) { continue; }
             let Ok(m) = ent.metadata() else { continue };
-            let old = m.modified().ok().and_then(|mt| now.duration_since(mt).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
-            if !old { continue; }
+            if !is_file_older_than(&m, now, min_age_secs) { continue; }
             out.push((p, m.len()));
         }
     }
@@ -2641,41 +2641,7 @@ fn fast_deep_clean_native(
             recycle_selected = true;
             continue;
         }
-        let patterns: Vec<String> = r.get("filePatterns").and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
-        let exts: Vec<String> = r.get("extensions").and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
-
-        let mut target_paths: Vec<PathBuf> = Vec::new();
-        if let Some(cr) = r.get("chromiumRoot").and_then(|v| v.as_str()) {
-            let base = PathBuf::from(expand_win_env(cr));
-            if let Ok(ents) = std::fs::read_dir(&base) {
-                for ent in ents.flatten() {
-                    let fname = ent.file_name().to_string_lossy().to_string();
-                    if fname == "Default" || fname.starts_with("Profile ") || fname == "Guest Profile" {
-                        for sub in ["Cache\\Cache_Data", "Code Cache\\js", "GPUCache"] {
-                            let cand = ent.path().join(sub);
-                            if cand.is_dir() { target_paths.push(cand); }
-                        }
-                    }
-                }
-            }
-        } else if let Some(fr) = r.get("firefoxRoot").and_then(|v| v.as_str()) {
-            let base = PathBuf::from(expand_win_env(fr));
-            if let Ok(ents) = std::fs::read_dir(&base) {
-                for ent in ents.flatten() {
-                    let cand = ent.path().join("cache2");
-                    if cand.is_dir() { target_paths.push(cand); }
-                }
-            }
-        } else if let Some(arr) = r.get("paths").and_then(|v| v.as_array()) {
-            for item in arr {
-                if let Some(ps) = item.as_str() {
-                    let exp = expand_win_env(ps);
-                    if !exp.is_empty() { target_paths.push(PathBuf::from(exp)); }
-                }
-            }
-        }
+        let (patterns, exts, target_paths) = extract_rule_filters_and_paths(&r);
 
         for tp in target_paths {
             if is_drive_root(&tp) || has_reparse_ancestor(&tp) || is_within_dir(&tp, root) { continue; }
