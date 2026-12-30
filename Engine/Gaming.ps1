@@ -4,7 +4,7 @@ function Get-LocalGamePath([string]$Base,[string]$Relative=''){
     $basePath=[IO.Path]::GetFullPath($Base.Replace('/','\')).TrimEnd('\')
     if(-not $Relative){return $basePath}
     if([IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)'){throw 'GAME_PATH'}
-    $result=[IO.Path]::GetFullPath((Join-Path $basePath $Relative))
+    $result=[IO.Path]::GetFullPath([IO.Path]::Combine($basePath,$Relative))
     if(-not $result.StartsWith($basePath+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_PATH'}
     return $result
 }
@@ -51,17 +51,19 @@ function Get-GameLibrary {
             try{
                 $text=Read-GameText $manifest.FullName;$appId=Get-VdfString $text 'appid';$name=Get-VdfString $text 'name';$folder=Get-VdfString $text 'installdir'
                 if($appId -notmatch '^[0-9]{1,12}$' -or $appId -eq '228980' -or -not $name -or $name.Length -gt 180 -or -not $folder){continue}
-                $install=Get-LocalGamePath (Join-Path $steam 'steamapps\common') $folder
-                if(-not (Test-Path -LiteralPath $install -PathType Container)){continue}
+                $install=Get-LocalGamePath ([IO.Path]::Combine($steam,'steamapps\common')) $folder
+                if(-not [IO.Directory]::Exists($install)){continue}
                 $key='steam:'+ $appId
-                $art=Join-Path $steam ("appcache\librarycache\$appId"+'\library_600x900.jpg')
-                if(-not (Test-Path -LiteralPath $art)){$art=Join-Path $steam ("appcache\librarycache\$appId"+'_library_600x900.jpg')}
-                if(-not (Test-Path -LiteralPath $art)){
-                    $folderArt=Join-Path $steam ("appcache\librarycache\$appId")
-                    $foundArt=Get-ChildItem -LiteralPath $folderArt -Filter 'library_600x900*' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
-                    if($foundArt){$art=$foundArt.FullName}
+                $art=[IO.Path]::Combine($steam,("appcache\librarycache\$appId"+'\library_600x900.jpg'))
+                if(-not [IO.File]::Exists($art)){$art=[IO.Path]::Combine($steam,("appcache\librarycache\$appId"+'_library_600x900.jpg'))}
+                if(-not [IO.File]::Exists($art)){
+                    $folderArt=[IO.Path]::Combine($steam,("appcache\librarycache\$appId"))
+                    if([IO.Directory]::Exists($folderArt)){
+                        $foundArt=Get-ChildItem -LiteralPath $folderArt -Filter 'library_600x900*' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                        if($foundArt){$art=$foundArt.FullName}
+                    }
                 }
-                $games[$key]=[pscustomobject]@{Key=$key;Name=$name;Platform='Steam';PlatformId=$appId;InstallDir=$install;Executable='';LaunchTarget="steam://rungameid/$appId";ArtPath=$(if(Test-Path -LiteralPath $art){$art}else{''})}
+                $games[$key]=[pscustomobject]@{Key=$key;Name=$name;Platform='Steam';PlatformId=$appId;InstallDir=$install;Executable='';LaunchTarget="steam://rungameid/$appId";ArtPath=$(if([IO.File]::Exists($art)){$art}else{''})}
             }catch{$errors++}
         }
     }
@@ -71,7 +73,7 @@ function Get-GameLibrary {
             $item=Read-GameText $manifest.FullName | ConvertFrom-Json -ErrorAction Stop
             if($item.bIsIncompleteInstall -or -not $item.DisplayName -or $item.DisplayName.Length -gt 180){continue}
             $install=Get-LocalGamePath $item.InstallLocation
-            if(-not (Test-Path -LiteralPath $install -PathType Container)){continue}
+            if(-not [IO.Directory]::Exists($install)){continue}
             $parts=@($item.CatalogNamespace,$item.CatalogItemId,$item.AppName)
             if(@($parts | Where-Object {$_ -notmatch '^[A-Za-z0-9_-]{1,150}$'}).Count){continue}
             $key='epic:'+$item.AppName

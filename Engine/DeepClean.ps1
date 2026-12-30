@@ -271,7 +271,7 @@ function Invoke-DeepClean {
     foreach ($r in $rules) { $ruleById[[string]$r.id] = $r }
     $validIds = @($rules | Where-Object { -not $_.readOnly } | ForEach-Object { [string]$_.id })
     $pathMap = Get-DeepCleanPathMap -PathOverrides $PathOverrides
-    $deleted = 0; $failed = 0; $skipped = 0; [long]$freedBytes = 0
+    $deleted = 0; $failed = 0; $skipped = 0; $inUse = 0; [long]$freedBytes = 0
     $details = New-Object System.Collections.ArrayList
 
     foreach ($catId in @($Categories | Select-Object -Unique)) {
@@ -295,7 +295,7 @@ function Invoke-DeepClean {
             }
             continue
         }
-        $catDel = 0; $catFail = 0; [long]$catBytes = 0
+        $catDel = 0; $catFail = 0; $catInUse = 0; [long]$catBytes = 0
         $files = @(Get-DeepCleanCategoryFiles -CategoryId $catId -Paths @($pathMap[$catId]) -MinAgeHours $MinAgeHours -Rule $ruleById[$catId])
         foreach ($f in $files) {
             if ($WhatIf) {
@@ -308,9 +308,11 @@ function Invoke-DeepClean {
                 Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
                 if (Test-Path -LiteralPath $f.FullName) { throw 'File still exists after removal' }
                 $catDel++; $deleted++; $catBytes += $len; $freedBytes += $len
+            } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                $catInUse++; $inUse++
             } catch { $catFail++; $failed++ }
         }
-        [void]$details.Add([pscustomobject]@{ Id = $catId; Deleted = $catDel; Failed = $catFail; Bytes = $catBytes; Skipped = $false; Note = '' })
+        [void]$details.Add([pscustomobject]@{ Id = $catId; Deleted = $catDel; Failed = $catFail; InUse = $catInUse; Bytes = $catBytes; Skipped = $false; Note = $(if ($catInUse -gt 0) { "$catInUse en uso (omitidos)" } else { '' }) })
     }
 
     return [pscustomobject]@{
@@ -319,6 +321,7 @@ function Invoke-DeepClean {
         Deleted = $deleted
         Failed = $failed
         Skipped = $skipped
+        InUse = $inUse
         FreedBytes = $freedBytes
         Details = @($details.ToArray())
     }

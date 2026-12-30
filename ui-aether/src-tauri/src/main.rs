@@ -119,6 +119,45 @@ fn find_project_root() -> Result<PathBuf, String> {
     Err("No se encontro un directorio de instalacion valido con Engine\\Core.ps1 y Engine\\Contracts.json junto al ejecutable.".to_string())
 }
 
+fn clean_ps_stderr(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !trimmed.contains("<Objs") && !trimmed.contains("#< CLIXML") {
+        return trimmed.to_string();
+    }
+    let mut err_lines = Vec::new();
+    let marker = "S=\"Error\">";
+    let mut rest = trimmed;
+    while let Some(idx) = rest.find(marker) {
+        let after = &rest[idx + marker.len()..];
+        if let Some(end) = after.find("</S>") {
+            let chunk = after[..end]
+                .replace("_x000D__x000A_", " ")
+                .replace("_x000A_", " ")
+                .replace("_x000D_", " ")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&amp;", "&")
+                .trim()
+                .to_string();
+            if !chunk.is_empty() && !chunk.starts_with("+") && !chunk.starts_with("En ") {
+                err_lines.push(chunk);
+            }
+            rest = &after[end + 4..];
+        } else {
+            break;
+        }
+    }
+    if err_lines.is_empty() {
+        return "Error ejecutando el motor PowerShell.".to_string();
+    }
+    let joined = err_lines.join(" | ");
+    if joined.chars().count() > 260 {
+        format!("{}...", joined.chars().take(260).collect::<String>())
+    } else {
+        joined
+    }
+}
+
 fn run_ps_json_with_payload(
     root: &Path,
     script: &str,
@@ -152,7 +191,7 @@ fn run_ps_json_with_payload(
 
     if !output.status.success() {
         return Err(if !stderr.is_empty() {
-            stderr
+            clean_ps_stderr(&stderr)
         } else {
             format!("PowerShell salio con codigo {:?}", output.status.code())
         });

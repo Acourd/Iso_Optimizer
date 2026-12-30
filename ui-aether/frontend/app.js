@@ -2062,7 +2062,8 @@ document.getElementById('bs-clean-apply')?.addEventListener('click', async () =>
   setBusy(true);
   try {
     const res = await invoke('run_deep_clean', { categories: ids });
-    showToast(res.Ok ? `Limpieza lista: ${res.Deleted} eliminados · ${fmtBytes(res.FreedBytes)} liberados` : `Limpieza parcial: ${res.Deleted} ok · ${res.Failed} fallos`);
+    const inUseTxt = (res.InUse || 0) > 0 ? ` · ${res.InUse} en uso (omitidos)` : '';
+    showToast(res.Ok ? `Limpieza lista: ${res.Deleted} eliminados · ${fmtBytes(res.FreedBytes)} liberados${inUseTxt}` : `Limpieza parcial: ${res.Deleted} ok · ${res.Failed} fallos${inUseTxt}`);
     await runBsHealthScan();
   } catch (e) { showToast(String(e)); }
   finally { setBusy(false); }
