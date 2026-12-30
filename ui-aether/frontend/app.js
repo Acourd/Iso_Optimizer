@@ -1962,6 +1962,27 @@ function updateBsCleanKpis() {
   setTxt('bs-kpi-total', fmtBytes(totalBytes));
   setTxt('bs-kpi-selected', fmtBytes(selBytes));
   setTxt('bs-kpi-files', totalFiles.toLocaleString('es-MX'));
+
+  // 2-stage hierarchy: Scan primary before results; Clean primary with live MB/GB after scan
+  const hasScanned = cats.length > 0;
+  const emptyEl = document.getElementById('bs-clean-empty');
+  const resultsEl = document.getElementById('bs-clean-results');
+  const scanBtn = document.getElementById('bs-clean-rescan');
+  const applyBtn = document.getElementById('bs-clean-apply');
+  if (emptyEl) emptyEl.hidden = hasScanned;
+  if (resultsEl) resultsEl.hidden = !hasScanned;
+  if (scanBtn) {
+    scanBtn.textContent = hasScanned ? 'Re-escanear' : 'Escanear ahora';
+    scanBtn.classList.toggle('filled', !hasScanned);
+    scanBtn.classList.toggle('tonal', hasScanned);
+  }
+  if (applyBtn) {
+    const canClean = hasScanned && bsState.selectedClean.size > 0;
+    applyBtn.disabled = !canClean;
+    applyBtn.classList.toggle('filled', canClean);
+    applyBtn.classList.toggle('ghost', !canClean);
+    applyBtn.textContent = canClean ? `Limpiar ${fmtBytes(selBytes)}` : 'Limpiar seleccionados';
+  }
 }
 
 function renderBsClean(cats) {
@@ -2007,11 +2028,9 @@ function renderBsClean(cats) {
 async function runBsFastCleanScan() {
   if (!invoke) { showToast(t('toast_preview_only')); return; }
   const btn = document.getElementById('bs-clean-rescan');
+  const heroBtn = document.getElementById('bs-clean-hero-scan');
   if (btn) btn.disabled = true;
-  const list = document.getElementById('bs-clean-list');
-  if (list && !bsState.cleanCats.length) {
-    list.innerHTML = '<p class="ae-sub small">Escaneando con motor nativo Rust...</p>';
-  }
+  if (heroBtn) { heroBtn.disabled = true; heroBtn.textContent = 'Escaneando...'; }
   const t0 = performance.now();
   try {
     const res = await invoke('run_deep_clean_scan');
@@ -2021,10 +2040,13 @@ async function runBsFastCleanScan() {
       renderBsClean(cats);
       updateBsFixBtn();
       const ms = Math.round(performance.now() - t0);
-      showToast(`Escaneo Rust listo en ${ms} ms · ${fmtBytes(res.TotalBytes)} detectados`);
+      showToast(`Escaneo listo en ${ms} ms · ${fmtBytes(res.TotalBytes)} detectados`);
     }
   } catch (e) { showToast(String(e)); }
-  finally { if (btn) btn.disabled = false; }
+  finally {
+    if (btn) btn.disabled = false;
+    if (heroBtn) { heroBtn.disabled = false; heroBtn.textContent = 'Escanear equipo ahora'; }
+  }
 }
 
 function renderBsStartup(items) {
@@ -2115,6 +2137,7 @@ async function runBsHealthScan() {
 
 document.getElementById('bs-btn-scan')?.addEventListener('click', runBsHealthScan);
 document.getElementById('bs-clean-rescan')?.addEventListener('click', runBsFastCleanScan);
+document.getElementById('bs-clean-hero-scan')?.addEventListener('click', runBsFastCleanScan);
 document.getElementById('bs-startup-refresh')?.addEventListener('click', runBsHealthScan);
 
 document.querySelectorAll('#bs-clean-filters .bs-chip').forEach(ch => {

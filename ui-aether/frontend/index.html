@@ -615,25 +615,44 @@
                 <h3>Limpieza profunda segura</h3>
                 <p class="ae-sub small">Solo archivos mayores a 24 h con protección contra enlaces simbólicos y copias del sistema.</p>
               </div>
-              <div class="bs-panel-btns">
-                <button class="ae-btn ghost sm" id="bs-clean-rescan">Re-escanear</button>
-                <button class="ae-btn filled sm" id="bs-clean-apply">Limpiar seleccionados</button>
+              <div class="bs-panel-btns" id="bs-clean-header-btns">
+                <button type="button" class="ae-btn filled sm" id="bs-clean-rescan">Escanear ahora</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-clean-apply" disabled>Limpiar seleccionados</button>
               </div>
             </div>
-            <div class="bs-kpi-strip" id="bs-clean-kpis">
-              <div class="bs-kpi"><span>Total detectado</span><strong id="bs-kpi-total">--</strong></div>
-              <div class="bs-kpi accent"><span>Seleccionado</span><strong id="bs-kpi-selected">--</strong></div>
-              <div class="bs-kpi"><span>Archivos &gt; 24 h</span><strong id="bs-kpi-files">--</strong></div>
+            <div class="bs-empty-hero" id="bs-clean-empty">
+              <div class="bs-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>
+              </div>
+              <div>
+                <h4 style="margin-bottom:4px">Primero descubre qué está ocupando espacio</h4>
+                <p class="ae-sub small">El motor nativo en Rust revisa tus 21 categorías en menos de un segundo, sin borrar nada todavía.</p>
+              </div>
+              <div class="bs-steps" aria-hidden="true">
+                <span class="bs-step-pill active">1. Escanear</span>
+                <span>→</span>
+                <span class="bs-step-pill">2. Revisar</span>
+                <span>→</span>
+                <span class="bs-step-pill">3. Limpiar</span>
+              </div>
+              <button type="button" class="ae-btn filled bs-btn-clean-hero" id="bs-clean-hero-scan">Escanear equipo ahora</button>
             </div>
-            <div class="bs-filter-row" id="bs-clean-filters">
-              <button type="button" class="bs-chip active" data-bs-grp="all">Todos</button>
-              <button type="button" class="bs-chip" data-bs-grp="nonempty">Con archivos</button>
-              <button type="button" class="bs-chip" data-bs-grp="system">Sistema</button>
-              <button type="button" class="bs-chip" data-bs-grp="browser">Navegadores</button>
-              <button type="button" class="bs-chip" data-bs-grp="apps">Apps</button>
-              <button type="button" class="bs-chip" data-bs-grp="gaming">Gaming</button>
+            <div class="bs-clean-results" id="bs-clean-results" hidden>
+              <div class="bs-kpi-strip" id="bs-clean-kpis">
+                <div class="bs-kpi"><span>Total detectado</span><strong id="bs-kpi-total">--</strong></div>
+                <div class="bs-kpi accent"><span>Seleccionado</span><strong id="bs-kpi-selected">--</strong></div>
+                <div class="bs-kpi"><span>Archivos &gt; 24 h</span><strong id="bs-kpi-files">--</strong></div>
+              </div>
+              <div class="bs-filter-row" id="bs-clean-filters">
+                <button type="button" class="bs-chip active" data-bs-grp="all">Todos</button>
+                <button type="button" class="bs-chip" data-bs-grp="nonempty">Con archivos</button>
+                <button type="button" class="bs-chip" data-bs-grp="system">Sistema</button>
+                <button type="button" class="bs-chip" data-bs-grp="browser">Navegadores</button>
+                <button type="button" class="bs-chip" data-bs-grp="apps">Apps</button>
+                <button type="button" class="bs-chip" data-bs-grp="gaming">Gaming</button>
+              </div>
+              <div class="bs-grid-2" id="bs-clean-list"></div>
             </div>
-            <div class="bs-grid-2" id="bs-clean-list"><p class="ae-sub small">Pulsa «Re-escanear» para un análisis instantáneo (motor nativo Rust).</p></div>
           </div>
         </div>
 
