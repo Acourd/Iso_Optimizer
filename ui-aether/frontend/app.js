@@ -658,7 +658,7 @@ function renderMissions() {
           ${riskPill(m.badge)}
         </div>
         <div>
-          <h3>${escapeHtml(state.lang === 'en' ? m.en : m.es)}</h3>
+          <h2>${escapeHtml(state.lang === 'en' ? m.en : m.es)}</h2>
           <p class="ae-sub small">${escapeHtml(state.lang === 'en' ? m.descEn : m.descEs)}</p>
         </div>
         <div class="ae-mission-foot">
@@ -2162,7 +2162,10 @@ function renderBoostScan(scan) {
 
 function updateBsFixBtn() {
   const fixBtn = document.getElementById('bs-btn-fix');
-  if (fixBtn) fixBtn.disabled = (bsState.selectedClean.size === 0 && bsState.selectedPrivacy.size === 0);
+  if (!fixBtn) return;
+  const hasSel = bsState.selectedClean.size > 0 || bsState.selectedPrivacy.size > 0;
+  fixBtn.disabled = !hasSel;
+  fixBtn.hidden = !hasSel;
 }
 
 function updateBsCleanKpis() {
@@ -2229,7 +2232,8 @@ function renderBsClean(cats) {
     const sub = c.ReadOnly ? escapeHtml(c.Note || 'Solo lectura') : `${(Number(c.FileCount) || 0).toLocaleString('es-MX')} archivos${c.Note ? ' · ' + escapeHtml(c.Note) : ''}`;
     const sizeTxt = c.ReadOnly ? (c.FileCount ? 'Detectado' : 'Limpio') : fmtBytes(c.Bytes);
     const cls = `bs-row bs-clean-card${empty ? ' is-empty' : ''}${chk ? ' is-checked' : ''}`;
-    return `<label class="${cls}"><div class="bs-clean-top"><span class="bs-row-main"><input type="checkbox" class="bs-chk bs-clean-chk" data-id="${escapeHtml(c.Id)}" ${chk ? 'checked' : ''} ${dis}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? c.NameEn : c.Name)}</span><span class="bs-row-sub">${sub}</span></span></span><span class="bs-clean-right"><span class="bs-size">${sizeTxt}</span><span class="bs-badge ${c.ReadOnly ? '' : 'safe'}">${escapeHtml(c.Risk)}</span></span></div><div class="bs-clean-bar"><span style="width:${pct}%"></span></div></label>`;
+    const riskLabel = c.Risk === 'Safe' ? 'Seguro' : c.Risk === 'Low' ? 'Bajo' : c.Risk === 'Medium' ? 'Medio' : c.Risk === 'High' ? 'Avanzado' : c.Risk;
+    return `<label class="${cls}"><div class="bs-clean-top"><span class="bs-row-main"><input type="checkbox" class="bs-chk bs-clean-chk" data-id="${escapeHtml(c.Id)}" ${chk ? 'checked' : ''} ${dis}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? c.NameEn : c.Name)}</span><span class="bs-row-sub">${sub}</span></span></span><span class="bs-clean-right"><span class="bs-size">${sizeTxt}</span><span class="bs-badge ${c.ReadOnly ? '' : 'safe'}">${escapeHtml(riskLabel)}</span></span></div><div class="bs-clean-bar"><span style="width:${pct}%"></span></div></label>`;
   }).join('');
   el.querySelectorAll('.bs-clean-chk').forEach(cb => cb.addEventListener('change', () => {
     const card = cb.closest('.bs-clean-card');
@@ -2249,7 +2253,7 @@ async function runBsFastCleanScan(fromBusy = false) {
   if (btn) btn.disabled = true;
   if (heroBtn) { heroBtn.disabled = true; heroBtn.textContent = 'Escaneando...'; }
   try {
-    const res = await withActivity('Escaneando temporales y cachés (Rust)', () => invoke('run_deep_clean_scan'));
+    const res = await withActivity('Buscando archivos temporales y cachés', () => invoke('run_deep_clean_scan'));
     if (res && res.Ok) {
       const cats = res.Categories || [];
       bsState.selectedClean = new Set(cats.filter(c => !c.ReadOnly && c.DefaultChecked && ((Number(c.Bytes) || 0) > 0 || (Number(c.FileCount) || 0) > 0)).map(c => c.Id));
@@ -2277,13 +2281,13 @@ function updateBsStartupKpis() {
   setTxt('bs-st-kpi-off', offCount);
   const emptyEl = document.getElementById('bs-startup-empty');
   const resEl = document.getElementById('bs-startup-results');
-  const hasLoaded = items.length > 0;
+  const hasLoaded = Boolean(bsState.startupScanned) || items.length > 0;
   if (emptyEl) emptyEl.hidden = hasLoaded;
   if (resEl) resEl.hidden = !hasLoaded;
 }
 
 function renderBsStartup(items) {
-  if (Array.isArray(items)) bsState.startupItems = items;
+  if (Array.isArray(items)) { bsState.startupItems = items; bsState.startupScanned = true; }
   const all = bsState.startupItems || [];
   updateBsStartupKpis();
   const el = document.getElementById('bs-startup-list');
@@ -2311,7 +2315,8 @@ function renderBsStartup(items) {
     const control = it.IsCritical
       ? '<span class="bs-badge">Protegido</span>'
       : `<label class="bs-switch" title="${it.Enabled ? 'Desactivar al inicio' : 'Activar al inicio'}"><input type="checkbox" class="bs-st-chk" data-id="${escapeHtml(it.Id)}" data-name="${escapeHtml(it.Name)}" ${it.Enabled ? 'checked' : ''}><span class="bs-switch-track"><span class="bs-switch-thumb"></span></span></label>`;
-    return `<div class="bs-row bs-st-card${it.Enabled ? '' : ' is-off'}" style="animation-delay:${Math.min(idx * 20, 180)}ms"><div class="bs-st-top"><div class="bs-row-meta"><span class="bs-row-title" title="${escapeHtml(it.Name)}">${escapeHtml(it.Name)}</span></div><div class="bs-st-actions"><span class="bs-badge ${cls}">${impactLabel}</span>${control}</div></div><span class="bs-st-cmd" title="${escapeHtml(it.Command)}">${escapeHtml(it.Command)}</span><div class="bs-st-foot"><span>${escapeHtml(it.Source)}</span><span>${stateTxt}</span></div></div>`;
+    const srcLabel = it.Source === 'HKCU_RUN' ? 'Tu usuario (Registro)' : it.Source === 'HKLM_RUN' || it.Source === 'HKLM_RUN32' ? 'Todos los usuarios' : it.Source === 'FOLDER_USER' ? 'Carpeta de inicio (usuario)' : it.Source === 'FOLDER_COMMON' ? 'Carpeta de inicio (común)' : it.Source;
+    return `<div class="bs-row bs-st-card${it.Enabled ? '' : ' is-off'}" style="animation-delay:${Math.min(idx * 20, 180)}ms"><div class="bs-st-top"><div class="bs-row-meta"><span class="bs-row-title" title="${escapeHtml(it.Name)}">${escapeHtml(it.Name)}</span></div><div class="bs-st-actions"><span class="bs-badge ${cls}">${impactLabel}</span>${control}</div></div><span class="bs-st-cmd" title="${escapeHtml(it.Command)}">${escapeHtml(it.Command)}</span><div class="bs-st-foot"><span>${escapeHtml(srcLabel)}</span><span>${stateTxt}</span></div></div>`;
   }).join('');
   el.querySelectorAll('.bs-st-chk').forEach(chk => chk.addEventListener('change', async () => {
     if (!invoke) { chk.checked = !chk.checked; showToast(t('toast_preview_only')); return; }
@@ -2377,7 +2382,8 @@ function renderBsDisk(disk) {
     if (p.PowerOnHours !== null && p.PowerOnHours !== undefined) { smartBits.push(`${p.PowerOnHours} h`); hasSmartTelemetry = true; }
     if ((p.ReadErrors || 0) + (p.WriteErrors || 0) > 0) smartBits.push(`Errores ${(p.ReadErrors || 0) + (p.WriteErrors || 0)}`);
     const smartTxt = smartBits.length ? ` · ${smartBits.join(' · ')}` : '';
-    parts.push(`<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(p.FriendlyName)}</span><span class="bs-row-sub">${escapeHtml(p.MediaType)} · ${escapeHtml(p.BusType)} · ${p.SizeGB} GB${escapeHtml(smartTxt)}</span></div><span class="bs-badge ${p.HealthStatus === 'Healthy' ? 'safe' : 'high'}">${escapeHtml(p.HealthStatus)}</span></div>`);
+    const healthTxt = p.HealthStatus === 'Healthy' ? 'Buen estado' : (p.HealthStatus || 'Revisar');
+    parts.push(`<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(p.FriendlyName)}</span><span class="bs-row-sub">${escapeHtml(p.MediaType)} · ${escapeHtml(p.BusType)} · ${p.SizeGB} GB${escapeHtml(smartTxt)}</span></div><span class="bs-badge ${p.HealthStatus === 'Healthy' ? 'safe' : 'high'}">${escapeHtml(healthTxt)}</span></div>`);
   }
   if (phys.length > 0 && !hasSmartTelemetry) {
     parts.push('<p class="ae-sub small">Ejecuta ISOMETRY como Administrador para leer temperatura y desgaste S.M.A.R.T.</p>');
@@ -2387,7 +2393,7 @@ function renderBsDisk(disk) {
   }
   for (const v of (disk.Volumes || [])) {
     const letter = (v.Drive || '').replace(':', '');
-    parts.push(`<div class="bs-row"><div class="bs-row-meta" style="flex:1"><span class="bs-row-title">${escapeHtml(v.Drive)} ${escapeHtml(v.Label || '')} (${v.FreeGB} GB libres de ${v.TotalGB} GB)</span><div class="bs-bar ${v.LowSpace ? 'low' : ''}"><span style="width:${Math.min(100, v.UsedPercent)}%"></span></div></div><button class="ae-btn tonal sm bs-trim-btn" data-drive="${escapeHtml(letter)}">TRIM</button></div>`);
+    parts.push(`<div class="bs-row"><div class="bs-row-meta" style="flex:1"><span class="bs-row-title">${escapeHtml(v.Drive)} ${escapeHtml(v.Label || '')} (${v.FreeGB} GB libres de ${v.TotalGB} GB)</span><div class="bs-bar ${v.LowSpace ? 'low' : ''}"><span style="width:${Math.min(100, v.UsedPercent)}%"></span></div></div><button class="ae-btn tonal sm bs-trim-btn" title="Mantiene la velocidad del disco SSD" data-drive="${escapeHtml(letter)}">Optimizar SSD</button></div>`);
   }
   if (disk.VolumesError) {
     parts.push(`<p class="ae-sub small">Aviso volúmenes: ${escapeHtml(disk.VolumesError)}</p>`);
@@ -2419,12 +2425,12 @@ function renderBsPrivacy(targets, issues) {
   const privCards = (targets || []).map(tg => {
     const chk = bsState.selectedPrivacy.has(tg.Id);
     const isRev = tg.Id === 'run-mru' || tg.Id === 'typed-paths';
-    const badge = isRev ? '<span class="bs-badge safe">Reversible</span>' : '<span class="bs-badge">Directa</span>';
-    const hint = isRev ? 'Respaldo automático antes de borrar' : 'Limpieza directa de historial';
+    const badge = isRev ? '<span class="bs-badge safe">Con respaldo</span>' : '<span class="bs-badge">Sin deshacer</span>';
+    const hint = isRev ? 'Se guarda copia para deshacer' : 'Borra el historial de forma permanente';
     return `<label class="bs-row bs-clean-card${chk ? ' is-checked' : ''}"><div class="bs-clean-top"><span class="bs-row-main"><input type="checkbox" class="bs-chk bs-priv-chk" data-id="${escapeHtml(tg.Id)}" ${chk ? 'checked' : ''}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? tg.NameEn : tg.Name)}</span><span class="bs-row-sub">${tg.Count} elementos · ${hint}</span></span></span>${badge}</div></label>`;
   });
   const orphanCards = (issues || []).map(iss =>
-    `<div class="bs-row bs-orphan-card"><div class="bs-clean-top"><div class="bs-row-meta"><span class="bs-row-title" title="${escapeHtml(iss.DisplayName)}">${escapeHtml(iss.DisplayName)}</span><span class="bs-row-sub" title="${escapeHtml(iss.Reason)}">${escapeHtml(iss.Reason)}</span></div><span class="bs-badge med">Huérfana</span></div></div>`
+    `<div class="bs-row bs-orphan-card"><div class="bs-clean-top"><div class="bs-row-meta"><span class="bs-row-title" title="${escapeHtml(iss.DisplayName)}">${escapeHtml(iss.DisplayName)}</span><span class="bs-row-sub" title="${escapeHtml(iss.Reason)}">${escapeHtml(iss.Reason)}</span></div><span class="bs-badge med">Informativo</span></div></div>`
   );
 
   el.innerHTML = `
@@ -2440,9 +2446,9 @@ function renderBsPrivacy(targets, issues) {
     </div>
     <div class="bs-section-block">
       <div class="bs-section-head">
-        <span class="bs-section-title">Claves huérfanas de registro (solo inspección) <span class="bs-badge">${orphanCards.length}</span></span>
+        <span class="bs-section-title">Entradas antiguas de programas desinstalados (solo informativo) <span class="bs-badge">${orphanCards.length}</span></span>
       </div>
-      <div class="bs-grid-2">${orphanCards.length ? orphanCards.join('') : '<p class="ae-sub small">Sin claves huérfanas detectadas en unidades montadas.</p>'}</div>
+      <div class="bs-grid-2">${orphanCards.length ? orphanCards.join('') : '<p class="ae-sub small">No se detectaron entradas antiguas en unidades conectadas.</p>'}</div>
     </div>
   `;
 
@@ -2959,10 +2965,10 @@ function renderRootCauseDiagnostics(diag) {
   }
   if (stabMetrics) {
     stabMetrics.innerHTML = [
-      `<div class="bs-diag-metric"><span>BSOD</span><strong>${Number(counts.BugChecks) || 0}</strong></div>`,
+      `<div class="bs-diag-metric"><span>Pantallazos azules</span><strong>${Number(counts.BugChecks) || 0}</strong></div>`,
       `<div class="bs-diag-metric"><span>Reinicios</span><strong>${Number(counts.UnexpectedShutdowns) || 0}</strong></div>`,
       `<div class="bs-diag-metric"><span>Disco / HW</span><strong>${(Number(counts.DiskErrors) || 0) + (Number(counts.HardwareErrors) || 0)}</strong></div>`,
-      `<div class="bs-diag-metric"><span>Crashes apps</span><strong>${Number(counts.AppCrashes) || 0}</strong></div>`
+      `<div class="bs-diag-metric"><span>Cierres de apps</span><strong>${Number(counts.AppCrashes) || 0}</strong></div>`
     ].join('');
   }
   if (findingsEl) {
@@ -3087,7 +3093,7 @@ document.getElementById('bs-wu-repair')?.addEventListener('click', async () => {
     ? await askConfirm({
         eyebrow: 'REPARAR WINDOWS UPDATE',
         title: '¿Reiniciar componentes de Windows Update?',
-        body: 'Se detendrán temporalmente los servicios wuauserv, bits y cryptsvc, se renombrará SoftwareDistribution como respaldo reversible y se reiniciarán los servicios.',
+        body: 'Se reiniciará el sistema de actualizaciones de Windows y se limpiará su caché temporal (con copia de seguridad por si hace falta revertir).',
         okLabel: 'Reparar ahora'
       })
     : true;
