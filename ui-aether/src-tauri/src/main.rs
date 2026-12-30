@@ -3015,6 +3015,9 @@ async fn scan_disk_folder(path: String, mode: String) -> Result<Value, String> {
 }
 
 fn fast_space_map_native(root_path: &Path, max_files: usize) -> Result<Value, String> {
+    if !root_path.is_absolute() {
+        return Err("La ruta debe ser absoluta.".to_string());
+    }
     if has_reparse_ancestor(root_path) || is_reparse_point(root_path) {
         return Err("Ruta invalida o enlace simbolico/reparse bloqueado.".to_string());
     }
@@ -4164,6 +4167,8 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
         assert_eq!(entries[0]["Bytes"].as_u64(), Some(80_000));
         assert_eq!(entries[0]["Percent"].as_f64(), Some(80.0));
         assert_eq!(entries[0]["IsDir"].as_bool(), Some(true));
+
+        assert!(fast_space_map_native(Path::new("relative\\path"), 100).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

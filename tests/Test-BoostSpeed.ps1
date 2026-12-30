@@ -249,6 +249,14 @@ Example Editor                                               Vendor.Editor      
     } else {
         Bad 'Diagnostics empty log state mismatch'
     }
+
+    # Verify live Get-RootCauseDiagnostics exposes truncation/error metadata cleanly
+    $liveDiag = Get-RootCauseDiagnostics -Days 30
+    if ($liveDiag.Ok -and ($null -ne $liveDiag.Stability.PSObject.Properties['Truncated']) -and ($null -ne $liveDiag.Stability.PSObject.Properties['SystemLogError']) -and ($null -ne $liveDiag.Stability.PSObject.Properties['ApplicationLogError'])) {
+        Ok 'Diagnostics live payload exposes Truncated and log-error metadata'
+    } else {
+        Bad 'Diagnostics live payload missing Truncated/log-error fields'
+    }
 } finally {
     Remove-Item -Path 'HKCU:\Software\IsometryTestStartup' -Recurse -Force -ErrorAction SilentlyContinue
     Remove-TestEnvironment

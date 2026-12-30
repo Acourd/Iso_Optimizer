@@ -2949,8 +2949,8 @@ function renderRootCauseDiagnostics(diag) {
   const findingsEl = document.getElementById('bs-diag-findings');
   if (stabBadge) {
     const st = stab.Status || 'Healthy';
-    stabBadge.textContent = st === 'Critical' ? 'Crítico' : st === 'Warning' ? 'Avisos' : 'Estable';
-    stabBadge.className = `bs-badge ${st === 'Critical' ? 'high' : st === 'Warning' ? 'med' : 'safe'}`;
+    stabBadge.textContent = st === 'Critical' ? 'Crítico' : st === 'Warning' ? 'Avisos' : st === 'Partial' ? 'Parcial' : 'Estable';
+    stabBadge.className = `bs-badge ${st === 'Critical' ? 'high' : (st === 'Warning' || st === 'Partial') ? 'med' : 'safe'}`;
   }
   if (stabMetrics) {
     stabMetrics.innerHTML = [
@@ -2962,12 +2962,17 @@ function renderRootCauseDiagnostics(diag) {
   }
   if (findingsEl) {
     const items = stab.Findings || [];
-    findingsEl.innerHTML = items.length
+    const notes = [];
+    if (stab.SystemLogError) notes.push(`<p class="ae-sub small">No se pudo leer el registro Sistema: ${escapeHtml(stab.SystemLogError)}</p>`);
+    if (stab.ApplicationLogError) notes.push(`<p class="ae-sub small">No se pudo leer el registro Aplicación: ${escapeHtml(stab.ApplicationLogError)}</p>`);
+    if (stab.Truncated) notes.push('<p class="ae-sub small">Se alcanzó el tope de 60 eventos recientes por registro; los conteos pueden ser mayores.</p>');
+    const hasLogErr = Boolean(stab.SystemLogError || stab.ApplicationLogError);
+    findingsEl.innerHTML = notes.join('') + (items.length
       ? items.map(f => {
           const btn = f.ActionTab ? `<button type="button" class="ae-btn tonal sm bs-diag-jump" data-jump="${escapeHtml(f.ActionTab)}">${escapeHtml(f.ActionLabel || 'Revisar')}</button>` : '';
           return `<div class="bs-diag-item"><div class="bs-diag-item-copy"><strong>${escapeHtml(f.Title)}</strong><span>${escapeHtml(f.Detail)}</span></div>${btn}</div>`;
         }).join('')
-      : '<p class="ae-sub small">No se detectaron incidentes críticos en los últimos 30 días.</p>';
+      : (hasLogErr ? '' : '<p class="ae-sub small">No se detectaron incidentes críticos en los últimos 30 días.</p>'));
   }
   document.querySelectorAll('.bs-diag-jump').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2989,6 +2994,8 @@ async function runRootCauseDiagnostics() {
     if (res && res.Ok) {
       renderRootCauseDiagnostics(res);
       showToast(res.Headline || 'Diagnóstico de causa raíz listo');
+    } else {
+      showToast(res?.Error || 'No se pudo completar el diagnóstico de causa raíz');
     }
   } catch (e) { showToast(String(e)); }
   finally {

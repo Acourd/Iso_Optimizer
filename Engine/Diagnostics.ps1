@@ -245,7 +245,8 @@ function Get-StabilityRadar {
     try {
         $sysEvents = @(Get-WinEvent -LogName 'System' -FilterXPath $sysXPath -MaxEvents 60 -ErrorAction Stop)
     } catch {
-        if ($_.Exception.Message -notmatch 'No events were found|No se encontraron eventos') {
+        $fqid = [string]$_.FullyQualifiedErrorId
+        if ($fqid -notmatch 'NoMatchingEventsFound' -and $_.Exception.Message -notmatch 'No events were found|No se encontraron eventos') {
             $sysErr = $_.Exception.Message
         }
     }
@@ -253,14 +254,23 @@ function Get-StabilityRadar {
     try {
         $appEvents = @(Get-WinEvent -LogName 'Application' -FilterXPath $appXPath -MaxEvents 60 -ErrorAction Stop)
     } catch {
-        if ($_.Exception.Message -notmatch 'No events were found|No se encontraron eventos') {
+        $fqid = [string]$_.FullyQualifiedErrorId
+        if ($fqid -notmatch 'NoMatchingEventsFound' -and $_.Exception.Message -notmatch 'No events were found|No se encontraron eventos') {
             $appErr = $_.Exception.Message
         }
     }
 
+    $sysTrunc = ($sysEvents.Count -ge 60)
+    $appTrunc = ($appEvents.Count -ge 60)
     $radar = ConvertFrom-StabilityEventRecords -SystemEvents $sysEvents -AppEvents $appEvents -Days $clampedDays
+    if (($sysErr -or $appErr) -and $radar.Status -eq 'Healthy') {
+        $radar.Status = 'Partial'
+    }
     $radar | Add-Member -NotePropertyName 'SystemLogError' -NotePropertyValue $sysErr
     $radar | Add-Member -NotePropertyName 'ApplicationLogError' -NotePropertyValue $appErr
+    $radar | Add-Member -NotePropertyName 'Truncated' -NotePropertyValue ($sysTrunc -or $appTrunc)
+    $radar | Add-Member -NotePropertyName 'SystemLogTruncated' -NotePropertyValue $sysTrunc
+    $radar | Add-Member -NotePropertyName 'ApplicationLogTruncated' -NotePropertyValue $appTrunc
     return $radar
 }
 
@@ -268,10 +278,13 @@ function Get-RootCauseDiagnostics {
     param([int]$Days = 30)
     $boot = Get-BootDiagnostics
     $stability = Get-StabilityRadar -Days $Days
+    $hasLogErr = (-not [string]::IsNullOrWhiteSpace([string]$stability.SystemLogError)) -or (-not [string]::IsNullOrWhiteSpace([string]$stability.ApplicationLogError))
     $headline = if ($stability.Status -eq 'Critical') {
         'Se detectaron eventos críticos recientes en Windows que requieren atención.'
     } elseif ($stability.Status -eq 'Warning') {
         'Se registraron avisos de estabilidad recientes (reinicios o bloqueos).'
+    } elseif ($hasLogErr) {
+        'Lectura parcial: uno o más registros de Windows no pudieron consultarse.'
     } else {
         "Sin incidentes críticos registrados en los últimos $Days días."
     }
