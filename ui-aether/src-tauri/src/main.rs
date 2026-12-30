@@ -2535,6 +2535,48 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
 }
 
 #[tauri::command]
+async fn get_startup_items() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\Startup.ps1"
+$items = @(Get-StartupItems)
+$res = [pscustomobject]@{ Ok = $true; Items = $items }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_disk_health() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\DiskHealth.ps1"
+$res = Get-DiskHealthSummary
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_privacy_scan() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\PrivacyReg.ps1"
+$priv = Get-PrivacyAnalysis
+$reg = Get-RegistryIssues
+$res = [pscustomobject]@{ Ok = $true; Privacy = $priv; RegistryIssues = $reg }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn toggle_startup_item(id: String, enable: bool) -> Result<Value, String> {
     if id.len() < 8 || id.len() > 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err("ID de elemento de inicio invalido.".to_string());
@@ -2884,6 +2926,9 @@ fn main() {
             run_health_scan,
             run_deep_clean_scan,
             run_deep_clean,
+            get_startup_items,
+            get_disk_health,
+            get_privacy_scan,
             toggle_startup_item,
             run_privacy_clean,
             restore_privacy_backup,

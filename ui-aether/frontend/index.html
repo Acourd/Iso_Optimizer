@@ -88,6 +88,16 @@
       </div>
     </header>
 
+    <!-- Global Live Activity Timer HUD (shows exact task + elapsed seconds) -->
+    <div class="ae-activity-hud" id="ae-activity-hud" role="status" aria-live="polite" hidden>
+      <div class="ae-activity-inner">
+        <span class="ae-spinner" id="ae-activity-spinner" aria-hidden="true"></span>
+        <span class="ae-activity-text" id="ae-activity-text">Listo</span>
+        <span class="ae-activity-time" id="ae-activity-time">0.0s</span>
+      </div>
+      <div class="ae-activity-rail"><span class="ae-activity-bar" id="ae-activity-bar"></span></div>
+    </div>
+
     <!-- Main Scrollable Canvas -->
     <main class="ae-viewport">
       <div class="ae-error-banner" id="load-error-banner" role="alert" hidden>
@@ -600,6 +610,14 @@
 
       <!-- VIEW: MANTENIMIENTO (DEEP CLEAN / STARTUP / DISK / PRIVACY & REG) -->
       <section id="view-maintenance" class="ae-view">
+        <div class="bs-breadcrumb" id="bs-breadcrumb">
+          <span class="bs-bc-root">Mantenimiento</span>
+          <span class="bs-bc-sep">/</span>
+          <span class="bs-bc-cur" id="bs-bc-cur">Limpieza profunda</span>
+          <span class="bs-bc-desc" id="bs-bc-desc">· Libera temporales y cachés con protección contra enlaces simbólicos</span>
+          <span class="bs-last-run" id="bs-last-run" hidden></span>
+        </div>
+
         <div class="bs-subtabs" role="tablist">
           <button class="ae-btn tonal sm bs-tab active" data-bs-tab="clean">Limpieza profunda</button>
           <button class="ae-btn ghost sm bs-tab" data-bs-tab="startup">Inicio</button>
@@ -661,11 +679,39 @@
             <div class="bs-panel-head">
               <div>
                 <h3>Gestor de inicio</h3>
-                <p class="ae-sub small">Los elementos críticos (Windows Defender / drivers) están protegidos. Cada cambio es reversible.</p>
+                <p class="ae-sub small">Activa o desactiva apps con un interruptor. Los elementos críticos están protegidos y todo es reversible.</p>
               </div>
-              <button class="ae-btn ghost sm" id="bs-startup-refresh">Actualizar</button>
+              <button type="button" class="ae-btn tonal sm" id="bs-startup-refresh">Escanear inicio</button>
             </div>
-            <div class="bs-list" id="bs-startup-list"><p class="ae-sub small">Pulsa «Actualizar» o ejecuta un escaneo de salud.</p></div>
+            <div class="bs-empty-hero" id="bs-startup-empty">
+              <div class="bs-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>
+              </div>
+              <div>
+                <h4 style="margin-bottom:4px">Revisa qué se abre con Windows</h4>
+                <p class="ae-sub small">Cada app tendrá un interruptor directo para desactivar y volver a activar sin perder su ruta original.</p>
+              </div>
+              <button type="button" class="ae-btn filled bs-btn-clean-hero" id="bs-startup-hero-scan">Analizar inicio ahora</button>
+            </div>
+            <div id="bs-startup-results" hidden>
+              <div class="bs-kpi-strip bs-kpi-4">
+                <div class="bs-kpi"><span>Total</span><strong id="bs-st-kpi-total">0</strong></div>
+                <div class="bs-kpi accent"><span>Activos</span><strong id="bs-st-kpi-on">0</strong></div>
+                <div class="bs-kpi"><span>Alto impacto</span><strong id="bs-st-kpi-high">0</strong></div>
+                <div class="bs-kpi"><span>Desactivados</span><strong id="bs-st-kpi-off">0</strong></div>
+              </div>
+              <div class="bs-toolbar-row">
+                <div class="bs-filter-row" id="bs-startup-filters" style="margin-bottom:0">
+                  <button type="button" class="bs-chip active" data-bs-st="all">Todos</button>
+                  <button type="button" class="bs-chip" data-bs-st="on">Activos</button>
+                  <button type="button" class="bs-chip" data-bs-st="off">Desactivados</button>
+                  <button type="button" class="bs-chip" data-bs-st="high">Alto impacto</button>
+                  <button type="button" class="bs-chip" data-bs-st="protected">Protegidos</button>
+                </div>
+                <input id="bs-startup-search" class="bs-search-input" type="text" placeholder="Buscar app de inicio..." autocomplete="off" />
+              </div>
+              <div class="bs-grid-2" id="bs-startup-list"></div>
+            </div>
           </div>
         </div>
 

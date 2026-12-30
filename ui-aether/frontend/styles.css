@@ -16,6 +16,60 @@
 .bs-panel.active { display: block; }
 .bs-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
 .bs-panel-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+/* ==========================================================================
+   Live Activity Timer HUD, Breadcrumb, Toggles & Micro-Animations
+   ========================================================================== */
+.ae-activity-hud { position: relative; padding: 7px 22px 0; background: color-mix(in srgb, var(--primary) 6%, var(--surface-low)); border-bottom: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border)); z-index: 40; animation: bsSlideDown 0.22s var(--ease-m3); }
+.ae-activity-hud[hidden] { display: none; }
+.ae-activity-hud.is-done { background: color-mix(in srgb, var(--safe) 8%, var(--surface-low)); border-bottom-color: color-mix(in srgb, var(--safe) 30%, var(--border)); }
+.ae-activity-inner { display: flex; align-items: center; gap: 10px; padding-bottom: 6px; font-size: 0.8rem; }
+.ae-activity-text { color: var(--ink); font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ae-activity-time { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--primary); background: var(--primary-soft); padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; }
+.ae-activity-hud.is-done .ae-activity-time { color: var(--safe); background: var(--safe-bg); }
+.ae-activity-rail { height: 2px; width: 100%; background: var(--surface-highest); overflow: hidden; }
+.ae-activity-bar { display: block; height: 100%; width: 38%; background: linear-gradient(90deg, transparent, var(--primary), transparent); animation: bsShimmer 1.15s infinite linear; }
+.ae-activity-hud.is-done .ae-activity-bar { width: 100%; background: var(--safe); animation: none; }
+.ae-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--primary) 28%, transparent); border-top-color: var(--primary); animation: bsSpin 0.7s linear infinite; flex-shrink: 0; }
+.ae-activity-hud.is-done .ae-spinner { border-color: var(--safe); animation: none; background: var(--safe); }
+
+.bs-breadcrumb { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; font-size: 0.8rem; color: var(--ink-muted); flex-wrap: wrap; }
+.bs-bc-root { opacity: 0.75; }
+.bs-bc-sep { opacity: 0.4; }
+.bs-bc-cur { color: var(--ink); font-weight: 700; }
+.bs-bc-desc { opacity: 0.75; }
+.bs-last-run { margin-left: auto; font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--primary); background: var(--primary-soft); padding: 2px 9px; border-radius: 999px; font-weight: 600; }
+
+.bs-kpi-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bs-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.bs-search-input { min-width: 210px; max-width: 280px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-low); color: var(--ink); font-size: 0.8rem; font-family: var(--font-ui); transition: border-color 0.18s var(--ease-m3); }
+.bs-search-input:focus { border-color: var(--primary); outline: none; }
+
+/* Animated Material You Toggle Switch for Startup Manager */
+.bs-st-card { flex-direction: column; align-items: stretch; gap: 10px; animation: bsFadeUp 0.24s var(--ease-m3) backwards; }
+.bs-st-card.is-off { opacity: 0.68; border-style: dashed; }
+.bs-st-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.bs-st-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.74rem; color: var(--ink-muted); }
+.bs-switch { position: relative; display: inline-flex; align-items: center; width: 42px; height: 24px; flex-shrink: 0; cursor: pointer; }
+.bs-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.bs-switch-track { position: absolute; inset: 0; border-radius: 999px; background: var(--surface-highest); border: 1px solid var(--border-strong); transition: background 0.22s var(--ease-m3), border-color 0.22s var(--ease-m3); }
+.bs-switch-thumb { position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-muted); transition: transform 0.24s var(--ease-spring), background 0.2s var(--ease-m3); }
+.bs-switch input:checked + .bs-switch-track { background: var(--primary); border-color: var(--primary); }
+.bs-switch input:checked + .bs-switch-track .bs-switch-thumb { transform: translateX(18px); background: var(--on-primary); }
+.bs-switch input:focus-visible + .bs-switch-track { outline: 2px solid var(--primary); outline-offset: 2px; }
+.bs-switch.is-busy { opacity: 0.5; pointer-events: none; }
+
+/* View & Panel Entrance Animations */
+.ae-view.active { animation: bsFadeUp 0.28s var(--ease-m3); }
+.bs-panel.active { animation: bsFadeUp 0.24s var(--ease-m3); }
+.bs-clean-card { animation: bsFadeUp 0.22s var(--ease-m3) backwards; }
+@keyframes bsFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes bsSlideDown { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: translateY(0); } }
+@keyframes bsSpin { to { transform: rotate(360deg); } }
+@keyframes bsShimmer { from { transform: translateX(-120%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ae-view.active, .bs-panel.active, .bs-clean-card, .bs-st-card, .ae-activity-hud, .ae-activity-bar, .ae-spinner { animation: none !important; transition: none !important; }
+}
+
 /* Keep topbar sleek on 1 row even with 7 nav pills */
 .ae-topbar { flex-wrap: nowrap; gap: 10px; }
 .ae-nav-island { flex-shrink: 1; min-width: 0; gap: 2px; padding: 4px; }
