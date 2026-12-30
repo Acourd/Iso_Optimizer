@@ -2272,13 +2272,21 @@ fn set_window_backdrop(app: tauri::AppHandle, theme: String) -> Result<(), Strin
 }
 
 #[tauri::command]
-async fn run_health_scan() -> Result<Value, String> {
+async fn run_health_scan(skip_deep_clean: Option<bool>) -> Result<Value, String> {
     let root = find_project_root()?;
-    let script = r#"
+    let script = if skip_deep_clean.unwrap_or(false) {
+        r#"
+. "$PWD\Engine\HealthScan.ps1"
+$res = Invoke-HealthScan -SkipDeepClean
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 7 -Compress))
+"#
+    } else {
+        r#"
 . "$PWD\Engine\HealthScan.ps1"
 $res = Invoke-HealthScan
 Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 7 -Compress))
-"#;
+"#
+    };
     tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
         .await
         .map_err(|e| e.to_string())?

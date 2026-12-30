@@ -2093,11 +2093,20 @@ function renderBsDisk(disk) {
   el.innerHTML = parts.length ? parts.join('') : '<p class="ae-sub small">Sin datos de disco.</p>';
   el.querySelectorAll('.bs-trim-btn').forEach(btn => btn.addEventListener('click', async () => {
     if (!invoke) { showToast(t('toast_preview_only')); return; }
+    if (state.isBusy) { showToast(t('toast_busy')); return; }
+    const statusEl = document.getElementById('bs-disk-status');
+    setBusy(true);
+    if (statusEl) { statusEl.hidden = false; statusEl.textContent = `Ejecutando TRIM en ${btn.dataset.drive}: ...`; }
     showToast(`Ejecutando TRIM en ${btn.dataset.drive}: ...`);
     try {
       const res = await invoke('run_volume_trim', { driveLetter: btn.dataset.drive });
-      showToast(res.Ok ? `TRIM completado en ${btn.dataset.drive}:` : (res.Output || 'Error TRIM'));
-    } catch (e) { showToast(String(e)); }
+      const msg = res.Ok ? `TRIM completado en ${btn.dataset.drive}:` : (res.Output || 'Error TRIM');
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg);
+    } catch (e) {
+      if (statusEl) statusEl.textContent = String(e);
+      showToast(String(e));
+    } finally { setBusy(false); }
   }));
 }
 
@@ -2123,16 +2132,35 @@ function renderBsPrivacy(targets, issues) {
 async function runBsHealthScan() {
   if (!invoke) { showToast(t('toast_preview_only')); return; }
   const btn = document.getElementById('bs-btn-scan');
-  if (btn) btn.disabled = true;
-  showToast('Analizando salud del PC...');
+  if (btn) { btn.disabled = true; btn.textContent = 'Analizando...'; }
+  const t0 = performance.now();
+  showToast('Analizando salud del PC en paralelo (Rust + Windows)...');
   try {
-    const res = await invoke('run_health_scan');
+    const [cleanRes, res] = await Promise.all([
+      invoke('run_deep_clean_scan'),
+      invoke('run_health_scan', { skipDeepClean: true })
+    ]);
     if (res && res.Ok) {
+      if (cleanRes && cleanRes.Ok) {
+        const cats = cleanRes.Categories || [];
+        const junkMB = Math.round(((Number(cleanRes.TotalBytes) || 0) / (1024 * 1024)) * 10) / 10;
+        let junkPen = Math.min(30, Math.floor(junkMB / 100) * 3);
+        if (junkMB > 20 && junkPen < 4) junkPen = 4;
+        const pen = res.Penalties || {};
+        const score = Math.max(0, 100 - junkPen - (pen.Startup || 0) - (pen.Disk || 0) - (pen.Privacy || 0));
+        res.Score = score;
+        res.Grade = score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 55 ? 'C' : 'D';
+        res.Penalties = { ...pen, Junk: junkPen };
+        res.DeepClean = cleanRes;
+        res.Summary = { ...(res.Summary || {}), JunkBytes: cleanRes.TotalBytes, JunkMB: junkMB, JunkFiles: cleanRes.TotalFiles };
+        res.RecommendedCleanIds = cats.filter(c => !c.ReadOnly && c.DefaultChecked && ((Number(c.Bytes) || 0) > 0 || (Number(c.FileCount) || 0) > 0)).map(c => c.Id);
+      }
       renderBoostScan(res);
-      showToast(`Salud del PC: ${res.Score}/100 (Grado ${res.Grade})`);
+      const ms = Math.round(performance.now() - t0);
+      showToast(`Salud: ${res.Score}/100 (Grado ${res.Grade}) · ${ms} ms`);
     }
   } catch (e) { showToast(String(e)); }
-  finally { if (btn) btn.disabled = false; }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Analizar ahora'; } }
 }
 
 document.getElementById('bs-btn-scan')?.addEventListener('click', runBsHealthScan);
@@ -2153,12 +2181,25 @@ document.getElementById('bs-clean-apply')?.addEventListener('click', async () =>
   if (state.isBusy) { showToast(t('toast_busy')); return; }
   const ids = [...bsState.selectedClean];
   if (!ids.length) { showToast('Marca al menos una categoría.'); return; }
+  let selBytes = 0;
+  for (const c of (bsState.cleanCats || [])) {
+    if (bsState.selectedClean.has(c.Id)) selBytes += Number(c.Bytes) || 0;
+  }
+  const ok = typeof askConfirm === 'function'
+    ? await askConfirm({
+        eyebrow: 'CONFIRMAR LIMPIEZA',
+        title: `¿Limpiar ${fmtBytes(selBytes)} ahora?`,
+        body: `Se eliminarán archivos temporales mayores a 24 h en ${ids.length} categoría(s). Los archivos en uso se omiten de forma segura.`,
+        okLabel: `Limpiar ${fmtBytes(selBytes)}`
+      })
+    : true;
+  if (!ok) return;
   setBusy(true);
   try {
     const res = await invoke('run_deep_clean', { categories: ids });
     const inUseTxt = (res.InUse || 0) > 0 ? ` · ${res.InUse} en uso (omitidos)` : '';
     showToast(res.Ok ? `Limpieza lista: ${res.Deleted} eliminados · ${fmtBytes(res.FreedBytes)} liberados${inUseTxt}` : `Limpieza parcial: ${res.Deleted} ok · ${res.Failed} fallos${inUseTxt}`);
-    await runBsHealthScan();
+    await runBsFastCleanScan();
   } catch (e) { showToast(String(e)); }
   finally { setBusy(false); }
 });
@@ -2226,20 +2267,38 @@ document.getElementById('bs-btn-fix')?.addEventListener('click', async () => {
 
 document.getElementById('bs-dism-check')?.addEventListener('click', async () => {
   if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  const statusEl = document.getElementById('bs-disk-status');
+  setBusy(true);
+  if (statusEl) { statusEl.hidden = false; statusEl.textContent = 'Ejecutando DISM /CheckHealth... no cierres esta ventana.'; }
   showToast('Ejecutando DISM /CheckHealth...');
   try {
     const res = await invoke('run_integrity_check', { mode: 'CheckHealth' });
-    showToast(res.Ok ? 'DISM: sin corrupción detectada.' : (res.Output || 'DISM requiere revisión.'));
-  } catch (e) { showToast(String(e)); }
+    const msg = res.Ok ? 'DISM: sin corrupción detectada.' : (res.Output || 'DISM requiere revisión.');
+    if (statusEl) statusEl.textContent = msg;
+    showToast(msg);
+  } catch (e) {
+    if (statusEl) statusEl.textContent = String(e);
+    showToast(String(e));
+  } finally { setBusy(false); }
 });
 
 document.getElementById('bs-sfc-scan')?.addEventListener('click', async () => {
   if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  const statusEl = document.getElementById('bs-disk-status');
+  setBusy(true);
+  if (statusEl) { statusEl.hidden = false; statusEl.textContent = 'Ejecutando SFC /scannow (puede tardar varios minutos)... no cierres esta ventana.'; }
   showToast('Ejecutando SFC /scannow (puede tardar)...');
   try {
     const res = await invoke('run_integrity_check', { mode: 'SfcScan' });
-    showToast(res.Ok ? 'SFC finalizado correctamente.' : `SFC terminó con código ${res.ExitCode}`);
-  } catch (e) { showToast(String(e)); }
+    const msg = res.Ok ? 'SFC finalizado correctamente.' : `SFC terminó con código ${res.ExitCode}`;
+    if (statusEl) statusEl.textContent = msg;
+    showToast(msg);
+  } catch (e) {
+    if (statusEl) statusEl.textContent = String(e);
+    showToast(String(e));
+  } finally { setBusy(false); }
 });
 
 async function runFolderScan(mode) {

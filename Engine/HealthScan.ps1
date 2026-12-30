@@ -6,7 +6,8 @@ function Invoke-HealthScan {
         [hashtable]$DeepCleanOverrides = @{},
         [hashtable]$PrivacyPathOverrides = @{},
         [hashtable]$PrivacyRegOverrides = @{},
-        [string]$StartupBackupFile = ''
+        [string]$StartupBackupFile = '',
+        [switch]$SkipDeepClean
     )
     $engDir = $PSScriptRoot
     foreach ($mod in @('DeepClean.ps1', 'Startup.ps1', 'DiskHealth.ps1', 'PrivacyReg.ps1')) {
@@ -14,7 +15,11 @@ function Invoke-HealthScan {
         if (Test-Path -LiteralPath $p) { . $p }
     }
 
-    $deep = Get-DeepCleanAnalysis -MinAgeHours $MinAgeHours -PathOverrides $DeepCleanOverrides
+    $deep = if ($SkipDeepClean) {
+        [pscustomobject]@{ Ok = $true; MinAgeHours = $MinAgeHours; TotalBytes = [long]0; TotalFiles = 0; Categories = @() }
+    } else {
+        Get-DeepCleanAnalysis -MinAgeHours $MinAgeHours -PathOverrides $DeepCleanOverrides
+    }
     $startup = @(Get-StartupItems -BackupFile $StartupBackupFile)
     $disk = Get-DiskHealthSummary
     $privacy = Get-PrivacyAnalysis -PathOverrides $PrivacyPathOverrides -RegistryOverrides $PrivacyRegOverrides
