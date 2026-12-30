@@ -1921,8 +1921,15 @@ function renderBoostScan(scan) {
   setTxt('bs-stat-junk-sub', `${scan.Summary.JunkFiles} archivos > 24 h`);
   setTxt('bs-stat-startup', String(scan.Summary.StartupEnabledCount));
   setTxt('bs-stat-startup-sub', `${scan.Summary.StartupHighCount} de alto impacto`);
-  setTxt('bs-stat-disk', (scan.DiskHealth && !scan.DiskHealth.Ok) ? 'Desconocido' : (scan.Summary.DiskUnhealthyCount > 0 ? 'Revisar' : 'Saludable'));
-  setTxt('bs-stat-disk-sub', (scan.DiskHealth && !scan.DiskHealth.Ok) ? 'No se pudo consultar el estado de discos' : `${scan.Summary.DiskLowSpaceCount} volúmenes con poco espacio`);
+  const diskPhysOk = Boolean(scan.DiskHealth && !scan.DiskHealth.PhysicalDisksError && (scan.DiskHealth.PhysicalDisks || []).length > 0);
+  const diskLabel = (scan.DiskHealth && !scan.DiskHealth.Ok)
+    ? 'Desconocido'
+    : (scan.Summary.DiskUnhealthyCount > 0 ? 'Revisar' : (diskPhysOk ? 'Saludable' : 'Parcial'));
+  const diskSub = (scan.DiskHealth && !scan.DiskHealth.Ok)
+    ? 'No se pudo consultar el estado de discos'
+    : (diskPhysOk ? `${scan.Summary.DiskLowSpaceCount} volúmenes con poco espacio` : 'Estado SMART no disponible; revisa volúmenes');
+  setTxt('bs-stat-disk', diskLabel);
+  setTxt('bs-stat-disk-sub', diskSub);
   setTxt('bs-stat-priv', String(scan.Summary.PrivacyTraceCount + scan.Summary.RegistryIssueCount));
   setTxt('bs-stat-priv-sub', `${scan.Summary.RegistryIssueCount} entradas huérfanas de registro`);
 
@@ -2008,7 +2015,9 @@ function renderBsPrivacy(targets, issues) {
   if (!el) return;
   const rows = targets.map(tg => {
     const chk = bsState.selectedPrivacy.has(tg.Id) ? 'checked' : '';
-    return `<label class="bs-row"><span class="bs-row-main"><input type="checkbox" class="bs-priv-chk" data-id="${escapeHtml(tg.Id)}" ${chk}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? tg.NameEn : tg.Name)}</span><span class="bs-row-sub">${tg.Count} elementos detectados</span></span></span><span class="bs-badge safe">Reversible</span></label>`;
+    const isRev = tg.Id === 'run-mru' || tg.Id === 'typed-paths';
+    const badge = isRev ? '<span class="bs-badge safe">Reversible</span>' : '<span class="bs-badge">Limpieza directa</span>';
+    return `<label class="bs-row"><span class="bs-row-main"><input type="checkbox" class="bs-priv-chk" data-id="${escapeHtml(tg.Id)}" ${chk}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? tg.NameEn : tg.Name)}</span><span class="bs-row-sub">${tg.Count} elementos detectados</span></span></span>${badge}</label>`;
   });
   for (const iss of issues) {
     rows.push(`<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(iss.DisplayName)}</span><span class="bs-row-sub">${escapeHtml(iss.Reason)}</span></div><span class="bs-badge med">${escapeHtml(iss.Kind)}</span></div>`);

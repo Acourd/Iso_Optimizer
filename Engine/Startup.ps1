@@ -177,6 +177,25 @@ function Get-StartupItems {
     return @($items.ToArray() | Sort-Object @{ Expression = { -not $_.Enabled } }, @{ Expression = { switch ($_.Impact) { 'High' { 0 } 'Medium' { 1 } default { 2 } } } }, Name)
 }
 
+function Invoke-WithStartupLock {
+    param([Parameter(Mandatory)][scriptblock]$Action)
+    $mutexName = 'Local\ISOMETRY_StartupBackup_Lock'
+    $mtx = New-Object System.Threading.Mutex($false, $mutexName)
+    $acquired = $false
+    try {
+        try {
+            $acquired = $mtx.WaitOne(10000)
+        } catch [System.Threading.AbandonedMutexException] {
+            $acquired = $true
+        }
+        if (-not $acquired) { throw 'Timed out acquiring startup backup lock' }
+        & $Action
+    } finally {
+        if ($acquired) { try { $mtx.ReleaseMutex() } catch {} }
+        $mtx.Dispose()
+    }
+}
+
 function Disable-StartupItem {
     param(
         [Parameter(Mandatory)][string]$Id,
@@ -184,6 +203,7 @@ function Disable-StartupItem {
         [hashtable]$RegistryOverrides = @{},
         [hashtable]$FolderOverrides = @{}
     )
+    return (Invoke-WithStartupLock -Action {
     # Fail closed if existing backup store is corrupt/unreadable
     $existingBackups = @()
     try {
@@ -239,6 +259,7 @@ function Disable-StartupItem {
         return [pscustomobject]@{ Ok = $false; Error = $_.Exception.Message }
     }
     return [pscustomobject]@{ Ok = $true; Id = $target.Id; Name = $target.Name; Enabled = $false }
+    })
 }
 
 function Enable-StartupItem {
@@ -247,6 +268,7 @@ function Enable-StartupItem {
         [string]$BackupFile = '',
         [string[]]$ExtraAllowedLocations = @()
     )
+    return (Invoke-WithStartupLock -Action {
     $current = @()
     try { $current = @(Read-StartupBackupList -BackupFile $BackupFile) }
     catch { return [pscustomobject]@{ Ok = $false; Error = "Backup store unreadable: $($_.Exception.Message)" } }
@@ -273,10 +295,23 @@ function Enable-StartupItem {
         if (-not (Test-Path -LiteralPath $resolvedSrc -PathType Leaf)) {
             return [pscustomobject]@{ Ok = $false; Error = "Backup file missing: $resolvedSrc" }
         }
-        Move-Item -LiteralPath $resolvedSrc -Destination $target.Command -Force -ErrorAction Stop
+        $approvedDir = [IO.Path]::GetFullPath([string]$target.Location).TrimEnd('\') + '\'
+        $safeLeaf = [IO.Path]::GetFileName([string]$target.Command)
+        if ([string]::IsNullOrWhiteSpace($safeLeaf)) {
+            return [pscustomobject]@{ Ok = $false; Error = 'Invalid startup destination filename' }
+        }
+        $destPath = [IO.Path]::GetFullPath((Join-Path $approvedDir $safeLeaf))
+        if (-not $destPath.StartsWith($approvedDir, [StringComparison]::OrdinalIgnoreCase)) {
+            return [pscustomobject]@{ Ok = $false; Error = 'Restore destination escapes approved Startup folder' }
+        }
+        if (Test-Path -LiteralPath $destPath) {
+            return [pscustomobject]@{ Ok = $false; Error = "Destination already exists (refusing to overwrite): $destPath" }
+        }
+        Move-Item -LiteralPath $resolvedSrc -Destination $destPath -ErrorAction Stop
     }
 
     $remaining = @($current | Where-Object { $_.Id -ne $Id })
     Write-StartupBackupList -Items $remaining -BackupFile $BackupFile
     return [pscustomobject]@{ Ok = $true; Id = $Id; Name = [string]$target.Name; Enabled = $true }
+    })
 }
