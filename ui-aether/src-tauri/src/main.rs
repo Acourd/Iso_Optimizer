@@ -3012,17 +3012,30 @@ async fn update_winget_app(id: String) -> Result<Value, String> {
     {
         return Err("ID de paquete winget invalido.".to_string());
     }
-    let root = find_project_root()?;
-    let payload = serde_json::json!({ "id": id }).to_string();
-    let script = r#"
-. "$PWD\Engine\SoftwareHealth.ps1"
-$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
-$req = $raw | ConvertFrom-Json
-$res = Update-WingetApp -Id ([string]$req.id)
-Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
-"#;
     tauri::async_runtime::spawn_blocking(move || {
-        run_ps_json_with_payload(&root, script, Some(&payload))
+        let output = Command::new("winget.exe")
+            .args([
+                "upgrade",
+                "--id",
+                &id,
+                "--exact",
+                "--accept-source-agreements",
+                "--accept-package-agreements",
+                "--disable-interactivity",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("No se pudo ejecutar winget.exe: {}", e))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let text = if !stdout.is_empty() { stdout } else { stderr };
+        Ok(serde_json::json!({
+            "Ok": output.status.success(),
+            "Engine": "rust-native",
+            "Id": id,
+            "ExitCode": output.status.code().unwrap_or(-1),
+            "Output": text
+        }))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3069,17 +3082,29 @@ async fn run_integrity_check(mode: String) -> Result<Value, String> {
     if !allowed.contains(&mode.as_str()) {
         return Err("Modo de integridad no permitido.".to_string());
     }
-    let root = find_project_root()?;
-    let payload = serde_json::json!({ "mode": mode }).to_string();
-    let script = r#"
-. "$PWD\Engine\DiskHealth.ps1"
-$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
-$req = $raw | ConvertFrom-Json
-$res = Invoke-SystemIntegrityCheck -Mode ([string]$req.mode)
-Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
-"#;
     tauri::async_runtime::spawn_blocking(move || {
-        run_ps_json_with_payload(&root, script, Some(&payload))
+        let (exe, args): (&str, Vec<&str>) = match mode.as_str() {
+            "SfcScan" => ("sfc.exe", vec!["/scannow"]),
+            "CheckHealth" => ("dism.exe", vec!["/Online", "/Cleanup-Image", "/CheckHealth"]),
+            "ScanHealth" => ("dism.exe", vec!["/Online", "/Cleanup-Image", "/ScanHealth"]),
+            "RestoreHealth" => ("dism.exe", vec!["/Online", "/Cleanup-Image", "/RestoreHealth"]),
+            _ => return Err("Modo invalido".to_string()),
+        };
+        let output = Command::new(exe)
+            .args(&args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("No se pudo ejecutar {}: {}", exe, e))?;
+        let raw = String::from_utf8_lossy(&output.stdout).replace('\0', "");
+        let err = String::from_utf8_lossy(&output.stderr).replace('\0', "");
+        let out = if !raw.trim().is_empty() { raw.trim().to_string() } else { err.trim().to_string() };
+        Ok(serde_json::json!({
+            "Ok": output.status.success(),
+            "Engine": "rust-native",
+            "Mode": mode,
+            "ExitCode": output.status.code().unwrap_or(-1),
+            "Output": out
+        }))
     })
     .await
     .map_err(|e| e.to_string())?
