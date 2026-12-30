@@ -1891,6 +1891,8 @@ refreshData();
    ========================================================================== */
 const bsState = {
   scan: null,
+  cleanCats: [],
+  cleanFilter: 'all',
   lastPrivacyBackupId: '',
   selectedClean: new Set(),
   selectedPrivacy: new Set()
@@ -1948,20 +1950,81 @@ function updateBsFixBtn() {
   if (fixBtn) fixBtn.disabled = (bsState.selectedClean.size === 0 && bsState.selectedPrivacy.size === 0);
 }
 
+function updateBsCleanKpis() {
+  const cats = bsState.cleanCats || [];
+  let totalBytes = 0, selBytes = 0, totalFiles = 0;
+  for (const c of cats) {
+    totalBytes += Number(c.Bytes) || 0;
+    totalFiles += Number(c.FileCount) || 0;
+    if (bsState.selectedClean.has(c.Id)) selBytes += Number(c.Bytes) || 0;
+  }
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('bs-kpi-total', fmtBytes(totalBytes));
+  setTxt('bs-kpi-selected', fmtBytes(selBytes));
+  setTxt('bs-kpi-files', totalFiles.toLocaleString('es-MX'));
+}
+
 function renderBsClean(cats) {
+  if (Array.isArray(cats)) bsState.cleanCats = cats;
+  const allCats = bsState.cleanCats || [];
   const el = document.getElementById('bs-clean-list');
   if (!el) return;
-  if (!cats.length) { el.innerHTML = '<p class="ae-sub small">Sin elementos encontrados.</p>'; return; }
-  el.innerHTML = cats.map(c => {
-    const chk = bsState.selectedClean.has(c.Id) ? 'checked' : '';
+  updateBsCleanKpis();
+  const maxBytes = Math.max(1, ...allCats.map(c => Number(c.Bytes) || 0));
+  const flt = bsState.cleanFilter || 'all';
+  const filtered = allCats
+    .filter(c => {
+      if (flt === 'nonempty') return (Number(c.Bytes) || 0) > 0 || (Number(c.FileCount) || 0) > 0;
+      if (flt !== 'all') return c.Group === flt;
+      return true;
+    })
+    .slice()
+    .sort((a, b) => (Number(b.Bytes) || 0) - (Number(a.Bytes) || 0) || (Number(b.FileCount) || 0) - (Number(a.FileCount) || 0));
+
+  if (!filtered.length) {
+    el.innerHTML = '<p class="ae-sub small">No hay categorías con archivos en este filtro.</p>';
+    return;
+  }
+  el.innerHTML = filtered.map(c => {
+    const chk = bsState.selectedClean.has(c.Id);
     const dis = c.ReadOnly ? 'disabled' : '';
-    const sub = c.ReadOnly ? escapeHtml(c.Note || 'Solo lectura') : `${c.FileCount} archivos · ${fmtBytes(c.Bytes)}`;
-    return `<label class="bs-row"><span class="bs-row-main"><input type="checkbox" class="bs-clean-chk" data-id="${escapeHtml(c.Id)}" ${chk} ${dis}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? c.NameEn : c.Name)}</span><span class="bs-row-sub">${sub}</span></span></span><span class="bs-badge ${c.ReadOnly ? '' : 'safe'}">${escapeHtml(c.Risk)}</span></label>`;
+    const empty = !c.ReadOnly && (Number(c.Bytes) || 0) === 0 && (Number(c.FileCount) || 0) === 0;
+    const pct = empty ? 0 : Math.max(3, Math.round(((Number(c.Bytes) || 0) / maxBytes) * 100));
+    const sub = c.ReadOnly ? escapeHtml(c.Note || 'Solo lectura') : `${(Number(c.FileCount) || 0).toLocaleString('es-MX')} archivos${c.Note ? ' · ' + escapeHtml(c.Note) : ''}`;
+    const sizeTxt = c.ReadOnly ? (c.FileCount ? 'Detectado' : 'Limpio') : fmtBytes(c.Bytes);
+    const cls = `bs-row bs-clean-card${empty ? ' is-empty' : ''}${chk ? ' is-checked' : ''}`;
+    return `<label class="${cls}"><div class="bs-clean-top"><span class="bs-row-main"><input type="checkbox" class="bs-chk bs-clean-chk" data-id="${escapeHtml(c.Id)}" ${chk ? 'checked' : ''} ${dis}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? c.NameEn : c.Name)}</span><span class="bs-row-sub">${sub}</span></span></span><span class="bs-clean-right"><span class="bs-size">${sizeTxt}</span><span class="bs-badge ${c.ReadOnly ? '' : 'safe'}">${escapeHtml(c.Risk)}</span></span></div><div class="bs-clean-bar"><span style="width:${pct}%"></span></div></label>`;
   }).join('');
   el.querySelectorAll('.bs-clean-chk').forEach(cb => cb.addEventListener('change', () => {
+    const card = cb.closest('.bs-clean-card');
     if (cb.checked) bsState.selectedClean.add(cb.dataset.id); else bsState.selectedClean.delete(cb.dataset.id);
+    if (card) card.classList.toggle('is-checked', cb.checked);
+    updateBsCleanKpis();
     updateBsFixBtn();
   }));
+}
+
+async function runBsFastCleanScan() {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  const btn = document.getElementById('bs-clean-rescan');
+  if (btn) btn.disabled = true;
+  const list = document.getElementById('bs-clean-list');
+  if (list && !bsState.cleanCats.length) {
+    list.innerHTML = '<p class="ae-sub small">Escaneando con motor nativo Rust...</p>';
+  }
+  const t0 = performance.now();
+  try {
+    const res = await invoke('run_deep_clean_scan');
+    if (res && res.Ok) {
+      const cats = res.Categories || [];
+      bsState.selectedClean = new Set(cats.filter(c => !c.ReadOnly && c.DefaultChecked && ((Number(c.Bytes) || 0) > 0 || (Number(c.FileCount) || 0) > 0)).map(c => c.Id));
+      renderBsClean(cats);
+      updateBsFixBtn();
+      const ms = Math.round(performance.now() - t0);
+      showToast(`Escaneo Rust listo en ${ms} ms · ${fmtBytes(res.TotalBytes)} detectados`);
+    }
+  } catch (e) { showToast(String(e)); }
+  finally { if (btn) btn.disabled = false; }
 }
 
 function renderBsStartup(items) {
@@ -2051,8 +2114,16 @@ async function runBsHealthScan() {
 }
 
 document.getElementById('bs-btn-scan')?.addEventListener('click', runBsHealthScan);
-document.getElementById('bs-clean-rescan')?.addEventListener('click', runBsHealthScan);
+document.getElementById('bs-clean-rescan')?.addEventListener('click', runBsFastCleanScan);
 document.getElementById('bs-startup-refresh')?.addEventListener('click', runBsHealthScan);
+
+document.querySelectorAll('#bs-clean-filters .bs-chip').forEach(ch => {
+  ch.addEventListener('click', () => {
+    bsState.cleanFilter = ch.dataset.bsGrp || 'all';
+    document.querySelectorAll('#bs-clean-filters .bs-chip').forEach(x => x.classList.toggle('active', x === ch));
+    renderBsClean();
+  });
+});
 
 document.getElementById('bs-clean-apply')?.addEventListener('click', async () => {
   if (!invoke) { showToast(t('toast_preview_only')); return; }

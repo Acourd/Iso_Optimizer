@@ -17,8 +17,34 @@
 .bs-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
 .bs-panel-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .bs-list { display: flex; flex-direction: column; gap: 8px; }
-.bs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface-low); border: 1px solid var(--border); }
-.bs-row-main { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.bs-grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.bs-kpi-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.bs-kpi { padding: 12px 14px; border-radius: 14px; background: var(--surface-low); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.bs-kpi span { font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); font-weight: 600; }
+.bs-kpi strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; color: var(--ink); letter-spacing: -0.02em; }
+.bs-kpi.accent strong { color: var(--primary); }
+.bs-filter-row { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+.bs-chip { padding: 5px 11px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; border: 1px solid var(--border); background: var(--surface-low); color: var(--ink-muted); cursor: pointer; transition: all 0.18s var(--ease-m3); font-family: var(--font-ui); }
+.bs-chip:hover { border-color: var(--border-strong); color: var(--ink); }
+.bs-chip.active { background: var(--primary-soft); color: var(--on-primary-soft); border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
+.bs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface-low); border: 1px solid var(--border); transition: border-color 0.18s var(--ease-m3), background 0.18s var(--ease-m3); }
+.bs-row:hover { border-color: var(--border-strong); background: var(--surface-high); }
+.bs-clean-card { cursor: pointer; flex-direction: column; align-items: stretch; gap: 8px; }
+.bs-clean-card.is-empty { opacity: 0.56; }
+.bs-clean-card.is-checked { border-color: color-mix(in srgb, var(--primary) 42%, transparent); background: color-mix(in srgb, var(--primary) 5%, var(--surface-low)); }
+.bs-clean-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.bs-clean-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.bs-size { font-size: 0.88rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.bs-clean-card.is-empty .bs-size { color: var(--ink-muted); font-weight: 500; }
+.bs-clean-bar { height: 4px; border-radius: 999px; background: var(--surface-highest); overflow: hidden; }
+.bs-clean-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width 0.35s var(--ease-m3); }
+.bs-chk { appearance: none; -webkit-appearance: none; width: 18px; height: 18px; flex-shrink: 0; border-radius: 6px; border: 1.5px solid var(--border-strong); background: var(--surface); cursor: pointer; display: grid; place-content: center; transition: all 0.16s var(--ease-m3); margin-top: 2px; }
+.bs-chk::before { content: ""; width: 10px; height: 10px; transform: scale(0); transition: transform 0.14s var(--ease-m3); background: var(--on-primary); clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%); }
+.bs-chk:checked { background: var(--primary); border-color: var(--primary); }
+.bs-chk:checked::before { transform: scale(1); }
+.bs-chk:disabled { opacity: 0.35; cursor: not-allowed; }
+.bs-chk:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.bs-row-main { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1; }
 .bs-row-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bs-row-title { font-weight: 600; font-size: 0.9rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-row-sub { font-size: 0.78rem; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

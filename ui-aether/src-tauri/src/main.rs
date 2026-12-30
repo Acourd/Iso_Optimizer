@@ -2284,6 +2284,215 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 7 -Compress))
         .map_err(|e| e.to_string())?
 }
 
+fn expand_win_env(raw: &str) -> String {
+    let mut out = raw.to_string();
+    for (var, val) in [
+        ("%TEMP%", std::env::var("TEMP").unwrap_or_default()),
+        ("%WINDIR%", std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string())),
+        ("%LOCALAPPDATA%", std::env::var("LOCALAPPDATA").unwrap_or_default()),
+        ("%APPDATA%", std::env::var("APPDATA").unwrap_or_default()),
+        ("%PROGRAMDATA%", std::env::var("ProgramData").unwrap_or_default()),
+    ] {
+        if !val.is_empty() {
+            out = out.replace(var, &val);
+        }
+    }
+    out
+}
+
+fn scan_dir_stats_native(
+    path: &Path,
+    min_age_secs: u64,
+    patterns: &[String],
+    exts: &[String],
+) -> (u64, u64) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return (0, 0) };
+    if meta.file_type().is_symlink() { return (0, 0); }
+    let now = std::time::SystemTime::now();
+    let max_files: u64 = 300_000;
+    let mut files: u64 = 0;
+    let mut bytes: u64 = 0;
+
+    let matches_filter = |name: &str| -> bool {
+        if !patterns.is_empty() {
+            let nl = name.to_ascii_lowercase();
+            let hit = patterns.iter().any(|p| {
+                let pl = p.to_ascii_lowercase();
+                if let Some(rest) = pl.strip_suffix('*') {
+                    nl.starts_with(rest)
+                } else if let Some(rest) = pl.strip_prefix('*') {
+                    nl.ends_with(rest)
+                } else if let Some((pre, suf)) = pl.split_once('*') {
+                    nl.starts_with(pre) && nl.ends_with(suf)
+                } else {
+                    nl == pl
+                }
+            });
+            if !hit { return false; }
+        }
+        if !exts.is_empty() {
+            let nl = name.to_ascii_lowercase();
+            if !exts.iter().any(|e| nl.ends_with(&e.to_ascii_lowercase())) {
+                return false;
+            }
+        }
+        true
+    };
+
+    if meta.is_file() {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if matches_filter(&name) {
+            let old_enough = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
+            if old_enough {
+                return (1, meta.len());
+            }
+        }
+        return (0, 0);
+    }
+
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if files >= max_files { break; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for ent in entries.flatten() {
+            if files >= max_files { break; }
+            let p = ent.path();
+            let Ok(ft) = ent.file_type() else { continue };
+            if ft.is_symlink() { continue; }
+            if ft.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            if !ft.is_file() { continue; }
+            let name = ent.file_name().to_string_lossy().to_string();
+            if !matches_filter(&name) { continue; }
+            let Ok(m) = ent.metadata() else { continue };
+            let old_enough = m.modified().ok().and_then(|mt| now.duration_since(mt).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
+            if !old_enough { continue; }
+            files += 1;
+            bytes = bytes.saturating_add(m.len());
+        }
+    }
+    (files, bytes)
+}
+
+fn fast_analyze_deep_clean_native(root: &Path, min_age_hours: u64) -> Result<Value, String> {
+    let rules_path = root.join("Engine").join("CleanerRules.json");
+    let raw = std::fs::read_to_string(&rules_path)
+        .map_err(|e| format!("No se pudo leer CleanerRules.json: {}", e))?;
+    let rules: Vec<Value> = serde_json::from_str(&raw)
+        .map_err(|e| format!("CleanerRules.json invalido: {}", e))?;
+    let min_age_secs = min_age_hours.saturating_mul(3600);
+    let mut total_bytes: u64 = 0;
+    let mut total_files: u64 = 0;
+    let mut out_cats: Vec<Value> = Vec::new();
+    let app_root_low = root.to_string_lossy().to_ascii_lowercase();
+
+    for r in rules {
+        let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if id.is_empty() { continue; }
+        let group = r.get("group").and_then(|v| v.as_str()).unwrap_or("system");
+        let name = r.get("name").and_then(|v| v.as_str()).unwrap_or(&id);
+        let name_en = r.get("nameEn").and_then(|v| v.as_str()).unwrap_or(name);
+        let risk = r.get("risk").and_then(|v| v.as_str()).unwrap_or("Safe");
+        let default_checked = r.get("defaultChecked").and_then(|v| v.as_bool()).unwrap_or(false);
+        let read_only = r.get("readOnly").and_then(|v| v.as_bool()).unwrap_or(false);
+        let special = r.get("special").and_then(|v| v.as_str()).unwrap_or("");
+
+        if special == "win-old" {
+            let exists = Path::new("C:\\Windows.old").is_dir();
+            out_cats.push(serde_json::json!({
+                "Id": id, "Group": group, "Name": name, "NameEn": name_en,
+                "Risk": risk, "DefaultChecked": false, "ReadOnly": true,
+                "Bytes": 0, "FileCount": if exists { 1 } else { 0 },
+                "Note": if exists { "Detectado. Limpia desde Sensor de almacenamiento." } else { "No presente." }
+            }));
+            continue;
+        }
+        if special == "recycle" {
+            out_cats.push(serde_json::json!({
+                "Id": id, "Group": group, "Name": name, "NameEn": name_en,
+                "Risk": risk, "DefaultChecked": default_checked, "ReadOnly": false,
+                "Bytes": 0, "FileCount": 0,
+                "Note": "Se vacía bajo demanda (ignora filtro de 24 h)"
+            }));
+            continue;
+        }
+
+        let patterns: Vec<String> = r.get("filePatterns").and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+            .unwrap_or_default();
+        let exts: Vec<String> = r.get("extensions").and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+            .unwrap_or_default();
+
+        let mut target_paths: Vec<PathBuf> = Vec::new();
+        if let Some(cr) = r.get("chromiumRoot").and_then(|v| v.as_str()) {
+            let base = PathBuf::from(expand_win_env(cr));
+            if let Ok(ents) = std::fs::read_dir(&base) {
+                for ent in ents.flatten() {
+                    let fname = ent.file_name().to_string_lossy().to_string();
+                    if fname == "Default" || fname.starts_with("Profile ") || fname == "Guest Profile" {
+                        for sub in ["Cache\\Cache_Data", "Code Cache\\js", "GPUCache"] {
+                            let cand = ent.path().join(sub);
+                            if cand.is_dir() { target_paths.push(cand); }
+                        }
+                    }
+                }
+            }
+        } else if let Some(fr) = r.get("firefoxRoot").and_then(|v| v.as_str()) {
+            let base = PathBuf::from(expand_win_env(fr));
+            if let Ok(ents) = std::fs::read_dir(&base) {
+                for ent in ents.flatten() {
+                    let cand = ent.path().join("cache2");
+                    if cand.is_dir() { target_paths.push(cand); }
+                }
+            }
+        } else if let Some(arr) = r.get("paths").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(ps) = item.as_str() {
+                    let exp = expand_win_env(ps);
+                    if !exp.is_empty() { target_paths.push(PathBuf::from(exp)); }
+                }
+            }
+        }
+
+        let mut cat_files: u64 = 0;
+        let mut cat_bytes: u64 = 0;
+        for tp in target_paths {
+            let tpl = tp.to_string_lossy().to_ascii_lowercase();
+            if tpl.starts_with(&app_root_low) { continue; }
+            let (f, b) = scan_dir_stats_native(&tp, min_age_secs, &patterns, &exts);
+            cat_files += f;
+            cat_bytes = cat_bytes.saturating_add(b);
+        }
+        total_files += cat_files;
+        total_bytes = total_bytes.saturating_add(cat_bytes);
+        out_cats.push(serde_json::json!({
+            "Id": id, "Group": group, "Name": name, "NameEn": name_en,
+            "Risk": risk, "DefaultChecked": default_checked, "ReadOnly": read_only,
+            "Bytes": cat_bytes, "FileCount": cat_files, "Note": ""
+        }));
+    }
+
+    Ok(serde_json::json!({
+        "Ok": true,
+        "Engine": "rust-native",
+        "MinAgeHours": min_age_hours,
+        "TotalBytes": total_bytes,
+        "TotalFiles": total_files,
+        "Categories": out_cats
+    }))
+}
+
+#[tauri::command]
+async fn run_deep_clean_scan() -> Result<Value, String> {
+    let root = find_project_root()?;
+    tauri::async_runtime::spawn_blocking(move || fast_analyze_deep_clean_native(&root, 24))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn run_deep_clean(categories: Vec<String>) -> Result<Value, String> {
     if categories.is_empty() || categories.len() > 30 {
@@ -2665,6 +2874,7 @@ fn main() {
             open_win_setting,
             set_window_backdrop,
             run_health_scan,
+            run_deep_clean_scan,
             run_deep_clean,
             toggle_startup_item,
             run_privacy_clean,

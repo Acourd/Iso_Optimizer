@@ -620,7 +620,20 @@
                 <button class="ae-btn filled sm" id="bs-clean-apply">Limpiar seleccionados</button>
               </div>
             </div>
-            <div class="bs-list" id="bs-clean-list"><p class="ae-sub small">Pulsa «Analizar ahora» en Salud o «Re-escanear» para ver resultados.</p></div>
+            <div class="bs-kpi-strip" id="bs-clean-kpis">
+              <div class="bs-kpi"><span>Total detectado</span><strong id="bs-kpi-total">--</strong></div>
+              <div class="bs-kpi accent"><span>Seleccionado</span><strong id="bs-kpi-selected">--</strong></div>
+              <div class="bs-kpi"><span>Archivos &gt; 24 h</span><strong id="bs-kpi-files">--</strong></div>
+            </div>
+            <div class="bs-filter-row" id="bs-clean-filters">
+              <button type="button" class="bs-chip active" data-bs-grp="all">Todos</button>
+              <button type="button" class="bs-chip" data-bs-grp="nonempty">Con archivos</button>
+              <button type="button" class="bs-chip" data-bs-grp="system">Sistema</button>
+              <button type="button" class="bs-chip" data-bs-grp="browser">Navegadores</button>
+              <button type="button" class="bs-chip" data-bs-grp="apps">Apps</button>
+              <button type="button" class="bs-chip" data-bs-grp="gaming">Gaming</button>
+            </div>
+            <div class="bs-grid-2" id="bs-clean-list"><p class="ae-sub small">Pulsa «Re-escanear» para un análisis instantáneo (motor nativo Rust).</p></div>
           </div>
         </div>
 
