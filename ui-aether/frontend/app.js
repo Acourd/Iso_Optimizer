@@ -2515,19 +2515,39 @@ document.getElementById('bs-btn-fix')?.addEventListener('click', async () => {
   const cleanIds = [...bsState.selectedClean];
   const privIds = [...bsState.selectedPrivacy];
   if (!cleanIds.length && !privIds.length) return;
+  const ok = typeof askConfirm === 'function'
+    ? await askConfirm({
+        eyebrow: 'REPARACIÓN RÁPIDA',
+        title: `¿Aplicar ${cleanIds.length + privIds.length} categoría(s)?`,
+        body: 'Se limpiarán temporales seleccionados (>24 h) y rastros de privacidad. Los valores de registro se respaldan automáticamente antes de borrarse.',
+        okLabel: 'Aplicar reparación'
+      })
+    : true;
+  if (!ok) return;
   setBusy(true);
+  const t0 = performance.now();
   let errors = 0;
+  let freedBytes = 0;
+  let deleted = 0;
+  let inUse = 0;
+  let privCleaned = 0;
+  let backupId = '';
   try {
     if (cleanIds.length) {
       try {
-        const res = await invoke('run_deep_clean', { categories: cleanIds });
+        const res = await withActivity('Reparación rápida: limpiando temporales', () => invoke('run_deep_clean', { categories: cleanIds }));
+        freedBytes = Number(res?.FreedBytes) || 0;
+        deleted = Number(res?.Deleted) || 0;
+        inUse = Number(res?.InUse) || 0;
         if (!res || !res.Ok) errors++;
       } catch (e) { errors++; showToast(String(e)); }
     }
     if (privIds.length) {
       try {
-        const res = await invoke('run_privacy_clean', { targets: privIds });
+        const res = await withActivity('Reparación rápida: limpiando privacidad', () => invoke('run_privacy_clean', { targets: privIds }));
+        privCleaned = Number(res?.Cleaned) || 0;
         if (res && res.BackupId) {
+          backupId = res.BackupId;
           bsState.lastPrivacyBackupId = res.BackupId;
           const rb = document.getElementById('bs-priv-restore');
           if (rb) rb.hidden = false;
@@ -2535,7 +2555,24 @@ document.getElementById('bs-btn-fix')?.addEventListener('click', async () => {
         if (!res || !res.Ok) errors++;
       } catch (e) { errors++; showToast(String(e)); }
     }
-    showToast(errors === 0 ? 'Reparación rápida completada.' : `Reparación con ${errors} advertencia(s). Revisa resultados.`);
+    const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
+    showResultModal({
+      eyebrow: errors === 0 ? 'REPARACIÓN COMPLETADA' : 'REPARACIÓN PARCIAL',
+      title: errors === 0 ? `${fmtBytes(freedBytes)} liberados` : `Completado con ${errors} aviso(s)`,
+      subtitle: 'Tu equipo fue analizado y limpiado de forma segura.',
+      warn: errors > 0,
+      stats: [
+        { label: 'Eliminados', value: deleted.toLocaleString('es-MX') },
+        { label: 'Privacidad', value: String(privCleaned) },
+        { label: 'En uso', value: inUse.toLocaleString('es-MX') },
+        { label: 'Tiempo', value: secs }
+      ],
+      onUndo: backupId ? async () => {
+        const rr = await invoke('restore_privacy_backup', { backupId });
+        showToast(rr.Ok ? `Respaldo restaurado (${rr.Restored} valores)` : (rr.Error || 'Error al restaurar'));
+        await runBsHealthScan();
+      } : null
+    });
     await runBsHealthScan();
   } finally { setBusy(false); }
 });
@@ -2548,10 +2585,18 @@ document.getElementById('bs-dism-check')?.addEventListener('click', async () => 
   if (statusEl) { statusEl.hidden = false; statusEl.textContent = 'Ejecutando DISM /CheckHealth... no cierres esta ventana.'; }
   showToast('Ejecutando DISM /CheckHealth...');
   try {
+    const t0 = performance.now();
     const res = await withActivity('DISM /CheckHealth', () => invoke('run_integrity_check', { mode: 'CheckHealth' }));
+    const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
     const msg = res.Ok ? 'DISM: sin corrupción detectada.' : (res.Output || 'DISM requiere revisión.');
     if (statusEl) statusEl.textContent = msg;
-    showToast(msg);
+    showResultModal({
+      eyebrow: res.Ok ? 'INTEGRIDAD OK' : 'REVISIÓN NECESARIA',
+      title: res.Ok ? 'Imagen de Windows sana' : 'DISM detectó avisos',
+      subtitle: msg,
+      warn: !res.Ok,
+      stats: [{ label: 'Herramienta', value: 'DISM' }, { label: 'Código', value: String(res.ExitCode ?? 0) }, { label: 'Tiempo', value: secs }]
+    });
   } catch (e) {
     if (statusEl) statusEl.textContent = String(e);
     showToast(String(e));
@@ -2566,10 +2611,18 @@ document.getElementById('bs-sfc-scan')?.addEventListener('click', async () => {
   if (statusEl) { statusEl.hidden = false; statusEl.textContent = 'Ejecutando SFC /scannow (puede tardar varios minutos)... no cierres esta ventana.'; }
   showToast('Ejecutando SFC /scannow (puede tardar)...');
   try {
+    const t0 = performance.now();
     const res = await withActivity('SFC /scannow (sistema)', () => invoke('run_integrity_check', { mode: 'SfcScan' }));
+    const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
     const msg = res.Ok ? 'SFC finalizado correctamente.' : `SFC terminó con código ${res.ExitCode}`;
     if (statusEl) statusEl.textContent = msg;
-    showToast(msg);
+    showResultModal({
+      eyebrow: res.Ok ? 'SFC COMPLETADO' : 'REVISIÓN NECESARIA',
+      title: res.Ok ? 'Archivos del sistema verificados' : 'SFC terminó con avisos',
+      subtitle: msg,
+      warn: !res.Ok,
+      stats: [{ label: 'Herramienta', value: 'SFC' }, { label: 'Código', value: String(res.ExitCode ?? 0) }, { label: 'Tiempo', value: secs }]
+    });
   } catch (e) {
     if (statusEl) statusEl.textContent = String(e);
     showToast(String(e));
@@ -2625,6 +2678,8 @@ async function runAppsHealthScan() {
     const rows = [];
     if (res?.Updates && !res.Updates.Available) {
       rows.push('<p class="ae-sub small">winget no está disponible en este equipo.</p>');
+    } else if (res?.Updates && res.Updates.Available && !res.Updates.Ok) {
+      rows.push(`<p class="ae-sub small">No se pudo consultar winget: ${escapeHtml(res.Updates.Error || 'error desconocido')}</p>`);
     } else if (updates.length) {
       for (const u of updates) {
         rows.push(`<div class="bs-row bs-st-card"><div class="bs-st-top"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(u.Name)}</span><span class="bs-row-sub">${escapeHtml(u.Id)} · ${escapeHtml(u.CurrentVersion)} → ${escapeHtml(u.AvailableVersion)}</span></div><button type="button" class="ae-btn tonal sm bs-wg-upd" data-id="${escapeHtml(u.Id)}">Actualizar</button></div></div>`);

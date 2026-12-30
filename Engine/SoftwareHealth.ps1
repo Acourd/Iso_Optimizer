@@ -8,6 +8,17 @@ function Get-WingetOutdatedApps {
     }
     try {
         $raw = & $wg.Source upgrade --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+        $code = $LASTEXITCODE
+        # 0 = OK; -1978335212 (0x8A150014) = no applicable updates found
+        if ($code -ne 0 -and $code -ne -1978335212) {
+            return [pscustomobject]@{
+                Ok = $false
+                Available = $true
+                ExitCode = $code
+                Error = "winget exited with code $code"
+                Apps = @()
+            }
+        }
         $lines = @($raw -split "`r?`n")
         $apps = New-Object System.Collections.ArrayList
         $headerFound = $false
@@ -148,15 +159,35 @@ function Repair-WindowsUpdate {
             Rename-Item -LiteralPath $sdPath -NewName (Split-Path $backupPath -Leaf) -ErrorAction Stop
             $renamed = $true
         }
-        foreach ($svc in $services) {
-            try { Start-Service -Name $svc -ErrorAction Stop } catch {}
+        $failedServices = New-Object System.Collections.ArrayList
+        foreach ($svc in $stopped) {
+            try {
+                Start-Service -Name $svc -ErrorAction Stop
+                $post = Get-Service -Name $svc -ErrorAction SilentlyContinue
+                if (-not $post -or $post.Status -ne 'Running') {
+                    [void]$failedServices.Add($svc)
+                }
+            } catch {
+                [void]$failedServices.Add($svc)
+            }
+        }
+        if ($failedServices.Count -gt 0) {
+            return [pscustomobject]@{
+                Ok = $false
+                WhatIf = $false
+                Renamed = $renamed
+                BackupPath = if ($renamed) { $backupPath } else { '' }
+                FailedServices = @($failedServices.ToArray())
+                Message = "Cache reset, but failed to restart: $($failedServices -join ', ')"
+            }
         }
         return [pscustomobject]@{
             Ok = $true
             WhatIf = $false
             Renamed = $renamed
             BackupPath = if ($renamed) { $backupPath } else { '' }
-            Message = 'Windows Update components reset safely. Previous cache preserved as backup.'
+            FailedServices = @()
+            Message = 'Windows Update components reset and services verified running. Previous cache preserved as backup.'
         }
     } catch {
         foreach ($svc in $stopped) {

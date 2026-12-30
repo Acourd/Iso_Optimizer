@@ -2308,14 +2308,63 @@ fn expand_win_env(raw: &str) -> String {
     out
 }
 
+fn is_reparse_point(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    match std::fs::symlink_metadata(path) {
+        Ok(m) => m.file_type().is_symlink() || (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0,
+        Err(_) => false,
+    }
+}
+
+fn has_reparse_ancestor(path: &Path) -> bool {
+    for anc in path.ancestors() {
+        if anc.exists() && is_reparse_point(anc) {
+            return true;
+        }
+    }
+    false
+}
+
+fn normalize_win_path_lower(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+fn is_within_dir(child: &Path, parent: &Path) -> bool {
+    let c = normalize_win_path_lower(child);
+    let p = normalize_win_path_lower(parent);
+    if p.is_empty() {
+        return false;
+    }
+    c == p || c.starts_with(&format!("{}\\", p))
+}
+
+fn is_drive_root(path: &Path) -> bool {
+    let norm = normalize_win_path_lower(path);
+    if norm.len() == 2 && norm.as_bytes()[0].is_ascii_alphabetic() && norm.as_bytes()[1] == b':' {
+        return true;
+    }
+    match path.ancestors().last() {
+        Some(last) => normalize_win_path_lower(last) == norm,
+        None => false,
+    }
+}
+
 fn scan_dir_stats_native(
     path: &Path,
     min_age_secs: u64,
     patterns: &[String],
     exts: &[String],
+    app_root: &Path,
 ) -> (u64, u64) {
+    if is_drive_root(path) || has_reparse_ancestor(path) || is_within_dir(path, app_root) {
+        return (0, 0);
+    }
     let Ok(meta) = std::fs::symlink_metadata(path) else { return (0, 0) };
-    if meta.file_type().is_symlink() { return (0, 0); }
+    if is_reparse_point(path) { return (0, 0); }
     let now = std::time::SystemTime::now();
     let max_files: u64 = 300_000;
     let mut files: u64 = 0;
@@ -2365,6 +2414,7 @@ fn scan_dir_stats_native(
         for ent in entries.flatten() {
             if files >= max_files { break; }
             let p = ent.path();
+            if is_reparse_point(&p) || is_within_dir(&p, app_root) { continue; }
             let Ok(ft) = ent.file_type() else { continue };
             if ft.is_symlink() { continue; }
             if ft.is_dir() {
@@ -2468,9 +2518,8 @@ fn fast_analyze_deep_clean_native(root: &Path, min_age_hours: u64) -> Result<Val
         let mut cat_files: u64 = 0;
         let mut cat_bytes: u64 = 0;
         for tp in target_paths {
-            let tpl = tp.to_string_lossy().to_ascii_lowercase();
-            if tpl.starts_with(&app_root_low) { continue; }
-            let (f, b) = scan_dir_stats_native(&tp, min_age_secs, &patterns, &exts);
+            if is_drive_root(&tp) || has_reparse_ancestor(&tp) || is_within_dir(&tp, root) { continue; }
+            let (f, b) = scan_dir_stats_native(&tp, min_age_secs, &patterns, &exts, root);
             cat_files += f;
             cat_bytes = cat_bytes.saturating_add(b);
         }
@@ -2506,11 +2555,14 @@ fn collect_clean_targets_native(
     min_age_secs: u64,
     patterns: &[String],
     exts: &[String],
-    app_root_low: &str,
+    app_root: &Path,
 ) -> Vec<(PathBuf, u64)> {
     let mut out = Vec::new();
+    if is_drive_root(path) || has_reparse_ancestor(path) || is_within_dir(path, app_root) {
+        return out;
+    }
     let Ok(meta) = std::fs::symlink_metadata(path) else { return out };
-    if meta.file_type().is_symlink() { return out; }
+    if is_reparse_point(path) { return out; }
     let now = std::time::SystemTime::now();
     let max_files: usize = 300_000;
 
@@ -2549,7 +2601,7 @@ fn collect_clean_targets_native(
         for ent in entries.flatten() {
             if out.len() >= max_files { break; }
             let p = ent.path();
-            if p.to_string_lossy().to_ascii_lowercase().starts_with(app_root_low) { continue; }
+            if is_reparse_point(&p) || is_within_dir(&p, app_root) { continue; }
             let Ok(ft) = ent.file_type() else { continue };
             if ft.is_symlink() { continue; }
             if ft.is_dir() { stack.push(p); continue; }
@@ -2628,9 +2680,8 @@ fn fast_deep_clean_native(
         }
 
         for tp in target_paths {
-            let tpl = tp.to_string_lossy().to_ascii_lowercase();
-            if tpl.starts_with(&app_root_low) { continue; }
-            to_delete.extend(collect_clean_targets_native(&tp, min_age_secs, &patterns, &exts, &app_root_low));
+            if is_drive_root(&tp) || has_reparse_ancestor(&tp) || is_within_dir(&tp, root) { continue; }
+            to_delete.extend(collect_clean_targets_native(&tp, min_age_secs, &patterns, &exts, root));
         }
     }
 
@@ -2648,6 +2699,10 @@ fn fast_deep_clean_native(
 
     for (path, len) in to_delete {
         done += 1;
+        if has_reparse_ancestor(&path) || is_within_dir(&path, root) {
+            in_use += 1;
+            continue;
+        }
         match std::fs::remove_file(&path) {
             Ok(_) => {
                 deleted += 1;
@@ -2838,6 +2893,9 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
 
 fn files_equal_streaming(a: &Path, b: &Path) -> bool {
     use std::io::Read;
+    if is_reparse_point(a) || is_reparse_point(b) {
+        return false;
+    }
     let Ok(mut fa) = std::fs::File::open(a) else { return false };
     let Ok(mut fb) = std::fs::File::open(b) else { return false };
     let mut ba = [0u8; 65536];
@@ -2852,9 +2910,12 @@ fn files_equal_streaming(a: &Path, b: &Path) -> bool {
 }
 
 fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String> {
+    if has_reparse_ancestor(root_path) || is_reparse_point(root_path) {
+        return Err("Ruta invalida o enlace simbolico/reparse bloqueado.".to_string());
+    }
     let meta = std::fs::symlink_metadata(root_path)
         .map_err(|e| format!("Carpeta no accesible: {}", e))?;
-    if meta.file_type().is_symlink() || !meta.is_dir() {
+    if !meta.is_dir() {
         return Err("Ruta invalida o enlace simbolico bloqueado.".to_string());
     }
     let max_files: usize = 25_000;
@@ -2869,14 +2930,15 @@ fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String
             let Ok(entries) = std::fs::read_dir(&dir) else { continue };
             for ent in entries.flatten() {
                 if scanned >= max_files { break; }
-                let Ok(m) = std::fs::symlink_metadata(ent.path()) else { continue };
-                if m.file_type().is_symlink() { continue; }
-                if m.is_dir() { stack.push(ent.path()); continue; }
+                let ep = ent.path();
+                if is_reparse_point(&ep) { continue; }
+                let Ok(m) = std::fs::symlink_metadata(&ep) else { continue };
+                if m.is_dir() { stack.push(ep); continue; }
                 if !m.is_file() { continue; }
                 scanned += 1;
                 if m.len() >= min_bytes {
                     let name = ent.file_name().to_string_lossy().to_string();
-                    let full = ent.path().to_string_lossy().to_string();
+                    let full = ep.to_string_lossy().to_string();
                     found.push((m.len(), name, full));
                 }
             }
@@ -2912,12 +2974,13 @@ fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         for ent in entries.flatten() {
             if scanned >= max_files { break; }
-            let Ok(m) = std::fs::symlink_metadata(ent.path()) else { continue };
-            if m.file_type().is_symlink() { continue; }
-            if m.is_dir() { stack.push(ent.path()); continue; }
+            let ep = ent.path();
+            if is_reparse_point(&ep) { continue; }
+            let Ok(m) = std::fs::symlink_metadata(&ep) else { continue };
+            if m.is_dir() { stack.push(ep); continue; }
             if !m.is_file() || m.len() < min_bytes { continue; }
             scanned += 1;
-            by_size.entry(m.len()).or_default().push(ent.path());
+            by_size.entry(m.len()).or_default().push(ep);
         }
     }
 
@@ -3853,5 +3916,47 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
             .expect("valid custom guid");
         assert!(del.contains("powercfg /setactive $balanced"));
         assert!(del.contains("powercfg /delete $target"));
+    }
+
+    #[test]
+    fn clean_ps_stderr_strips_clixml_and_extracts_error_text() {
+        let raw = "#< CLIXML\n<Objs Version=\"1.1.0.1\"><Obj S=\"progress\"></Obj><S S=\"Error\">Join-Path : Drive not found._x000D__x000A_</S><S S=\"Error\">+ line 48_x000D__x000A_</S><S S=\"Error\">En C:\\test.ps1:48_x000D__x000A_</S></Objs>";
+        let cleaned = clean_ps_stderr(raw);
+        assert!(cleaned.contains("Drive not found."));
+        assert!(!cleaned.contains("CLIXML"));
+        assert!(!cleaned.contains("+ line 48"));
+        assert!(!cleaned.contains("En C:\\test.ps1"));
+    }
+
+    #[test]
+    fn path_containment_is_component_aware_and_blocks_drive_roots() {
+        assert!(is_within_dir(Path::new(r"C:\App\Engine\Core.ps1"), Path::new(r"C:\App")));
+        assert!(!is_within_dir(Path::new(r"C:\App2\file.tmp"), Path::new(r"C:\App")));
+        assert!(is_drive_root(Path::new(r"C:\")));
+        assert!(is_drive_root(Path::new(r"C:")));
+        assert!(!is_drive_root(Path::new(r"C:\Windows\Temp")));
+    }
+
+    #[test]
+    fn fast_scan_folder_native_finds_large_and_exact_duplicates() {
+        let dir = std::env::temp_dir().join("isometry_rust_scan_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        let dup_data = vec![42u8; 70_000];
+        let uniq_data = vec![99u8; 70_000];
+        std::fs::write(dir.join("a.bin"), &dup_data).expect("write a");
+        std::fs::write(dir.join("b.bin"), &dup_data).expect("write b");
+        std::fs::write(dir.join("c.bin"), &uniq_data).expect("write c");
+
+        let res = fast_scan_folder_native(&dir, "duplicates").expect("duplicate scan");
+        assert_eq!(res["Ok"].as_bool(), Some(true));
+        assert_eq!(res["GroupCount"].as_u64(), Some(1));
+        assert_eq!(res["ReclaimableBytes"].as_u64(), Some(70_000));
+
+        let large_res = fast_scan_folder_native(&dir, "large").expect("large scan");
+        assert_eq!(large_res["Ok"].as_bool(), Some(true));
+        assert_eq!(large_res["Count"].as_u64(), Some(0));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
