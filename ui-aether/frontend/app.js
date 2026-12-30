@@ -1950,9 +1950,18 @@ document.getElementById('bs-result-backdrop')?.addEventListener('click', (e) => 
   if (e.target.id === 'bs-result-backdrop') closeResultModal();
 });
 document.getElementById('bs-result-undo')?.addEventListener('click', async () => {
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
   const fn = bsResultUndoFn;
   closeResultModal();
-  if (fn) await fn();
+  if (!fn) return;
+  setBusy(true);
+  try {
+    await fn();
+  } catch (e) {
+    showToast(String(e));
+  } finally {
+    setBusy(false);
+  }
 });
 
 function switchBsTab(target) {
@@ -2091,6 +2100,28 @@ function renderBoostScan(scan) {
   renderBsStartup(scan.Startup || []);
   renderBsDisk(scan.DiskHealth || { PhysicalDisks: [], Volumes: [] });
   renderBsPrivacy(scan.Privacy?.Targets || [], scan.RegistryIssues?.Issues || []);
+
+  // Reveal Disk & Privacy wrappers so Quick Repair preselections are always inspectable
+  const diskEmpty = document.getElementById('bs-disk-empty');
+  const diskBox = document.getElementById('bs-disk-results');
+  if (diskEmpty) diskEmpty.hidden = true;
+  if (diskBox) diskBox.hidden = false;
+
+  const privEmpty = document.getElementById('bs-priv-empty');
+  const privBox = document.getElementById('bs-priv-results');
+  if (privEmpty) privEmpty.hidden = true;
+  if (privBox) privBox.hidden = false;
+  setTxt('bs-priv-kpi-traces', scan.Privacy?.TotalItems || 0);
+  setTxt('bs-priv-kpi-sel', bsState.selectedPrivacy.size);
+  setTxt('bs-priv-kpi-reg', (scan.RegistryIssues?.Issues || []).length);
+  const privCleanBtn = document.getElementById('bs-priv-clean');
+  if (privCleanBtn) {
+    const canCleanPriv = bsState.selectedPrivacy.size > 0;
+    privCleanBtn.disabled = !canCleanPriv;
+    privCleanBtn.classList.toggle('filled', canCleanPriv);
+    privCleanBtn.classList.toggle('ghost', !canCleanPriv);
+    privCleanBtn.textContent = canCleanPriv ? `Limpiar (${bsState.selectedPrivacy.size})` : 'Limpiar seleccionados';
+  }
 }
 
 function updateBsFixBtn() {
@@ -2427,11 +2458,15 @@ document.getElementById('bs-clean-apply')?.addEventListener('click', async () =>
   for (const c of (bsState.cleanCats || [])) {
     if (bsState.selectedClean.has(c.Id)) selBytes += Number(c.Bytes) || 0;
   }
+  const hasRecycle = ids.includes('win-recycle');
+  const recycleNote = hasRecycle
+    ? ' Incluye Papelera de reciclaje: se vaciará por completo, sin filtro de 24 h (incluyendo archivos eliminados recientemente).'
+    : '';
   const ok = typeof askConfirm === 'function'
     ? await askConfirm({
         eyebrow: 'CONFIRMAR LIMPIEZA',
         title: `¿Limpiar ${fmtBytes(selBytes)} ahora?`,
-        body: `Se eliminarán archivos temporales mayores a 24 h en ${ids.length} categoría(s). Los archivos en uso se omiten de forma segura.`,
+        body: `Se eliminarán archivos temporales mayores a 24 h en ${ids.length} categoría(s). Los archivos en uso se omiten de forma segura.${recycleNote}`,
         okLabel: `Limpiar ${fmtBytes(selBytes)}`
       })
     : true;
@@ -2515,11 +2550,15 @@ document.getElementById('bs-btn-fix')?.addEventListener('click', async () => {
   const cleanIds = [...bsState.selectedClean];
   const privIds = [...bsState.selectedPrivacy];
   if (!cleanIds.length && !privIds.length) return;
+  const hasRecycleFix = cleanIds.includes('win-recycle');
+  const recycleNoteFix = hasRecycleFix
+    ? ' Incluye Papelera de reciclaje: se vaciará por completo, sin filtro de 24 h (incluyendo archivos eliminados recientemente).'
+    : '';
   const ok = typeof askConfirm === 'function'
     ? await askConfirm({
         eyebrow: 'REPARACIÓN RÁPIDA',
         title: `¿Aplicar ${cleanIds.length + privIds.length} categoría(s)?`,
-        body: 'Se limpiarán temporales seleccionados (>24 h) y rastros de privacidad. Los valores de registro se respaldan automáticamente antes de borrarse.',
+        body: `Se limpiarán temporales seleccionados (>24 h) y rastros de privacidad. Los valores de registro se respaldan automáticamente antes de borrarse.${recycleNoteFix}`,
         okLabel: 'Aplicar reparación'
       })
     : true;
@@ -2588,12 +2627,13 @@ document.getElementById('bs-dism-check')?.addEventListener('click', async () => 
     const t0 = performance.now();
     const res = await withActivity('DISM /CheckHealth', () => invoke('run_integrity_check', { mode: 'CheckHealth' }));
     const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
-    const msg = res.Ok ? 'DISM: sin corrupción detectada.' : (res.Output || 'DISM requiere revisión.');
-    if (statusEl) statusEl.textContent = msg;
+    const rawOut = String(res.Output || '').trim();
+    const shortOut = rawOut.length > 320 ? rawOut.slice(0, 320) + '...' : (rawOut || `Código de salida: ${res.ExitCode ?? 0}`);
+    if (statusEl) statusEl.textContent = shortOut;
     showResultModal({
-      eyebrow: res.Ok ? 'INTEGRIDAD OK' : 'REVISIÓN NECESARIA',
-      title: res.Ok ? 'Imagen de Windows sana' : 'DISM detectó avisos',
-      subtitle: msg,
+      eyebrow: res.Ok ? 'DISM FINALIZADO' : 'DISM CON ERROR',
+      title: res.Ok ? 'DISM /CheckHealth finalizado' : 'DISM terminó con error',
+      subtitle: shortOut,
       warn: !res.Ok,
       stats: [{ label: 'Herramienta', value: 'DISM' }, { label: 'Código', value: String(res.ExitCode ?? 0) }, { label: 'Tiempo', value: secs }]
     });
@@ -2614,12 +2654,13 @@ document.getElementById('bs-sfc-scan')?.addEventListener('click', async () => {
     const t0 = performance.now();
     const res = await withActivity('SFC /scannow (sistema)', () => invoke('run_integrity_check', { mode: 'SfcScan' }));
     const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
-    const msg = res.Ok ? 'SFC finalizado correctamente.' : `SFC terminó con código ${res.ExitCode}`;
-    if (statusEl) statusEl.textContent = msg;
+    const rawOut = String(res.Output || '').trim();
+    const shortOut = rawOut.length > 320 ? rawOut.slice(0, 320) + '...' : (rawOut || `Código de salida: ${res.ExitCode ?? 0}`);
+    if (statusEl) statusEl.textContent = shortOut;
     showResultModal({
-      eyebrow: res.Ok ? 'SFC COMPLETADO' : 'REVISIÓN NECESARIA',
-      title: res.Ok ? 'Archivos del sistema verificados' : 'SFC terminó con avisos',
-      subtitle: msg,
+      eyebrow: res.Ok ? 'SFC FINALIZADO' : 'SFC CON ERROR',
+      title: res.Ok ? 'SFC /scannow finalizado' : 'SFC terminó con error',
+      subtitle: shortOut,
       warn: !res.Ok,
       stats: [{ label: 'Herramienta', value: 'SFC' }, { label: 'Código', value: String(res.ExitCode ?? 0) }, { label: 'Tiempo', value: secs }]
     });

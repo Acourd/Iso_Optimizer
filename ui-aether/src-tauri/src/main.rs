@@ -2444,7 +2444,6 @@ fn fast_analyze_deep_clean_native(root: &Path, min_age_hours: u64) -> Result<Val
     let mut total_bytes: u64 = 0;
     let mut total_files: u64 = 0;
     let mut out_cats: Vec<Value> = Vec::new();
-    let app_root_low = root.to_string_lossy().to_ascii_lowercase();
 
     for r in rules {
         let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -2630,7 +2629,6 @@ fn fast_deep_clean_native(
     let rules: Vec<Value> = serde_json::from_str(&raw)
         .map_err(|e| format!("CleanerRules.json invalido: {}", e))?;
     let min_age_secs = min_age_hours.saturating_mul(3600);
-    let app_root_low = root.to_string_lossy().to_ascii_lowercase();
 
     let mut to_delete: Vec<(PathBuf, u64)> = Vec::new();
     let mut recycle_selected = false;

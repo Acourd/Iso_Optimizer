@@ -130,6 +130,23 @@ function Get-InstalledAppsHealth {
     }
 }
 
+function Restore-WindowsUpdateServices {
+    param([string[]]$ServiceNames = @())
+    $failedServices = New-Object System.Collections.ArrayList
+    foreach ($svc in @($ServiceNames)) {
+        try {
+            Start-Service -Name $svc -ErrorAction Stop
+            $post = Get-Service -Name $svc -ErrorAction SilentlyContinue
+            if (-not $post -or $post.Status -ne 'Running') {
+                [void]$failedServices.Add($svc)
+            }
+        } catch {
+            [void]$failedServices.Add($svc)
+        }
+    }
+    return @($failedServices.ToArray())
+}
+
 function Repair-WindowsUpdate {
     param([switch]$WhatIf)
     $winDir = if ($env:WINDIR) { $env:WINDIR } else { 'C:\Windows' }
@@ -159,25 +176,14 @@ function Repair-WindowsUpdate {
             Rename-Item -LiteralPath $sdPath -NewName (Split-Path $backupPath -Leaf) -ErrorAction Stop
             $renamed = $true
         }
-        $failedServices = New-Object System.Collections.ArrayList
-        foreach ($svc in $stopped) {
-            try {
-                Start-Service -Name $svc -ErrorAction Stop
-                $post = Get-Service -Name $svc -ErrorAction SilentlyContinue
-                if (-not $post -or $post.Status -ne 'Running') {
-                    [void]$failedServices.Add($svc)
-                }
-            } catch {
-                [void]$failedServices.Add($svc)
-            }
-        }
+        $failedServices = @(Restore-WindowsUpdateServices -ServiceNames @($stopped.ToArray()))
         if ($failedServices.Count -gt 0) {
             return [pscustomobject]@{
                 Ok = $false
                 WhatIf = $false
                 Renamed = $renamed
                 BackupPath = if ($renamed) { $backupPath } else { '' }
-                FailedServices = @($failedServices.ToArray())
+                FailedServices = $failedServices
                 Message = "Cache reset, but failed to restart: $($failedServices -join ', ')"
             }
         }
@@ -190,14 +196,17 @@ function Repair-WindowsUpdate {
             Message = 'Windows Update components reset and services verified running. Previous cache preserved as backup.'
         }
     } catch {
-        foreach ($svc in $stopped) {
-            try { Start-Service -Name $svc -ErrorAction SilentlyContinue } catch {}
+        $failedServices = @(Restore-WindowsUpdateServices -ServiceNames @($stopped.ToArray()))
+        $errMsg = $_.Exception.Message
+        if ($failedServices.Count -gt 0) {
+            $errMsg = "$errMsg | Failed to restart services: $($failedServices -join ', ')"
         }
         return [pscustomobject]@{
             Ok = $false
             WhatIf = $false
             BackupPath = ''
-            Message = $_.Exception.Message
+            FailedServices = $failedServices
+            Message = $errMsg
         }
     }
 }
