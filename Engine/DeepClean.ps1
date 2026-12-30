@@ -302,7 +302,7 @@ function Invoke-DeepClean {
         $files = @(Get-DeepCleanCategoryFiles -CategoryId $catId -Paths @($pathMap[$catId]) -MinAgeHours $MinAgeHours)
         foreach ($f in $files) {
             if ($WhatIf) {
-                $catDel++; $catBytes += [long]$f.Length
+                $catDel++; $deleted++; $catBytes += [long]$f.Length; $freedBytes += [long]$f.Length
                 continue
             }
             try {

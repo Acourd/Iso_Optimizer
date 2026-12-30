@@ -60,13 +60,28 @@ try {
     if ($disRes.Ok -and -not $stillActive) { Ok 'Startup Manager disables non-critical item with backup' }
     else { Bad 'Startup Manager disable failed' }
 
-    $enRes = Enable-StartupItem -Id $discord.Id -BackupFile $backupJson
+    $enRes = Enable-StartupItem -Id $discord.Id -BackupFile $backupJson -ExtraAllowedLocations @($testRunKey)
     $restoredVal = (Get-ItemProperty -LiteralPath $testRunKey -Name 'DiscordTest' -ErrorAction Stop).DiscordTest
     if ($enRes.Ok -and $restoredVal -eq '"C:\Fake\Discord.exe" --start-minimized') {
         Ok 'Startup Manager restores exact original command'
     } else {
         Bad "Startup Manager restore mismatch: $restoredVal"
     }
+
+    # Negative test: corrupt backup JSON must fail closed (refuse to overwrite)
+    $corruptFile = Join-Path $script:TestSandbox 'corrupt_startup.json'
+    [IO.File]::WriteAllText($corruptFile, '{not-valid-json')
+    $corruptRes = Disable-StartupItem -Id $discord.Id -BackupFile $corruptFile -RegistryOverrides @{ TEST_RUN = $testRunKey } -FolderOverrides @{}
+    if (-not $corruptRes.Ok -and $corruptRes.Error -match 'unreadable') {
+        Ok 'Startup Manager fails closed on corrupt backup JSON'
+    } else {
+        Bad "Startup Manager failed to reject corrupt JSON: $($corruptRes.Error)"
+    }
+
+    # Negative test: disallow restore outside allowlist
+    $badLocRes = Enable-StartupItem -Id 'deadbeef12345678' -BackupFile $backupJson
+    if (-not $badLocRes.Ok) { Ok 'Startup Manager blocks restoring missing/untrusted id' }
+    else { Bad 'Startup Manager allowed restoring nonexistent id' }
 
     # 3. DiskHealth: large files & duplicate detection by SHA-256
     $dhDir = Join-Path $script:TestSandbox 'diskhealth'
@@ -108,13 +123,26 @@ try {
     } else {
         Bad "PrivacyReg clean unexpected: ok=$($privClean.Ok) cleaned=$($privClean.Cleaned) id=$($privClean.BackupId)"
     }
-    $privRestore = Restore-RegistryBackup -BackupId $privClean.BackupId -BackupDir $privDir
+    $privRestore = Restore-RegistryBackup -BackupId $privClean.BackupId -BackupDir $privDir -AllowedExtraPaths @($privMruKey)
     $restoredMru = (Get-ItemProperty -LiteralPath $privMruKey -Name 'a' -ErrorAction Stop).a
     if ($privRestore.Ok -and $restoredMru -eq 'notepad\1') {
         Ok 'PrivacyReg restores registry backup accurately'
     } else {
         Bad "PrivacyReg restore failed: $restoredMru"
     }
+
+    # Negative tests: traversal BackupId & unknown privacy target & nonexistent disk folder
+    $badBackup = Restore-RegistryBackup -BackupId '../../evil' -BackupDir $privDir
+    if (-not $badBackup.Ok) { Ok 'PrivacyReg blocks BackupId traversal' }
+    else { Bad 'PrivacyReg allowed traversal BackupId' }
+
+    $badTarget = Invoke-PrivacyClean -Targets @('not-real-target') -BackupDir $privDir
+    if (-not $badTarget.Ok) { Ok 'PrivacyReg rejects unknown target' }
+    else { Bad 'PrivacyReg silently accepted unknown target' }
+
+    $badFolder = Find-LargeFiles -Path (Join-Path $script:TestSandbox 'does_not_exist_xyz')
+    if (-not $badFolder.Ok) { Ok 'DiskHealth fails cleanly on nonexistent folder' }
+    else { Bad 'DiskHealth did not fail on nonexistent folder' }
 
     # 5. HealthScan coordinator
     $scan = Invoke-HealthScan -MinAgeHours 24 -DeepCleanOverrides @{ 'win-temp' = @($dcDir) } -PrivacyPathOverrides @{ 'recent-docs' = $privRecent } -PrivacyRegOverrides @{ 'run-mru' = $privMruKey } -StartupBackupFile $backupJson

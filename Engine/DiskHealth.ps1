@@ -3,6 +3,8 @@
 function Get-DiskHealthSummary {
     $volumes = New-Object System.Collections.ArrayList
     $physical = @()
+    $physErr = ''
+    $volErr = ''
     try {
         $physical = @(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
             [pscustomobject]@{
@@ -14,7 +16,7 @@ function Get-DiskHealthSummary {
                 SizeGB = [Math]::Round(([double]$_.Size / 1GB), 1)
             }
         })
-    } catch {}
+    } catch { $physErr = $_.Exception.Message }
 
     try {
         $drives = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop)
@@ -32,14 +34,17 @@ function Get-DiskHealthSummary {
                 LowSpace = ($size -gt 0 -and ($free / $size) -lt 0.15)
             })
         }
-    } catch {}
+    } catch { $volErr = $_.Exception.Message }
 
     $unhealthyCount = @($physical | Where-Object { $_.HealthStatus -and $_.HealthStatus -ne 'Healthy' }).Count
     $lowSpaceCount = @($volumes | Where-Object { $_.LowSpace }).Count
+    $hasData = ($physical.Count -gt 0 -or $volumes.Count -gt 0)
     return [pscustomobject]@{
-        Ok = $true
+        Ok = $hasData
+        PhysicalDisksError = $physErr
+        VolumesError = $volErr
         PhysicalDisks = @($physical)
-        Volumes = @($volumes)
+        Volumes = @($volumes.ToArray())
         UnhealthyCount = $unhealthyCount
         LowSpaceCount = $lowSpaceCount
     }
@@ -49,21 +54,29 @@ function Find-LargeFiles {
     param(
         [Parameter(Mandatory)][string]$Path,
         [int]$MinSizeMB = 100,
-        [int]$Limit = 30
+        [int]$Limit = 30,
+        [int]$MaxFiles = 15000
     )
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
         return [pscustomobject]@{ Ok = $false; Error = "Folder not found: $Path"; Files = @() }
+    }
+    $rootItem = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        return [pscustomobject]@{ Ok = $false; Error = "Blocked symlink/reparse root path: $Path"; Files = @() }
     }
     $minBytes = [long]$MinSizeMB * 1MB
     $found = New-Object System.Collections.ArrayList
     $stack = New-Object 'System.Collections.Generic.Stack[string]'
     $stack.Push([IO.Path]::GetFullPath($Path))
+    $scanned = 0
 
-    while ($stack.Count -gt 0) {
+    while ($stack.Count -gt 0 -and $scanned -lt $MaxFiles) {
         $dir = $stack.Pop()
         foreach ($e in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+            if ($scanned -ge $MaxFiles) { break }
             if ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
             if ($e.PSIsContainer) { $stack.Push($e.FullName); continue }
+            $scanned++
             if ($e.Length -ge $minBytes) {
                 [void]$found.Add([pscustomobject]@{
                     Path = $e.FullName
@@ -94,6 +107,10 @@ function Find-DuplicateFiles {
     )
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
         return [pscustomobject]@{ Ok = $false; Error = "Folder not found: $Path"; Groups = @(); ReclaimableBytes = [long]0 }
+    }
+    $dupRootItem = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($dupRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        return [pscustomobject]@{ Ok = $false; Error = "Blocked symlink/reparse root path: $Path"; Groups = @(); ReclaimableBytes = [long]0 }
     }
     $minBytes = [long]$MinSizeKB * 1KB
     $bySize = @{}
