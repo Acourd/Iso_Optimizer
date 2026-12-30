@@ -3014,6 +3014,172 @@ async fn scan_disk_folder(path: String, mode: String) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
 }
 
+fn fast_space_map_native(root_path: &Path, max_files: usize) -> Result<Value, String> {
+    if has_reparse_ancestor(root_path) || is_reparse_point(root_path) {
+        return Err("Ruta invalida o enlace simbolico/reparse bloqueado.".to_string());
+    }
+    let meta = std::fs::symlink_metadata(root_path)
+        .map_err(|e| format!("Carpeta no accesible: {}", e))?;
+    if !meta.is_dir() {
+        return Err("La ruta especificada no es una carpeta valida.".to_string());
+    }
+
+    let entries_iter = std::fs::read_dir(root_path)
+        .map_err(|e| format!("No se pudo leer la carpeta: {}", e))?;
+
+    let mut scanned: usize = 0;
+    let mut truncated = false;
+    let mut direct_bytes: u64 = 0;
+    let mut direct_files: u64 = 0;
+    let mut buckets: Vec<(u64, u64, String, String, bool)> = Vec::new();
+
+    for top in entries_iter.flatten() {
+        if scanned >= max_files {
+            truncated = true;
+            break;
+        }
+        let tp = top.path();
+        if is_reparse_point(&tp) {
+            continue;
+        }
+        let Ok(tm) = std::fs::symlink_metadata(&tp) else { continue };
+        if tm.is_file() {
+            scanned += 1;
+            direct_files += 1;
+            direct_bytes = direct_bytes.saturating_add(tm.len());
+            continue;
+        }
+        if !tm.is_dir() {
+            continue;
+        }
+
+        let name = top.file_name().to_string_lossy().to_string();
+        let full = tp.to_string_lossy().to_string();
+        let mut dir_bytes: u64 = 0;
+        let mut dir_files: u64 = 0;
+        let mut stack = vec![tp];
+        while let Some(d) = stack.pop() {
+            if scanned >= max_files {
+                truncated = true;
+                break;
+            }
+            let Ok(sub_ents) = std::fs::read_dir(&d) else { continue };
+            for ent in sub_ents.flatten() {
+                if scanned >= max_files {
+                    truncated = true;
+                    break;
+                }
+                let ep = ent.path();
+                if is_reparse_point(&ep) {
+                    continue;
+                }
+                let Ok(ft) = ent.file_type() else { continue };
+                if ft.is_symlink() {
+                    continue;
+                }
+                if ft.is_dir() {
+                    stack.push(ep);
+                    continue;
+                }
+                if !ft.is_file() {
+                    continue;
+                }
+                let Ok(em) = ent.metadata() else { continue };
+                scanned += 1;
+                dir_files += 1;
+                dir_bytes = dir_bytes.saturating_add(em.len());
+            }
+        }
+        if dir_bytes > 0 || dir_files > 0 {
+            buckets.push((dir_bytes, dir_files, name, full, true));
+        }
+    }
+
+    if direct_bytes > 0 {
+        buckets.push((
+            direct_bytes,
+            direct_files,
+            "(Archivos directos)".to_string(),
+            root_path.to_string_lossy().to_string(),
+            false,
+        ));
+    }
+
+    let total_bytes: u64 = buckets.iter().fold(0u64, |acc, b| acc.saturating_add(b.0));
+    buckets.sort_by(|a, b| b.0.cmp(&a.0));
+    buckets.truncate(12);
+
+    let items_json: Vec<Value> = buckets
+        .into_iter()
+        .map(|(bytes, files, name, path, is_dir)| {
+            let pct = if total_bytes > 0 {
+                ((bytes as f64 / total_bytes as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            serde_json::json!({
+                "Name": name,
+                "Path": path,
+                "Bytes": bytes,
+                "FileCount": files,
+                "IsDir": is_dir,
+                "Percent": pct
+            })
+        })
+        .collect();
+
+    let parent_path = root_path
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    Ok(serde_json::json!({
+        "Ok": true,
+        "Engine": "rust-native",
+        "RootPath": root_path.to_string_lossy().to_string(),
+        "ParentPath": parent_path,
+        "TotalBytes": total_bytes,
+        "FilesScanned": scanned,
+        "Truncated": truncated,
+        "Entries": items_json
+    }))
+}
+
+#[tauri::command]
+async fn scan_space_map(path: Option<String>) -> Result<Value, String> {
+    let raw = path.unwrap_or_default().trim().to_string();
+    let target = if raw.is_empty() {
+        std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users".to_string())
+    } else {
+        raw
+    };
+    if target.is_empty() || target.contains('\0') || target.len() > 500 {
+        return Err("Ruta de mapa de espacio invalida.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || fast_space_map_native(Path::new(&target), 120_000))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_root_cause_diagnostics(days: Option<u32>) -> Result<Value, String> {
+    let clamped = days.unwrap_or(30).clamp(1, 90);
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "days": clamped }).to_string();
+    let script = r#"
+. "$PWD\Engine\Diagnostics.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Get-RootCauseDiagnostics -Days ([int]$req.days)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn get_software_health() -> Result<Value, String> {
     let root = find_project_root()?;
@@ -3202,6 +3368,8 @@ fn main() {
             run_privacy_clean,
             restore_privacy_backup,
             scan_disk_folder,
+            scan_space_map,
+            get_root_cause_diagnostics,
             get_software_health,
             update_winget_app,
             repair_windows_update,
@@ -3976,5 +4144,27 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
         assert!(!is_valid_winget_package_id("bad id; calc"));
         assert!(!is_valid_winget_package_id("-leading-dash"));
         assert!(!is_valid_winget_package_id("a"));
+    }
+
+    #[test]
+    fn fast_space_map_native_aggregates_folders_and_computes_shares() {
+        let dir = std::env::temp_dir().join("isometry_space_map_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Heavy\\Nested")).expect("create heavy");
+        std::fs::create_dir_all(dir.join("Light")).expect("create light");
+        std::fs::write(dir.join("Heavy\\Nested\\big.bin"), vec![1u8; 80_000]).expect("write big");
+        std::fs::write(dir.join("Light\\small.bin"), vec![2u8; 20_000]).expect("write small");
+
+        let res = fast_space_map_native(&dir, 1000).expect("space map");
+        assert_eq!(res["Ok"].as_bool(), Some(true));
+        assert_eq!(res["TotalBytes"].as_u64(), Some(100_000));
+        let entries = res["Entries"].as_array().expect("entries array");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["Name"].as_str(), Some("Heavy"));
+        assert_eq!(entries[0]["Bytes"].as_u64(), Some(80_000));
+        assert_eq!(entries[0]["Percent"].as_f64(), Some(80.0));
+        assert_eq!(entries[0]["IsDir"].as_bool(), Some(true));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

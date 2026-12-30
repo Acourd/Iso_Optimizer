@@ -2441,12 +2441,14 @@ async function runBsHealthScan(fromBusy = false) {
   if (!fromBusy) setBusy(true);
   if (btn) { btn.disabled = true; btn.textContent = 'Analizando...'; }
   try {
-    const [cleanRes, res] = await withActivity('Escaneo integral de salud (Rust + Windows)', () =>
+    const [cleanRes, res, diagRes] = await withActivity('Escaneo integral de salud (Rust + Windows)', () =>
       Promise.all([
         invoke('run_deep_clean_scan'),
-        invoke('run_health_scan', { skipDeepClean: true })
+        invoke('run_health_scan', { skipDeepClean: true }),
+        invoke('get_root_cause_diagnostics', { days: 30 }).catch(() => null)
       ])
     );
+    if (diagRes && diagRes.Ok) renderRootCauseDiagnostics(diagRes);
     if (res && res.Ok) {
       if (cleanRes && cleanRes.Ok) {
         const cats = cleanRes.Categories || [];
@@ -2755,9 +2757,13 @@ async function runFolderScan(mode) {
   const p = (document.getElementById('bs-folder-input')?.value || '').trim();
   if (!p) { showToast('Introduce una ruta de carpeta válida.'); return; }
   const out = document.getElementById('bs-folder-results');
+  const smBar = document.getElementById('bs-spacemap-bar');
+  const btnMap = document.getElementById('bs-scan-spacemap');
   const btnLarge = document.getElementById('bs-scan-large');
   const btnDups = document.getElementById('bs-scan-dups');
   setBusy(true);
+  if (smBar) smBar.hidden = true;
+  if (btnMap) btnMap.disabled = true;
   if (btnLarge) btnLarge.disabled = true;
   if (btnDups) btnDups.disabled = true;
   if (out) out.innerHTML = '<p class="ae-sub small">Escaneando carpeta con motor nativo Rust...</p>';
@@ -2783,12 +2789,170 @@ async function runFolderScan(mode) {
     if (out) out.innerHTML = `<p class="ae-sub small">${escapeHtml(String(e))}</p>`;
     showToast(String(e));
   } finally {
+    if (btnMap) btnMap.disabled = false;
     if (btnLarge) btnLarge.disabled = false;
     if (btnDups) btnDups.disabled = false;
     setBusy(false);
   }
 }
 
+let bsSpaceMapParent = '';
+async function runSpaceMap(overridePath = null) {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  const input = document.getElementById('bs-folder-input');
+  const target = overridePath !== null ? String(overridePath).trim() : (input?.value || '').trim();
+  const out = document.getElementById('bs-folder-results');
+  const smBar = document.getElementById('bs-spacemap-bar');
+  const btnMap = document.getElementById('bs-scan-spacemap');
+  const btnLarge = document.getElementById('bs-scan-large');
+  const btnDups = document.getElementById('bs-scan-dups');
+  setBusy(true);
+  if (btnMap) btnMap.disabled = true;
+  if (btnLarge) btnLarge.disabled = true;
+  if (btnDups) btnDups.disabled = true;
+  if (out) out.innerHTML = '<p class="ae-sub small">Calculando mapa de espacio en Rust...</p>';
+  try {
+    const res = await withActivity('Calculando mapa de espacio (Rust)', () =>
+      invoke('scan_space_map', { path: target || null })
+    );
+    if (!res || !res.Ok) {
+      if (out) out.innerHTML = `<p class="ae-sub small">${escapeHtml(res?.Error || 'Error al calcular mapa')}</p>`;
+      return;
+    }
+    if (input && res.RootPath) input.value = res.RootPath;
+    bsSpaceMapParent = res.ParentPath || '';
+    const pathEl = document.getElementById('bs-spacemap-path');
+    const totEl = document.getElementById('bs-spacemap-total');
+    const upBtn = document.getElementById('bs-spacemap-up');
+    if (pathEl) pathEl.textContent = res.RootPath || '';
+    if (totEl) totEl.textContent = `${fmtBytes(res.TotalBytes)} · ${(Number(res.FilesScanned) || 0).toLocaleString('es-MX')} archivos`;
+    if (upBtn) upBtn.disabled = !bsSpaceMapParent;
+    if (smBar) smBar.hidden = false;
+
+    const truncNote = res.Truncated
+      ? `<p class="ae-sub small">Tope de seguridad alcanzado (${(Number(res.FilesScanned) || 120000).toLocaleString('es-MX')} archivos). Entra en una carpeta para ver su desglose exacto.</p>`
+      : '';
+    const entries = res.Entries || [];
+    if (out) {
+      out.innerHTML = truncNote + (entries.length
+        ? entries.map(e => {
+            const pct = Math.max(2, Math.min(100, Number(e.Percent) || 0));
+            const arrow = e.IsDir ? ' →' : '';
+            return `<button type="button" class="bs-row bs-spacemap-row" data-sm-path="${escapeHtml(e.Path)}" ${e.IsDir ? '' : 'disabled'}><div class="bs-spacemap-top"><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(e.Name)}${arrow}</span><span class="bs-row-sub">${(Number(e.FileCount) || 0).toLocaleString('es-MX')} archivos</span></span><span class="bs-clean-right"><span class="bs-size">${fmtBytes(e.Bytes)}</span><span class="bs-badge">${pct.toFixed(1)}%</span></span></div><div class="bs-bar"><span style="width:${pct}%"></span></div></button>`;
+          }).join('')
+        : '<p class="ae-sub small">Carpeta vacía o sin archivos accesibles.</p>');
+      out.querySelectorAll('.bs-spacemap-row:not(:disabled)').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (btn.dataset.smPath) runSpaceMap(btn.dataset.smPath);
+        });
+      });
+    }
+  } catch (e) {
+    if (out) out.innerHTML = `<p class="ae-sub small">${escapeHtml(String(e))}</p>`;
+    showToast(String(e));
+  } finally {
+    if (btnMap) btnMap.disabled = false;
+    if (btnLarge) btnLarge.disabled = false;
+    if (btnDups) btnDups.disabled = false;
+    setBusy(false);
+  }
+}
+
+function renderRootCauseDiagnostics(diag) {
+  if (!diag || !diag.Ok) return;
+  const body = document.getElementById('bs-diag-body');
+  const headline = document.getElementById('bs-diag-headline');
+  if (body) body.hidden = false;
+  if (headline && diag.Headline) headline.textContent = diag.Headline;
+
+  const boot = diag.Boot || {};
+  const bootBadge = document.getElementById('bs-diag-boot-badge');
+  const bootMetrics = document.getElementById('bs-diag-boot-metrics');
+  const bootNote = document.getElementById('bs-diag-boot-note');
+  const slowList = document.getElementById('bs-diag-slow-list');
+  if (bootBadge) {
+    const bSec = boot.OsBootSeconds ?? boot.BiosPostSeconds;
+    bootBadge.textContent = bSec !== null && bSec !== undefined ? `${bSec} s` : 'Sin datos';
+    bootBadge.className = `bs-badge ${bSec && bSec > 45 ? 'high' : bSec && bSec > 20 ? 'med' : 'safe'}`;
+  }
+  if (bootMetrics) {
+    const cards = [];
+    cards.push(`<div class="bs-diag-metric"><span>Tiempo BIOS</span><strong>${boot.BiosPostSeconds !== null && boot.BiosPostSeconds !== undefined ? `${boot.BiosPostSeconds} s` : 'N/D'}</strong></div>`);
+    if (boot.PerfLogAvailable && boot.OsBootSeconds !== null && boot.OsBootSeconds !== undefined) {
+      cards.push(`<div class="bs-diag-metric"><span>Arranque Windows</span><strong>${boot.OsBootSeconds} s</strong></div>`);
+    }
+    cards.push(`<div class="bs-diag-metric"><span>Encendido</span><strong>${boot.UptimeHours !== null && boot.UptimeHours !== undefined ? `${boot.UptimeHours} h` : 'N/D'}</strong></div>`);
+    bootMetrics.innerHTML = cards.join('');
+  }
+  if (bootNote) bootNote.textContent = boot.Note || '';
+  if (slowList) {
+    const slow = boot.SlowStartupApps || [];
+    slowList.innerHTML = slow.length
+      ? slow.map(s => `<div class="bs-diag-item"><div class="bs-diag-item-copy"><strong>${escapeHtml(s.Name)}</strong><span>Retrasó el arranque${s.DelaySeconds ? ` en ${s.DelaySeconds} s` : ''}.</span></div><button type="button" class="ae-btn ghost sm bs-diag-jump" data-jump="startup">Ver Inicio</button></div>`).join('')
+      : '';
+  }
+
+  const stab = diag.Stability || {};
+  const counts = stab.Counts || {};
+  const stabBadge = document.getElementById('bs-diag-stab-badge');
+  const stabMetrics = document.getElementById('bs-diag-stab-metrics');
+  const findingsEl = document.getElementById('bs-diag-findings');
+  if (stabBadge) {
+    const st = stab.Status || 'Healthy';
+    stabBadge.textContent = st === 'Critical' ? 'Crítico' : st === 'Warning' ? 'Avisos' : 'Estable';
+    stabBadge.className = `bs-badge ${st === 'Critical' ? 'high' : st === 'Warning' ? 'med' : 'safe'}`;
+  }
+  if (stabMetrics) {
+    stabMetrics.innerHTML = [
+      `<div class="bs-diag-metric"><span>BSOD</span><strong>${Number(counts.BugChecks) || 0}</strong></div>`,
+      `<div class="bs-diag-metric"><span>Reinicios</span><strong>${Number(counts.UnexpectedShutdowns) || 0}</strong></div>`,
+      `<div class="bs-diag-metric"><span>Disco / HW</span><strong>${(Number(counts.DiskErrors) || 0) + (Number(counts.HardwareErrors) || 0)}</strong></div>`,
+      `<div class="bs-diag-metric"><span>Crashes apps</span><strong>${Number(counts.AppCrashes) || 0}</strong></div>`
+    ].join('');
+  }
+  if (findingsEl) {
+    const items = stab.Findings || [];
+    findingsEl.innerHTML = items.length
+      ? items.map(f => {
+          const btn = f.ActionTab ? `<button type="button" class="ae-btn tonal sm bs-diag-jump" data-jump="${escapeHtml(f.ActionTab)}">${escapeHtml(f.ActionLabel || 'Revisar')}</button>` : '';
+          return `<div class="bs-diag-item"><div class="bs-diag-item-copy"><strong>${escapeHtml(f.Title)}</strong><span>${escapeHtml(f.Detail)}</span></div>${btn}</div>`;
+        }).join('')
+      : '<p class="ae-sub small">No se detectaron incidentes críticos en los últimos 30 días.</p>';
+  }
+  document.querySelectorAll('.bs-diag-jump').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.jump) switchBsTab(btn.dataset.jump);
+    });
+  });
+}
+
+async function runRootCauseDiagnostics() {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  const btn = document.getElementById('bs-diag-scan');
+  setBusy(true);
+  if (btn) { btn.disabled = true; btn.textContent = 'Analizando...'; }
+  try {
+    const res = await withActivity('Analizando arranque y estabilidad (30 d)', () =>
+      invoke('get_root_cause_diagnostics', { days: 30 })
+    );
+    if (res && res.Ok) {
+      renderRootCauseDiagnostics(res);
+      showToast(res.Headline || 'Diagnóstico de causa raíz listo');
+    }
+  } catch (e) { showToast(String(e)); }
+  finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Re-diagnosticar'; }
+    setBusy(false);
+  }
+}
+
+document.getElementById('bs-diag-scan')?.addEventListener('click', runRootCauseDiagnostics);
+document.getElementById('bs-scan-spacemap')?.addEventListener('click', () => runSpaceMap(null));
+document.getElementById('bs-spacemap-up')?.addEventListener('click', () => {
+  if (bsSpaceMapParent) runSpaceMap(bsSpaceMapParent);
+});
 document.getElementById('bs-scan-large')?.addEventListener('click', () => runFolderScan('large'));
 document.getElementById('bs-scan-dups')?.addEventListener('click', () => runFolderScan('duplicates'));
 

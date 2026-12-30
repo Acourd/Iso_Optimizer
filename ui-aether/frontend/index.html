@@ -621,6 +621,37 @@
             <button type="button" class="ae-card bs-stat-card bs-stat-link" data-jump-tab="disk"><span class="ae-eyebrow">DISCO Y SISTEMA</span><strong id="bs-stat-disk">--</strong><span class="ae-sub small" id="bs-stat-disk-sub">Pulsa para revisar →</span></button>
             <button type="button" class="ae-card bs-stat-card bs-stat-link" data-jump-tab="privacy"><span class="ae-eyebrow">PRIVACIDAD Y REGISTRO</span><strong id="bs-stat-priv">--</strong><span class="ae-sub small" id="bs-stat-priv-sub">Pulsa para revisar →</span></button>
           </div>
+          <div class="ae-card bs-diag-card" id="bs-diag-card">
+            <div class="bs-panel-head">
+              <div>
+                <span class="ae-eyebrow">CAUSA RAÍZ · ÚLTIMOS 30 DÍAS</span>
+                <h3>Arranque real y radar de estabilidad</h3>
+                <p class="ae-sub small" id="bs-diag-headline">Mide el tiempo real de BIOS/arranque y detecta pantallas azules, reinicios inesperados, fallos de disco y cierres de apps sin procesos residentes.</p>
+              </div>
+              <button type="button" class="ae-btn tonal sm" id="bs-diag-scan">Diagnosticar causas</button>
+            </div>
+            <div id="bs-diag-body" hidden>
+              <div class="bs-diag-grid">
+                <div class="bs-diag-box">
+                  <div class="bs-diag-box-head">
+                    <strong>Arranque del equipo</strong>
+                    <span class="bs-badge" id="bs-diag-boot-badge">--</span>
+                  </div>
+                  <div class="bs-diag-metrics" id="bs-diag-boot-metrics"></div>
+                  <p class="ae-sub small" id="bs-diag-boot-note"></p>
+                  <div class="bs-diag-list" id="bs-diag-slow-list"></div>
+                </div>
+                <div class="bs-diag-box">
+                  <div class="bs-diag-box-head">
+                    <strong>Radar de estabilidad (30 d)</strong>
+                    <span class="bs-badge" id="bs-diag-stab-badge">--</span>
+                  </div>
+                  <div class="bs-diag-metrics" id="bs-diag-stab-metrics"></div>
+                  <div class="bs-diag-list" id="bs-diag-findings"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="bs-panel" id="bs-panel-clean">
@@ -740,9 +771,15 @@
             </div>
             <p class="ae-sub small" id="bs-disk-status" hidden style="margin-top:10px"></p>
             <div class="bs-folder-scan">
-              <input id="bs-folder-input" type="text" placeholder="Ej. C:\Users\TuUsuario\Downloads" />
+              <input id="bs-folder-input" type="text" placeholder="Ej. C:\Users\TuUsuario (vacío = tu carpeta de usuario en Mapa)" />
+              <button type="button" class="ae-btn filled sm" id="bs-scan-spacemap">Mapa de espacio</button>
               <button type="button" class="ae-btn tonal sm" id="bs-scan-large">Archivos grandes</button>
               <button type="button" class="ae-btn ghost sm" id="bs-scan-dups">Duplicados exactos</button>
+            </div>
+            <div class="bs-spacemap-bar" id="bs-spacemap-bar" hidden>
+              <button type="button" class="ae-btn ghost sm" id="bs-spacemap-up">↑ Subir nivel</button>
+              <span class="bs-spacemap-path" id="bs-spacemap-path"></span>
+              <span class="bs-badge" id="bs-spacemap-total"></span>
             </div>
             <div class="bs-list" id="bs-folder-results"></div>
           </div>

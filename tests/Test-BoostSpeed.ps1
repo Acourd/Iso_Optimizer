@@ -15,6 +15,7 @@ try {
     . "$root\Engine\PrivacyReg.ps1"
     . "$root\Engine\HealthScan.ps1"
     . "$root\Engine\SoftwareHealth.ps1"
+    . "$root\Engine\Diagnostics.ps1"
 
     # 1. DeepClean: respects MinAgeHours, detects & cleans old files only
     $dcDir = Join-Path $script:TestSandbox 'deepclean_temp'
@@ -222,6 +223,31 @@ Example Editor                                               Vendor.Editor      
         Ok 'SoftwareHealth skips unmounted drives when detecting orphan apps'
     } else {
         Bad "SoftwareHealth unmounted drive orphan check failed (orphans=$($swCheck.OrphanCount))"
+    }
+
+    # 8. Root-cause diagnostics (Diagnostics.ps1) provider filtering & severity classification
+    $fakeSys = @(
+        [pscustomobject]@{ ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 41; TimeCreated = (Get-Date).AddHours(-5) },
+        [pscustomobject]@{ ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; Id = 1001; TimeCreated = (Get-Date).AddHours(-4) },
+        [pscustomobject]@{ ProviderName = 'UnrelatedProvider'; Id = 1001; TimeCreated = (Get-Date).AddHours(-3) }
+    )
+    $fakeApp = @(
+        [pscustomobject]@{ ProviderName = 'Application Error'; Id = 1000; AppName = 'game.exe'; TimeCreated = (Get-Date).AddHours(-2) },
+        [pscustomobject]@{ ProviderName = 'Application Error'; Id = 1000; AppName = 'game.exe'; TimeCreated = (Get-Date).AddHours(-1) },
+        [pscustomobject]@{ ProviderName = 'CodexSandbox'; Id = 1000; AppName = 'noise.exe'; TimeCreated = (Get-Date) }
+    )
+    $stab = ConvertFrom-StabilityEventRecords -SystemEvents $fakeSys -AppEvents $fakeApp -Days 30
+    if ($stab.Ok -and $stab.Status -eq 'Critical' -and $stab.Counts.UnexpectedShutdowns -eq 1 -and $stab.Counts.BugChecks -eq 1 -and $stab.Counts.AppCrashes -eq 2 -and $stab.TopCrashingApps[0].App -eq 'game.exe' -and $stab.TopCrashingApps[0].Count -eq 2) {
+        Ok 'Diagnostics filters by exact Event Log providers and ignores unrelated ID 1000/1001 noise'
+    } else {
+        Bad "Diagnostics stability classification mismatch (status=$($stab.Status) crashes=$($stab.Counts.AppCrashes))"
+    }
+
+    $emptyStab = ConvertFrom-StabilityEventRecords -SystemEvents @() -AppEvents @() -Days 30
+    if ($emptyStab.Ok -and $emptyStab.Status -eq 'Healthy' -and $emptyStab.Findings.Count -eq 0) {
+        Ok 'Diagnostics returns Healthy with zero findings on empty logs'
+    } else {
+        Bad 'Diagnostics empty log state mismatch'
     }
 } finally {
     Remove-Item -Path 'HKCU:\Software\IsometryTestStartup' -Recurse -Force -ErrorAction SilentlyContinue
