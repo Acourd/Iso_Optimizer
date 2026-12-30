@@ -2232,6 +2232,192 @@ fn set_window_backdrop(app: tauri::AppHandle, theme: String) -> Result<(), Strin
     Ok(())
 }
 
+#[tauri::command]
+async fn run_health_scan() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\HealthScan.ps1"
+$res = Invoke-HealthScan
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 7 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_deep_clean(categories: Vec<String>) -> Result<Value, String> {
+    if categories.is_empty() || categories.len() > 20 {
+        return Err("Seleccion de categorias invalida.".to_string());
+    }
+    let allowed = [
+        "win-temp", "win-update-cache", "win-prefetch", "win-thumbnails",
+        "win-dumps", "win-logs", "win-delivery-opt", "win-recycle",
+        "chrome-cache", "edge-cache", "brave-cache", "firefox-cache",
+    ];
+    for c in &categories {
+        if !allowed.contains(&c.as_str()) {
+            return Err(format!("Categoria no permitida: {}", c));
+        }
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "categories": categories }).to_string();
+    let script = r#"
+. "$PWD\Engine\DeepClean.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Invoke-DeepClean -Categories @($req.categories)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn toggle_startup_item(id: String, enable: bool) -> Result<Value, String> {
+    if id.len() < 8 || id.len() > 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("ID de elemento de inicio invalido.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "id": id, "enable": enable }).to_string();
+    let script = r#"
+. "$PWD\Engine\Startup.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = if ($req.enable) { Enable-StartupItem -Id ([string]$req.id) } else { Disable-StartupItem -Id ([string]$req.id) }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_privacy_clean(targets: Vec<String>) -> Result<Value, String> {
+    if targets.is_empty() || targets.len() > 10 {
+        return Err("Seleccion de privacidad invalida.".to_string());
+    }
+    let allowed = ["recent-docs", "run-mru", "typed-paths", "dns-cache", "jump-lists"];
+    for t in &targets {
+        if !allowed.contains(&t.as_str()) {
+            return Err(format!("Objetivo de privacidad no permitido: {}", t));
+        }
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "targets": targets }).to_string();
+    let script = r#"
+. "$PWD\Engine\PrivacyReg.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Invoke-PrivacyClean -Targets @($req.targets)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn restore_privacy_backup(backup_id: String) -> Result<Value, String> {
+    if backup_id.len() < 6
+        || backup_id.len() > 64
+        || !backup_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("ID de respaldo invalido.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "backupId": backup_id }).to_string();
+    let script = r#"
+. "$PWD\Engine\PrivacyReg.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Restore-RegistryBackup -BackupId ([string]$req.backupId)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn scan_disk_folder(path: String, mode: String) -> Result<Value, String> {
+    if path.trim().is_empty() || path.contains('\0') || path.len() > 500 {
+        return Err("Ruta de carpeta invalida.".to_string());
+    }
+    if mode != "large" && mode != "duplicates" {
+        return Err("Modo de escaneo invalido.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "path": path.trim(), "mode": mode }).to_string();
+    let script = r#"
+. "$PWD\Engine\DiskHealth.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = if ($req.mode -eq 'duplicates') { Find-DuplicateFiles -Path ([string]$req.path) } else { Find-LargeFiles -Path ([string]$req.path) -MinSizeMB 50 -Limit 40 }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_volume_trim(drive_letter: String) -> Result<Value, String> {
+    let ch = drive_letter.trim().chars().next().unwrap_or('\0');
+    if drive_letter.trim().len() != 1 || !ch.is_ascii_alphabetic() {
+        return Err("Letra de unidad invalida.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "driveLetter": ch.to_ascii_uppercase().to_string() }).to_string();
+    let script = r#"
+. "$PWD\Engine\DiskHealth.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Invoke-VolumeTrim -DriveLetter ([string]$req.driveLetter)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_integrity_check(mode: String) -> Result<Value, String> {
+    let allowed = ["CheckHealth", "ScanHealth", "RestoreHealth", "SfcScan"];
+    if !allowed.contains(&mode.as_str()) {
+        return Err("Modo de integridad no permitido.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "mode": mode }).to_string();
+    let script = r#"
+. "$PWD\Engine\DiskHealth.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Invoke-SystemIntegrityCheck -Mode ([string]$req.mode)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -2255,7 +2441,15 @@ fn main() {
             delete_installed_power_plan,
             optimize_detected_game,
             open_win_setting,
-            set_window_backdrop
+            set_window_backdrop,
+            run_health_scan,
+            run_deep_clean,
+            toggle_startup_item,
+            run_privacy_clean,
+            restore_privacy_backup,
+            scan_disk_folder,
+            run_volume_trim,
+            run_integrity_check
         ])
         .run(tauri::generate_context!())
         .expect("error while running ISOMETRY Protocol");

@@ -36,6 +36,14 @@
           <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><circle cx="9.5" cy="12" r="3"/><path d="M9.5 9v6M6.5 12h6M16 9.5v5M18.5 10.5v3"/></svg>
           <span data-i18n="nav_gpu">Gráfica</span>
         </button>
+        <button class="ae-nav-pill" data-view="health">
+          <svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-9-9a5.2 5.2 0 0 1 9-5.3A5.2 5.2 0 0 1 21 12c-2 4.6-9 9-9 9z"/></svg>
+          <span data-i18n="nav_health">Salud</span>
+        </button>
+        <button class="ae-nav-pill" data-view="maintenance">
+          <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.7-3.7a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>
+          <span data-i18n="nav_maint">Mantenimiento</span>
+        </button>
         <button class="ae-nav-pill" data-view="system">
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="2"/><rect x="13" y="4" width="8" height="7" rx="2"/><rect x="3" y="13" width="8" height="7" rx="2"/><rect x="13" y="13" width="8" height="7" rx="2"/></svg>
           <span data-i18n="nav_system">Sistema</span>
@@ -557,6 +565,116 @@
       </section>
 
       <!-- VIEW 4: SISTEMA (PREPARA WINDOWS + BÓVEDA DE SEGURIDAD) -->
+      <!-- VIEW: SALUD (1-CLICK BOOSTSPEED HEALTH SCAN) -->
+      <section id="view-health" class="ae-view">
+        <div class="ae-card bs-hero-card">
+          <div class="bs-hero-left">
+            <div class="ae-ring-wrap bs-ring-lg">
+              <svg class="ae-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                <circle class="ae-ring-track" cx="50" cy="50" r="41" />
+                <circle class="ae-ring-fill" id="bs-score-arc" cx="50" cy="50" r="41" />
+              </svg>
+              <div class="ae-ring-center">
+                <strong id="bs-score-val">--</strong>
+                <span id="bs-score-grade">SCAN</span>
+              </div>
+            </div>
+            <div>
+              <span class="ae-eyebrow accent">DIAGNÓSTICO INTEGRAL BAJO DEMANDA</span>
+              <h2>Escaneo de salud del PC</h2>
+              <p class="ae-sub" id="bs-scan-status">Analiza basura temporal, inicio de Windows, salud de disco, privacidad y registro en un solo paso. Cero procesos residentes.</p>
+              <div class="bs-hero-actions">
+                <button class="ae-btn filled" id="bs-btn-scan">Analizar ahora</button>
+                <button class="ae-btn tonal" id="bs-btn-fix" disabled>Reparar seleccionados</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="bs-summary-grid" id="bs-summary-grid">
+          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">BASURA Y CACHÉ</span><strong id="bs-stat-junk">--</strong><span class="ae-sub small" id="bs-stat-junk-sub">Pendiente de escaneo</span></div>
+          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">INICIO</span><strong id="bs-stat-startup">--</strong><span class="ae-sub small" id="bs-stat-startup-sub">Pendiente de escaneo</span></div>
+          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">DISCO Y SISTEMA</span><strong id="bs-stat-disk">--</strong><span class="ae-sub small" id="bs-stat-disk-sub">Pendiente de escaneo</span></div>
+          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">PRIVACIDAD Y REGISTRO</span><strong id="bs-stat-priv">--</strong><span class="ae-sub small" id="bs-stat-priv-sub">Pendiente de escaneo</span></div>
+        </div>
+      </section>
+
+      <!-- VIEW: MANTENIMIENTO (DEEP CLEAN / STARTUP / DISK / PRIVACY & REG) -->
+      <section id="view-maintenance" class="ae-view">
+        <div class="bs-subtabs" role="tablist">
+          <button class="ae-btn tonal sm bs-tab active" data-bs-tab="clean">Limpieza profunda</button>
+          <button class="ae-btn ghost sm bs-tab" data-bs-tab="startup">Inicio</button>
+          <button class="ae-btn ghost sm bs-tab" data-bs-tab="disk">Disco y sistema</button>
+          <button class="ae-btn ghost sm bs-tab" data-bs-tab="privacy">Privacidad y registro</button>
+        </div>
+
+        <div class="bs-panel active" id="bs-panel-clean">
+          <div class="ae-card">
+            <div class="bs-panel-head">
+              <div>
+                <h3>Limpieza profunda segura</h3>
+                <p class="ae-sub small">Solo archivos mayores a 24 h con protección contra enlaces simbólicos y copias del sistema.</p>
+              </div>
+              <div class="bs-panel-btns">
+                <button class="ae-btn ghost sm" id="bs-clean-rescan">Re-escanear</button>
+                <button class="ae-btn filled sm" id="bs-clean-apply">Limpiar seleccionados</button>
+              </div>
+            </div>
+            <div class="bs-list" id="bs-clean-list"><p class="ae-sub small">Pulsa «Analizar ahora» en Salud o «Re-escanear» para ver resultados.</p></div>
+          </div>
+        </div>
+
+        <div class="bs-panel" id="bs-panel-startup">
+          <div class="ae-card">
+            <div class="bs-panel-head">
+              <div>
+                <h3>Gestor de inicio</h3>
+                <p class="ae-sub small">Los elementos críticos (Windows Defender / drivers) están protegidos. Cada cambio es reversible.</p>
+              </div>
+              <button class="ae-btn ghost sm" id="bs-startup-refresh">Actualizar</button>
+            </div>
+            <div class="bs-list" id="bs-startup-list"><p class="ae-sub small">Pulsa «Actualizar» o ejecuta un escaneo de salud.</p></div>
+          </div>
+        </div>
+
+        <div class="bs-panel" id="bs-panel-disk">
+          <div class="ae-card">
+            <div class="bs-panel-head">
+              <div>
+                <h3>Salud de discos y mantenimiento</h3>
+                <p class="ae-sub small">Estado SMART/operativo, espacio libre, TRIM para SSD y comprobación DISM/SFC bajo demanda.</p>
+              </div>
+              <div class="bs-panel-btns">
+                <button class="ae-btn tonal sm" id="bs-dism-check">DISM CheckHealth</button>
+                <button class="ae-btn ghost sm" id="bs-sfc-scan">SFC /scannow</button>
+              </div>
+            </div>
+            <div class="bs-list" id="bs-disk-list"><p class="ae-sub small">Ejecuta un escaneo para inspeccionar tus discos y volúmenes.</p></div>
+            <div class="bs-folder-scan">
+              <input id="bs-folder-input" type="text" placeholder="Ej. C:\Users\TuUsuario\Downloads" />
+              <button class="ae-btn tonal sm" id="bs-scan-large">Archivos grandes</button>
+              <button class="ae-btn ghost sm" id="bs-scan-dups">Duplicados (SHA-256)</button>
+            </div>
+            <div class="bs-list" id="bs-folder-results"></div>
+          </div>
+        </div>
+
+        <div class="bs-panel" id="bs-panel-privacy">
+          <div class="ae-card">
+            <div class="bs-panel-head">
+              <div>
+                <h3>Privacidad y registro conservador</h3>
+                <p class="ae-sub small">Siempre genera respaldo antes de borrar valores de registro para revertir en 1 clic.</p>
+              </div>
+              <div class="bs-panel-btns">
+                <button class="ae-btn ghost sm" id="bs-priv-restore" hidden>Deshacer última limpieza</button>
+                <button class="ae-btn filled sm" id="bs-priv-clean">Limpiar privacidad</button>
+              </div>
+            </div>
+            <div class="bs-list" id="bs-priv-list"><p class="ae-sub small">Ejecuta un escaneo para revisar rastros de privacidad y claves huérfanas.</p></div>
+          </div>
+        </div>
+      </section>
+
       <section id="view-system" class="ae-view">
         <div class="ae-card ae-vault-card">
           <div class="ae-vault-left">
