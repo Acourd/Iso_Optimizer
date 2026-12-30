@@ -1911,10 +1911,38 @@ const BS_TAB_META = {
   privacy: { label: 'Privacidad y registro', desc: 'Limpia historiales y respalda claves antes de borrar' }
 };
 
+function setActivityProgress(percent, detailText) {
+  const bar = document.getElementById('ae-activity-bar');
+  const pctEl = document.getElementById('ae-activity-pct');
+  const txt = document.getElementById('ae-activity-text');
+  const p = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+  if (bar) { bar.classList.add('is-determinate'); bar.style.width = `${p}%`; }
+  if (pctEl) { pctEl.hidden = false; pctEl.textContent = `${p}%`; }
+  if (txt && detailText) txt.textContent = detailText;
+}
+
+function resetActivityProgress() {
+  const bar = document.getElementById('ae-activity-bar');
+  const pctEl = document.getElementById('ae-activity-pct');
+  if (bar) { bar.classList.remove('is-determinate'); bar.style.width = ''; }
+  if (pctEl) { pctEl.hidden = true; pctEl.textContent = '0%'; }
+}
+
+if (window.__TAURI__?.event?.listen) {
+  window.__TAURI__.event.listen('deep-clean-progress', (ev) => {
+    const d = ev?.payload || {};
+    const done = Number(d.done) || 0;
+    const total = Number(d.total) || 0;
+    const freed = fmtBytes(d.freedBytes || 0);
+    setActivityProgress(d.percent || 0, `Limpiando ${done.toLocaleString('es-MX')} / ${total.toLocaleString('es-MX')} archivos · ${freed} liberados`);
+  });
+}
+
 function startActivityHud(label) {
   const hud = document.getElementById('ae-activity-hud');
   const txt = document.getElementById('ae-activity-text');
   const timeEl = document.getElementById('ae-activity-time');
+  resetActivityProgress();
   if (bsState.activityHideTimer) { clearTimeout(bsState.activityHideTimer); bsState.activityHideTimer = null; }
   if (bsState.activityTimer) { clearInterval(bsState.activityTimer); bsState.activityTimer = null; }
   const t0 = performance.now();

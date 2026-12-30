@@ -2501,8 +2501,204 @@ async fn run_deep_clean_scan() -> Result<Value, String> {
         .map_err(|e| e.to_string())?
 }
 
+fn collect_clean_targets_native(
+    path: &Path,
+    min_age_secs: u64,
+    patterns: &[String],
+    exts: &[String],
+    app_root_low: &str,
+) -> Vec<(PathBuf, u64)> {
+    let mut out = Vec::new();
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return out };
+    if meta.file_type().is_symlink() { return out; }
+    let now = std::time::SystemTime::now();
+    let max_files: usize = 300_000;
+
+    let matches_filter = |name: &str| -> bool {
+        if !patterns.is_empty() {
+            let nl = name.to_ascii_lowercase();
+            let hit = patterns.iter().any(|p| {
+                let pl = p.to_ascii_lowercase();
+                if let Some(rest) = pl.strip_suffix('*') { nl.starts_with(rest) }
+                else if let Some(rest) = pl.strip_prefix('*') { nl.ends_with(rest) }
+                else if let Some((pre, suf)) = pl.split_once('*') { nl.starts_with(pre) && nl.ends_with(suf) }
+                else { nl == pl }
+            });
+            if !hit { return false; }
+        }
+        if !exts.is_empty() {
+            let nl = name.to_ascii_lowercase();
+            if !exts.iter().any(|e| nl.ends_with(&e.to_ascii_lowercase())) { return false; }
+        }
+        true
+    };
+
+    if meta.is_file() {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if matches_filter(&name) {
+            let old = meta.modified().ok().and_then(|m| now.duration_since(m).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
+            if old { out.push((path.to_path_buf(), meta.len())); }
+        }
+        return out;
+    }
+
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if out.len() >= max_files { break; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for ent in entries.flatten() {
+            if out.len() >= max_files { break; }
+            let p = ent.path();
+            if p.to_string_lossy().to_ascii_lowercase().starts_with(app_root_low) { continue; }
+            let Ok(ft) = ent.file_type() else { continue };
+            if ft.is_symlink() { continue; }
+            if ft.is_dir() { stack.push(p); continue; }
+            if !ft.is_file() { continue; }
+            let name = ent.file_name().to_string_lossy().to_string();
+            if !matches_filter(&name) { continue; }
+            let Ok(m) = ent.metadata() else { continue };
+            let old = m.modified().ok().and_then(|mt| now.duration_since(mt).ok()).map(|d| d.as_secs() >= min_age_secs).unwrap_or(false);
+            if !old { continue; }
+            out.push((p, m.len()));
+        }
+    }
+    out
+}
+
+fn fast_deep_clean_native(
+    app: &tauri::AppHandle,
+    root: &Path,
+    categories: &[String],
+    min_age_hours: u64,
+) -> Result<Value, String> {
+    use tauri::Emitter;
+    let rules_path = root.join("Engine").join("CleanerRules.json");
+    let raw = std::fs::read_to_string(&rules_path)
+        .map_err(|e| format!("No se pudo leer CleanerRules.json: {}", e))?;
+    let rules: Vec<Value> = serde_json::from_str(&raw)
+        .map_err(|e| format!("CleanerRules.json invalido: {}", e))?;
+    let min_age_secs = min_age_hours.saturating_mul(3600);
+    let app_root_low = root.to_string_lossy().to_ascii_lowercase();
+
+    let mut to_delete: Vec<(PathBuf, u64)> = Vec::new();
+    let mut recycle_selected = false;
+
+    for r in rules {
+        let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        if !categories.iter().any(|c| c == id) { continue; }
+        if r.get("readOnly").and_then(|v| v.as_bool()).unwrap_or(false) { continue; }
+        if r.get("special").and_then(|v| v.as_str()).unwrap_or("") == "recycle" {
+            recycle_selected = true;
+            continue;
+        }
+        let patterns: Vec<String> = r.get("filePatterns").and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+        let exts: Vec<String> = r.get("extensions").and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+
+        let mut target_paths: Vec<PathBuf> = Vec::new();
+        if let Some(cr) = r.get("chromiumRoot").and_then(|v| v.as_str()) {
+            let base = PathBuf::from(expand_win_env(cr));
+            if let Ok(ents) = std::fs::read_dir(&base) {
+                for ent in ents.flatten() {
+                    let fname = ent.file_name().to_string_lossy().to_string();
+                    if fname == "Default" || fname.starts_with("Profile ") || fname == "Guest Profile" {
+                        for sub in ["Cache\\Cache_Data", "Code Cache\\js", "GPUCache"] {
+                            let cand = ent.path().join(sub);
+                            if cand.is_dir() { target_paths.push(cand); }
+                        }
+                    }
+                }
+            }
+        } else if let Some(fr) = r.get("firefoxRoot").and_then(|v| v.as_str()) {
+            let base = PathBuf::from(expand_win_env(fr));
+            if let Ok(ents) = std::fs::read_dir(&base) {
+                for ent in ents.flatten() {
+                    let cand = ent.path().join("cache2");
+                    if cand.is_dir() { target_paths.push(cand); }
+                }
+            }
+        } else if let Some(arr) = r.get("paths").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(ps) = item.as_str() {
+                    let exp = expand_win_env(ps);
+                    if !exp.is_empty() { target_paths.push(PathBuf::from(exp)); }
+                }
+            }
+        }
+
+        for tp in target_paths {
+            let tpl = tp.to_string_lossy().to_ascii_lowercase();
+            if tpl.starts_with(&app_root_low) { continue; }
+            to_delete.extend(collect_clean_targets_native(&tp, min_age_secs, &patterns, &exts, &app_root_low));
+        }
+    }
+
+    let total = to_delete.len() + usize::from(recycle_selected);
+    let mut done: usize = 0;
+    let mut deleted: u64 = 0;
+    let mut in_use: u64 = 0;
+    let mut failed: u64 = 0;
+    let mut freed_bytes: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+
+    let _ = app.emit("deep-clean-progress", serde_json::json!({
+        "percent": 0, "done": 0, "total": total, "deleted": 0, "inUse": 0, "freedBytes": 0
+    }));
+
+    for (path, len) in to_delete {
+        done += 1;
+        match std::fs::remove_file(&path) {
+            Ok(_) => {
+                deleted += 1;
+                freed_bytes = freed_bytes.saturating_add(len);
+            }
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(e.raw_os_error(), Some(32) | Some(33) | Some(5))
+                {
+                    in_use += 1;
+                } else {
+                    failed += 1;
+                }
+            }
+        }
+        if done == total || last_emit.elapsed().as_millis() >= 70 {
+            last_emit = std::time::Instant::now();
+            let pct = if total > 0 { ((done as f64 / total as f64) * 100.0).round() as u32 } else { 100 };
+            let _ = app.emit("deep-clean-progress", serde_json::json!({
+                "percent": pct.min(100), "done": done, "total": total,
+                "deleted": deleted, "inUse": in_use, "freedBytes": freed_bytes
+            }));
+        }
+    }
+
+    if recycle_selected {
+        let script = "Clear-RecycleBin -Force -ErrorAction Stop; Write-Output '__ISO_JSON__{\"Ok\":true}'";
+        match run_ps_json_with_payload(root, script, None) {
+            Ok(_) => { deleted += 1; }
+            Err(_) => { failed += 1; }
+        }
+        done += 1;
+    }
+
+    let _ = app.emit("deep-clean-progress", serde_json::json!({
+        "percent": 100, "done": done, "total": total,
+        "deleted": deleted, "inUse": in_use, "freedBytes": freed_bytes
+    }));
+
+    Ok(serde_json::json!({
+        "Ok": failed == 0,
+        "Engine": "rust-native",
+        "Deleted": deleted,
+        "Failed": failed,
+        "InUse": in_use,
+        "FreedBytes": freed_bytes
+    }))
+}
+
 #[tauri::command]
-async fn run_deep_clean(categories: Vec<String>) -> Result<Value, String> {
+async fn run_deep_clean(app: tauri::AppHandle, categories: Vec<String>) -> Result<Value, String> {
     if categories.is_empty() || categories.len() > 30 {
         return Err("Seleccion de categorias invalida.".to_string());
     }
@@ -2519,19 +2715,9 @@ async fn run_deep_clean(categories: Vec<String>) -> Result<Value, String> {
         }
     }
     let root = find_project_root()?;
-    let payload = serde_json::json!({ "categories": categories }).to_string();
-    let script = r#"
-. "$PWD\Engine\DeepClean.ps1"
-$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
-$req = $raw | ConvertFrom-Json
-$res = Invoke-DeepClean -Categories @($req.categories)
-Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
-"#;
-    tauri::async_runtime::spawn_blocking(move || {
-        run_ps_json_with_payload(&root, script, Some(&payload))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || fast_deep_clean_native(&app, &root, &categories, 24))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
