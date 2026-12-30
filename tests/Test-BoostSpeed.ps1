@@ -14,6 +14,7 @@ try {
     . "$root\Engine\DiskHealth.ps1"
     . "$root\Engine\PrivacyReg.ps1"
     . "$root\Engine\HealthScan.ps1"
+    . "$root\Engine\SoftwareHealth.ps1"
 
     # 1. DeepClean: respects MinAgeHours, detects & cleans old files only
     $dcDir = Join-Path $script:TestSandbox 'deepclean_temp'
@@ -151,6 +152,18 @@ try {
     } else {
         Bad 'HealthScan returned invalid score/grade'
     }
+    # 6. Declarative CleanerRules.json & SoftwareHealth
+    $catRules = @(Get-DeepCleanCatalog)
+    if ($catRules.Count -ge 20) { Ok "CleanerRules.json loads $($catRules.Count) declarative categories" }
+    else { Bad "CleanerRules.json loaded only $($catRules.Count) categories" }
+
+    $wuWhatIf = Repair-WindowsUpdate -WhatIf
+    if ($wuWhatIf.Ok -and $wuWhatIf.WhatIf) { Ok 'SoftwareHealth Repair-WindowsUpdate WhatIf safe' }
+    else { Bad 'SoftwareHealth Repair-WindowsUpdate WhatIf failed' }
+
+    $badWg = Update-WingetApp -Id 'bad id; rm -rf'
+    if (-not $badWg.Ok) { Ok 'SoftwareHealth Update-WingetApp rejects invalid package Id' }
+    else { Bad 'SoftwareHealth Update-WingetApp accepted invalid package Id' }
 } finally {
     Remove-Item -Path 'HKCU:\Software\IsometryTestStartup' -Recurse -Force -ErrorAction SilentlyContinue
     Remove-TestEnvironment

@@ -2247,13 +2247,15 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 7 -Compress))
 
 #[tauri::command]
 async fn run_deep_clean(categories: Vec<String>) -> Result<Value, String> {
-    if categories.is_empty() || categories.len() > 20 {
+    if categories.is_empty() || categories.len() > 30 {
         return Err("Seleccion de categorias invalida.".to_string());
     }
     let allowed = [
         "win-temp", "win-update-cache", "win-prefetch", "win-thumbnails",
         "win-dumps", "win-logs", "win-delivery-opt", "win-recycle",
-        "chrome-cache", "edge-cache", "brave-cache", "firefox-cache",
+        "gpu-shader-cache", "app-discord", "app-steam", "app-vscode",
+        "app-spotify", "app-teams", "chrome-cache", "edge-cache",
+        "brave-cache", "vivaldi-cache", "opera-cache", "firefox-cache",
     ];
     for c in &categories {
         if !allowed.contains(&c.as_str()) {
@@ -2350,28 +2352,209 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
     .map_err(|e| e.to_string())?
 }
 
+fn files_equal_streaming(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut fa) = std::fs::File::open(a) else { return false };
+    let Ok(mut fb) = std::fs::File::open(b) else { return false };
+    let mut ba = [0u8; 65536];
+    let mut bb = [0u8; 65536];
+    loop {
+        let Ok(na) = fa.read(&mut ba) else { return false };
+        let Ok(nb) = fb.read(&mut bb) else { return false };
+        if na != nb { return false; }
+        if na == 0 { return true; }
+        if ba[..na] != bb[..nb] { return false; }
+    }
+}
+
+fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String> {
+    let meta = std::fs::symlink_metadata(root_path)
+        .map_err(|e| format!("Carpeta no accesible: {}", e))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("Ruta invalida o enlace simbolico bloqueado.".to_string());
+    }
+    let max_files: usize = 25_000;
+    let mut stack = vec![root_path.to_path_buf()];
+    let mut scanned: usize = 0;
+
+    if mode == "large" {
+        let min_bytes: u64 = 50 * 1024 * 1024;
+        let mut found: Vec<(u64, String, String)> = Vec::new();
+        while let Some(dir) = stack.pop() {
+            if scanned >= max_files { break; }
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for ent in entries.flatten() {
+                if scanned >= max_files { break; }
+                let Ok(m) = std::fs::symlink_metadata(ent.path()) else { continue };
+                if m.file_type().is_symlink() { continue; }
+                if m.is_dir() { stack.push(ent.path()); continue; }
+                if !m.is_file() { continue; }
+                scanned += 1;
+                if m.len() >= min_bytes {
+                    let name = ent.file_name().to_string_lossy().to_string();
+                    let full = ent.path().to_string_lossy().to_string();
+                    found.push((m.len(), name, full));
+                }
+            }
+        }
+        found.sort_by(|a, b| b.0.cmp(&a.0));
+        found.truncate(40);
+        let files_json: Vec<Value> = found
+            .into_iter()
+            .map(|(sz, name, path)| {
+                serde_json::json!({
+                    "Name": name,
+                    "Path": path,
+                    "SizeBytes": sz,
+                    "SizeMB": ((sz as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0
+                })
+            })
+            .collect();
+        return Ok(serde_json::json!({
+            "Ok": true,
+            "Engine": "rust-native",
+            "FilesScanned": scanned,
+            "Truncated": scanned >= max_files,
+            "Count": files_json.len(),
+            "Files": files_json
+        }));
+    }
+
+    // Native exact-size + streaming byte-for-byte duplicate finder (zero extra crates, zero hash collisions)
+    let min_bytes: u64 = 64 * 1024;
+    let mut by_size: std::collections::HashMap<u64, Vec<PathBuf>> = std::collections::HashMap::new();
+    while let Some(dir) = stack.pop() {
+        if scanned >= max_files { break; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for ent in entries.flatten() {
+            if scanned >= max_files { break; }
+            let Ok(m) = std::fs::symlink_metadata(ent.path()) else { continue };
+            if m.file_type().is_symlink() { continue; }
+            if m.is_dir() { stack.push(ent.path()); continue; }
+            if !m.is_file() || m.len() < min_bytes { continue; }
+            scanned += 1;
+            by_size.entry(m.len()).or_default().push(ent.path());
+        }
+    }
+
+    let mut groups: Vec<(u64, u64, Vec<String>)> = Vec::new();
+    let mut total_reclaim: u64 = 0;
+    for (sz, paths) in by_size {
+        if paths.len() < 2 { continue; }
+        let mut buckets: Vec<Vec<PathBuf>> = Vec::new();
+        for p in paths {
+            let mut matched = false;
+            for b in &mut buckets {
+                if files_equal_streaming(&b[0], &p) {
+                    b.push(p.clone());
+                    matched = true;
+                    break;
+                }
+            }
+            if !matched {
+                buckets.push(vec![p]);
+            }
+        }
+        for b in buckets {
+            if b.len() >= 2 {
+                let reclaim = sz.saturating_mul((b.len() - 1) as u64);
+                total_reclaim = total_reclaim.saturating_add(reclaim);
+                let str_paths = b.into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+                groups.push((reclaim, sz, str_paths));
+            }
+        }
+    }
+    groups.sort_by(|a, b| b.0.cmp(&a.0));
+    groups.truncate(50);
+    let groups_json: Vec<Value> = groups
+        .into_iter()
+        .map(|(reclaim, sz, paths)| {
+            serde_json::json!({
+                "Count": paths.len(),
+                "SizeBytes": sz,
+                "SizeKB": ((sz as f64 / 1024.0) * 10.0).round() / 10.0,
+                "ReclaimableBytes": reclaim,
+                "Paths": paths
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "Ok": true,
+        "Engine": "rust-native",
+        "FilesScanned": scanned,
+        "Truncated": scanned >= max_files,
+        "GroupCount": groups_json.len(),
+        "ReclaimableBytes": total_reclaim,
+        "Groups": groups_json
+    }))
+}
+
 #[tauri::command]
 async fn scan_disk_folder(path: String, mode: String) -> Result<Value, String> {
-    if path.trim().is_empty() || path.contains('\0') || path.len() > 500 {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.len() > 500 {
         return Err("Ruta de carpeta invalida.".to_string());
     }
     if mode != "large" && mode != "duplicates" {
         return Err("Modo de escaneo invalido.".to_string());
     }
+    tauri::async_runtime::spawn_blocking(move || fast_scan_folder_native(Path::new(&trimmed), &mode))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_software_health() -> Result<Value, String> {
     let root = find_project_root()?;
-    let payload = serde_json::json!({ "path": path.trim(), "mode": mode }).to_string();
     let script = r#"
-. "$PWD\Engine\DiskHealth.ps1"
+. "$PWD\Engine\SoftwareHealth.ps1"
+$updates = Get-WingetOutdatedApps
+$apps = Get-InstalledAppsHealth
+$res = [pscustomobject]@{ Ok = $true; Updates = $updates; Installed = $apps }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn update_winget_app(id: String) -> Result<Value, String> {
+    if id.len() < 2
+        || id.len() > 120
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+    {
+        return Err("ID de paquete winget invalido.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "id": id }).to_string();
+    let script = r#"
+. "$PWD\Engine\SoftwareHealth.ps1"
 $raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
 $req = $raw | ConvertFrom-Json
-$res = if ($req.mode -eq 'duplicates') { Find-DuplicateFiles -Path ([string]$req.path) } else { Find-LargeFiles -Path ([string]$req.path) -MinSizeMB 50 -Limit 40 }
-Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
+$res = Update-WingetApp -Id ([string]$req.id)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
 "#;
     tauri::async_runtime::spawn_blocking(move || {
         run_ps_json_with_payload(&root, script, Some(&payload))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn repair_windows_update() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\SoftwareHealth.ps1"
+$res = Repair-WindowsUpdate
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2448,6 +2631,9 @@ fn main() {
             run_privacy_clean,
             restore_privacy_backup,
             scan_disk_folder,
+            get_software_health,
+            update_winget_app,
+            repair_windows_update,
             run_volume_trim,
             run_integrity_check
         ])

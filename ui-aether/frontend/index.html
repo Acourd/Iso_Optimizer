@@ -604,6 +604,7 @@
           <button class="ae-btn tonal sm bs-tab active" data-bs-tab="clean">Limpieza profunda</button>
           <button class="ae-btn ghost sm bs-tab" data-bs-tab="startup">Inicio</button>
           <button class="ae-btn ghost sm bs-tab" data-bs-tab="disk">Disco y sistema</button>
+          <button class="ae-btn ghost sm bs-tab" data-bs-tab="apps">Apps y updates</button>
           <button class="ae-btn ghost sm bs-tab" data-bs-tab="privacy">Privacidad y registro</button>
         </div>
 
@@ -655,6 +656,22 @@
               <button class="ae-btn ghost sm" id="bs-scan-dups">Duplicados (SHA-256)</button>
             </div>
             <div class="bs-list" id="bs-folder-results"></div>
+          </div>
+        </div>
+
+        <div class="bs-panel" id="bs-panel-apps">
+          <div class="ae-card">
+            <div class="bs-panel-head">
+              <div>
+                <h3>Apps, actualizaciones y restos</h3>
+                <p class="ae-sub small">Detecta actualizaciones con winget, apps con posibles restos y repara Windows Update con respaldo previo.</p>
+              </div>
+              <div class="bs-panel-btns">
+                <button class="ae-btn tonal sm" id="bs-wu-repair">Reparar Windows Update</button>
+                <button class="ae-btn ghost sm" id="bs-apps-scan">Buscar actualizaciones</button>
+              </div>
+            </div>
+            <div class="bs-list" id="bs-apps-list"><p class="ae-sub small">Pulsa «Buscar actualizaciones» para consultar winget e inventario de apps.</p></div>
           </div>
         </div>
 

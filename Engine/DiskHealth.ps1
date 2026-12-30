@@ -7,6 +7,19 @@ function Get-DiskHealthSummary {
     $volErr = ''
     try {
         $physical = @(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
+            $tempC = $null
+            $wear = $null
+            $poh = $null
+            $readErr = $null
+            $writeErr = $null
+            try {
+                $rc = $_ | Get-StorageReliabilityCounter -ErrorAction Stop
+                if ($null -ne $rc.Temperature) { $tempC = [int]$rc.Temperature }
+                if ($null -ne $rc.Wear) { $wear = [int]$rc.Wear }
+                if ($null -ne $rc.PowerOnHours) { $poh = [int]$rc.PowerOnHours }
+                if ($null -ne $rc.ReadErrorsTotal) { $readErr = [long]$rc.ReadErrorsTotal }
+                if ($null -ne $rc.WriteErrorsTotal) { $writeErr = [long]$rc.WriteErrorsTotal }
+            } catch {}
             [pscustomobject]@{
                 FriendlyName = [string]$_.FriendlyName
                 MediaType = [string]$_.MediaType
@@ -14,6 +27,11 @@ function Get-DiskHealthSummary {
                 HealthStatus = [string]$_.HealthStatus
                 OperationalStatus = [string]$_.OperationalStatus
                 SizeGB = [Math]::Round(([double]$_.Size / 1GB), 1)
+                TemperatureC = $tempC
+                WearPercent = $wear
+                PowerOnHours = $poh
+                ReadErrors = $readErr
+                WriteErrors = $writeErr
             }
         })
     } catch { $physErr = $_.Exception.Message }

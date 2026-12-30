@@ -1993,7 +1993,13 @@ function renderBsDisk(disk) {
   if (!el) return;
   const parts = [];
   for (const p of (disk.PhysicalDisks || [])) {
-    parts.push(`<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(p.FriendlyName)}</span><span class="bs-row-sub">${escapeHtml(p.MediaType)} · ${escapeHtml(p.BusType)} · ${p.SizeGB} GB</span></div><span class="bs-badge ${p.HealthStatus === 'Healthy' ? 'safe' : 'high'}">${escapeHtml(p.HealthStatus)}</span></div>`);
+    const smartBits = [];
+    if (p.TemperatureC !== null && p.TemperatureC !== undefined) smartBits.push(`${p.TemperatureC} °C`);
+    if (p.WearPercent !== null && p.WearPercent !== undefined) smartBits.push(`Desgaste ${p.WearPercent}%`);
+    if (p.PowerOnHours !== null && p.PowerOnHours !== undefined) smartBits.push(`${p.PowerOnHours} h`);
+    if ((p.ReadErrors || 0) + (p.WriteErrors || 0) > 0) smartBits.push(`Errores ${(p.ReadErrors || 0) + (p.WriteErrors || 0)}`);
+    const smartTxt = smartBits.length ? ` · ${smartBits.join(' · ')}` : '';
+    parts.push(`<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(p.FriendlyName)}</span><span class="bs-row-sub">${escapeHtml(p.MediaType)} · ${escapeHtml(p.BusType)} · ${p.SizeGB} GB${escapeHtml(smartTxt)}</span></div><span class="bs-badge ${p.HealthStatus === 'Healthy' ? 'safe' : 'high'}">${escapeHtml(p.HealthStatus)}</span></div>`);
   }
   for (const v of (disk.Volumes || [])) {
     const letter = (v.Drive || '').replace(':', '');
@@ -2166,6 +2172,60 @@ async function runFolderScan(mode) {
 
 document.getElementById('bs-scan-large')?.addEventListener('click', () => runFolderScan('large'));
 document.getElementById('bs-scan-dups')?.addEventListener('click', () => runFolderScan('duplicates'));
+
+async function runAppsHealthScan() {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  const out = document.getElementById('bs-apps-list');
+  if (out) out.innerHTML = '<p class="ae-sub small">Consultando winget e inventario de apps...</p>';
+  setBusy(true);
+  try {
+    const res = await invoke('get_software_health');
+    const updates = res?.Updates?.Apps || [];
+    const orphans = (res?.Installed?.Apps || []).filter(a => a.PossibleOrphan);
+    const rows = [];
+    if (res?.Updates && !res.Updates.Available) {
+      rows.push('<p class="ae-sub small">winget no está disponible en este equipo.</p>');
+    } else if (updates.length) {
+      for (const u of updates) {
+        rows.push(`<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(u.Name)}</span><span class="bs-row-sub">${escapeHtml(u.Id)} · ${escapeHtml(u.CurrentVersion)} → ${escapeHtml(u.AvailableVersion)}</span></div><button class="ae-btn tonal sm bs-wg-upd" data-id="${escapeHtml(u.Id)}">Actualizar</button></div>`);
+      }
+    } else {
+      rows.push('<p class="ae-sub small">Todas las apps gestionadas por winget están al día.</p>');
+    }
+    for (const o of orphans) {
+      rows.push(`<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(o.Name)}</span><span class="bs-row-sub">Posible resto: carpeta ausente (${escapeHtml(o.InstallLocation)})</span></div><span class="bs-badge med">Resto</span></div>`);
+    }
+    if (out) {
+      out.innerHTML = rows.join('');
+      out.querySelectorAll('.bs-wg-upd').forEach(btn => btn.addEventListener('click', async () => {
+        if (state.isBusy) { showToast(t('toast_busy')); return; }
+        setBusy(true);
+        showToast(`Actualizando ${btn.dataset.id}...`);
+        try {
+          const r = await invoke('update_winget_app', { id: btn.dataset.id });
+          showToast(r.Ok ? `${btn.dataset.id} actualizado.` : (r.Output || 'No se pudo actualizar'));
+        } catch (e) { showToast(String(e)); }
+        finally { setBusy(false); }
+      }));
+    }
+  } catch (e) {
+    if (out) out.innerHTML = `<p class="ae-sub small">${escapeHtml(String(e))}</p>`;
+  } finally { setBusy(false); }
+}
+
+document.getElementById('bs-apps-scan')?.addEventListener('click', runAppsHealthScan);
+document.getElementById('bs-wu-repair')?.addEventListener('click', async () => {
+  if (!invoke) { showToast(t('toast_preview_only')); return; }
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
+  setBusy(true);
+  showToast('Reparando componentes de Windows Update...');
+  try {
+    const res = await invoke('repair_windows_update');
+    showToast(res.Ok ? 'Windows Update reparado (respaldo guardado).' : (res.Message || 'Error reparando Windows Update'));
+  } catch (e) { showToast(String(e)); }
+  finally { setBusy(false); }
+});
 
 document.querySelectorAll('.bs-tab').forEach(tab => {
   tab.addEventListener('click', () => {
