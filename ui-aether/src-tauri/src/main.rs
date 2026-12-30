@@ -119,6 +119,45 @@ fn find_project_root() -> Result<PathBuf, String> {
     Err("No se encontro un directorio de instalacion valido con Engine\\Core.ps1 y Engine\\Contracts.json junto al ejecutable.".to_string())
 }
 
+fn clean_ps_stderr(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !trimmed.contains("<Objs") && !trimmed.contains("#< CLIXML") {
+        return trimmed.to_string();
+    }
+    let mut err_lines = Vec::new();
+    let marker = "S=\"Error\">";
+    let mut rest = trimmed;
+    while let Some(idx) = rest.find(marker) {
+        let after = &rest[idx + marker.len()..];
+        if let Some(end) = after.find("</S>") {
+            let chunk = after[..end]
+                .replace("_x000D__x000A_", " ")
+                .replace("_x000A_", " ")
+                .replace("_x000D_", " ")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&amp;", "&")
+                .trim()
+                .to_string();
+            if !chunk.is_empty() && !chunk.starts_with("+") && !chunk.starts_with("En ") {
+                err_lines.push(chunk);
+            }
+            rest = &after[end + 4..];
+        } else {
+            break;
+        }
+    }
+    if err_lines.is_empty() {
+        return "Error ejecutando el motor PowerShell.".to_string();
+    }
+    let joined = err_lines.join(" | ");
+    if joined.chars().count() > 260 {
+        format!("{}...", joined.chars().take(260).collect::<String>())
+    } else {
+        joined
+    }
+}
+
 fn run_ps_json_with_payload(
     root: &Path,
     script: &str,
@@ -152,7 +191,7 @@ fn run_ps_json_with_payload(
 
     if !output.status.success() {
         return Err(if !stderr.is_empty() {
-            stderr
+            clean_ps_stderr(&stderr)
         } else {
             format!("PowerShell salio con codigo {:?}", output.status.code())
         });
@@ -2232,6 +2271,1094 @@ fn set_window_backdrop(app: tauri::AppHandle, theme: String) -> Result<(), Strin
     Ok(())
 }
 
+#[tauri::command]
+async fn run_health_scan(skip_deep_clean: Option<bool>) -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = if skip_deep_clean.unwrap_or(false) {
+        r#"
+. "$PWD\Engine\HealthScan.ps1"
+$res = Invoke-HealthScan -SkipDeepClean
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 7 -Compress))
+"#
+    } else {
+        r#"
+. "$PWD\Engine\HealthScan.ps1"
+$res = Invoke-HealthScan
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 7 -Compress))
+"#
+    };
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn expand_win_env(raw: &str) -> String {
+    let mut out = raw.to_string();
+    for (var, val) in [
+        ("%TEMP%", std::env::var("TEMP").unwrap_or_default()),
+        ("%WINDIR%", std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string())),
+        ("%LOCALAPPDATA%", std::env::var("LOCALAPPDATA").unwrap_or_default()),
+        ("%APPDATA%", std::env::var("APPDATA").unwrap_or_default()),
+        ("%PROGRAMDATA%", std::env::var("ProgramData").unwrap_or_default()),
+    ] {
+        if !val.is_empty() {
+            out = out.replace(var, &val);
+        }
+    }
+    out
+}
+
+fn is_reparse_point(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    match std::fs::symlink_metadata(path) {
+        Ok(m) => m.file_type().is_symlink() || (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0,
+        Err(_) => false,
+    }
+}
+
+fn has_reparse_ancestor(path: &Path) -> bool {
+    for anc in path.ancestors() {
+        if is_reparse_point(anc) {
+            return true;
+        }
+    }
+    false
+}
+
+fn normalize_win_path_lower(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+fn is_within_dir(child: &Path, parent: &Path) -> bool {
+    let c = normalize_win_path_lower(child);
+    let p = normalize_win_path_lower(parent);
+    if p.is_empty() {
+        return false;
+    }
+    c == p || c.starts_with(&format!("{}\\", p))
+}
+
+fn is_drive_root(path: &Path) -> bool {
+    let norm = normalize_win_path_lower(path);
+    if norm.len() == 2 && norm.as_bytes()[0].is_ascii_alphabetic() && norm.as_bytes()[1] == b':' {
+        return true;
+    }
+    match path.ancestors().last() {
+        Some(last) => normalize_win_path_lower(last) == norm,
+        None => false,
+    }
+}
+
+fn is_file_older_than(meta: &std::fs::Metadata, now: std::time::SystemTime, min_age_secs: u64) -> bool {
+    meta.modified()
+        .ok()
+        .and_then(|m| now.duration_since(m).ok())
+        .map(|d| d.as_secs() >= min_age_secs)
+        .unwrap_or(false)
+}
+
+fn matches_cleaner_filter(name: &str, patterns: &[String], exts: &[String]) -> bool {
+    if !patterns.is_empty() {
+        let nl = name.to_ascii_lowercase();
+        let hit = patterns.iter().any(|p| {
+            let pl = p.to_ascii_lowercase();
+            if let Some(rest) = pl.strip_suffix('*') {
+                nl.starts_with(rest)
+            } else if let Some(rest) = pl.strip_prefix('*') {
+                nl.ends_with(rest)
+            } else if let Some((pre, suf)) = pl.split_once('*') {
+                nl.starts_with(pre) && nl.ends_with(suf)
+            } else {
+                nl == pl
+            }
+        });
+        if !hit {
+            return false;
+        }
+    }
+    if !exts.is_empty() {
+        let nl = name.to_ascii_lowercase();
+        if !exts.iter().any(|e| nl.ends_with(&e.to_ascii_lowercase())) {
+            return false;
+        }
+    }
+    true
+}
+
+fn extract_rule_filters_and_paths(r: &Value) -> (Vec<String>, Vec<String>, Vec<PathBuf>) {
+    let patterns: Vec<String> = r
+        .get("filePatterns")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+    let exts: Vec<String> = r
+        .get("extensions")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .unwrap_or_default();
+
+    let mut target_paths: Vec<PathBuf> = Vec::new();
+    if let Some(cr) = r.get("chromiumRoot").and_then(|v| v.as_str()) {
+        let base = PathBuf::from(expand_win_env(cr));
+        if let Ok(ents) = std::fs::read_dir(&base) {
+            for ent in ents.flatten() {
+                let fname = ent.file_name().to_string_lossy().to_string();
+                if fname == "Default" || fname.starts_with("Profile ") || fname == "Guest Profile" {
+                    for sub in ["Cache\\Cache_Data", "Code Cache\\js", "GPUCache"] {
+                        let cand = ent.path().join(sub);
+                        if cand.is_dir() {
+                            target_paths.push(cand);
+                        }
+                    }
+                }
+            }
+        }
+    } else if let Some(fr) = r.get("firefoxRoot").and_then(|v| v.as_str()) {
+        let base = PathBuf::from(expand_win_env(fr));
+        if let Ok(ents) = std::fs::read_dir(&base) {
+            for ent in ents.flatten() {
+                let cand = ent.path().join("cache2");
+                if cand.is_dir() {
+                    target_paths.push(cand);
+                }
+            }
+        }
+    } else if let Some(arr) = r.get("paths").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(ps) = item.as_str() {
+                let exp = expand_win_env(ps);
+                if !exp.is_empty() {
+                    target_paths.push(PathBuf::from(exp));
+                }
+            }
+        }
+    }
+    (patterns, exts, target_paths)
+}
+
+fn scan_dir_stats_native(
+    path: &Path,
+    min_age_secs: u64,
+    patterns: &[String],
+    exts: &[String],
+    app_root: &Path,
+) -> (u64, u64) {
+    if is_drive_root(path) || has_reparse_ancestor(path) || is_within_dir(path, app_root) {
+        return (0, 0);
+    }
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return (0, 0) };
+    if is_reparse_point(path) { return (0, 0); }
+    let now = std::time::SystemTime::now();
+    let max_files: u64 = 300_000;
+    let mut files: u64 = 0;
+    let mut bytes: u64 = 0;
+
+    if meta.is_file() {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if matches_cleaner_filter(&name, patterns, exts) && is_file_older_than(&meta, now, min_age_secs) {
+            return (1, meta.len());
+        }
+        return (0, 0);
+    }
+
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if files >= max_files { break; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for ent in entries.flatten() {
+            if files >= max_files { break; }
+            let p = ent.path();
+            if is_reparse_point(&p) || is_within_dir(&p, app_root) { continue; }
+            let Ok(ft) = ent.file_type() else { continue };
+            if ft.is_symlink() { continue; }
+            if ft.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            if !ft.is_file() { continue; }
+            let name = ent.file_name().to_string_lossy().to_string();
+            if !matches_cleaner_filter(&name, patterns, exts) { continue; }
+            let Ok(m) = ent.metadata() else { continue };
+            if !is_file_older_than(&m, now, min_age_secs) { continue; }
+            files += 1;
+            bytes = bytes.saturating_add(m.len());
+        }
+    }
+    (files, bytes)
+}
+
+fn fast_analyze_deep_clean_native(root: &Path, min_age_hours: u64) -> Result<Value, String> {
+    let rules_path = root.join("Engine").join("CleanerRules.json");
+    let raw = std::fs::read_to_string(&rules_path)
+        .map_err(|e| format!("No se pudo leer CleanerRules.json: {}", e))?;
+    let rules: Vec<Value> = serde_json::from_str(&raw)
+        .map_err(|e| format!("CleanerRules.json invalido: {}", e))?;
+    let min_age_secs = min_age_hours.saturating_mul(3600);
+    let mut total_bytes: u64 = 0;
+    let mut total_files: u64 = 0;
+    let mut out_cats: Vec<Value> = Vec::new();
+
+    for r in rules {
+        let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if id.is_empty() { continue; }
+        let group = r.get("group").and_then(|v| v.as_str()).unwrap_or("system");
+        let name = r.get("name").and_then(|v| v.as_str()).unwrap_or(&id);
+        let name_en = r.get("nameEn").and_then(|v| v.as_str()).unwrap_or(name);
+        let risk = r.get("risk").and_then(|v| v.as_str()).unwrap_or("Safe");
+        let default_checked = r.get("defaultChecked").and_then(|v| v.as_bool()).unwrap_or(false);
+        let read_only = r.get("readOnly").and_then(|v| v.as_bool()).unwrap_or(false);
+        let special = r.get("special").and_then(|v| v.as_str()).unwrap_or("");
+
+        if special == "win-old" {
+            let exists = Path::new("C:\\Windows.old").is_dir();
+            out_cats.push(serde_json::json!({
+                "Id": id, "Group": group, "Name": name, "NameEn": name_en,
+                "Risk": risk, "DefaultChecked": false, "ReadOnly": true,
+                "Bytes": 0, "FileCount": if exists { 1 } else { 0 },
+                "Note": if exists { "Detectado. Limpia desde Sensor de almacenamiento." } else { "No presente." }
+            }));
+            continue;
+        }
+        if special == "recycle" {
+            out_cats.push(serde_json::json!({
+                "Id": id, "Group": group, "Name": name, "NameEn": name_en,
+                "Risk": risk, "DefaultChecked": default_checked, "ReadOnly": false,
+                "Bytes": 0, "FileCount": 0,
+                "Note": "Se vacía bajo demanda (ignora filtro de 24 h)"
+            }));
+            continue;
+        }
+
+        let (patterns, exts, target_paths) = extract_rule_filters_and_paths(&r);
+
+        let mut cat_files: u64 = 0;
+        let mut cat_bytes: u64 = 0;
+        for tp in target_paths {
+            if is_drive_root(&tp) || has_reparse_ancestor(&tp) || is_within_dir(&tp, root) { continue; }
+            let (f, b) = scan_dir_stats_native(&tp, min_age_secs, &patterns, &exts, root);
+            cat_files += f;
+            cat_bytes = cat_bytes.saturating_add(b);
+        }
+        total_files += cat_files;
+        total_bytes = total_bytes.saturating_add(cat_bytes);
+        out_cats.push(serde_json::json!({
+            "Id": id, "Group": group, "Name": name, "NameEn": name_en,
+            "Risk": risk, "DefaultChecked": default_checked, "ReadOnly": read_only,
+            "Bytes": cat_bytes, "FileCount": cat_files, "Note": ""
+        }));
+    }
+
+    Ok(serde_json::json!({
+        "Ok": true,
+        "Engine": "rust-native",
+        "MinAgeHours": min_age_hours,
+        "TotalBytes": total_bytes,
+        "TotalFiles": total_files,
+        "Categories": out_cats
+    }))
+}
+
+#[tauri::command]
+async fn run_deep_clean_scan() -> Result<Value, String> {
+    let root = find_project_root()?;
+    tauri::async_runtime::spawn_blocking(move || fast_analyze_deep_clean_native(&root, 24))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn collect_clean_targets_native(
+    path: &Path,
+    min_age_secs: u64,
+    patterns: &[String],
+    exts: &[String],
+    app_root: &Path,
+) -> Vec<(PathBuf, u64)> {
+    let mut out = Vec::new();
+    if is_drive_root(path) || has_reparse_ancestor(path) || is_within_dir(path, app_root) {
+        return out;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return out };
+    if is_reparse_point(path) { return out; }
+    let now = std::time::SystemTime::now();
+    let max_files: usize = 300_000;
+
+    if meta.is_file() {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if matches_cleaner_filter(&name, patterns, exts) && is_file_older_than(&meta, now, min_age_secs) {
+            out.push((path.to_path_buf(), meta.len()));
+        }
+        return out;
+    }
+
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if out.len() >= max_files { break; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for ent in entries.flatten() {
+            if out.len() >= max_files { break; }
+            let p = ent.path();
+            if is_reparse_point(&p) || is_within_dir(&p, app_root) { continue; }
+            let Ok(ft) = ent.file_type() else { continue };
+            if ft.is_symlink() { continue; }
+            if ft.is_dir() { stack.push(p); continue; }
+            if !ft.is_file() { continue; }
+            let name = ent.file_name().to_string_lossy().to_string();
+            if !matches_cleaner_filter(&name, patterns, exts) { continue; }
+            let Ok(m) = ent.metadata() else { continue };
+            if !is_file_older_than(&m, now, min_age_secs) { continue; }
+            out.push((p, m.len()));
+        }
+    }
+    out
+}
+
+fn fast_deep_clean_native(
+    app: &tauri::AppHandle,
+    root: &Path,
+    categories: &[String],
+    min_age_hours: u64,
+) -> Result<Value, String> {
+    use tauri::Emitter;
+    let rules_path = root.join("Engine").join("CleanerRules.json");
+    let raw = std::fs::read_to_string(&rules_path)
+        .map_err(|e| format!("No se pudo leer CleanerRules.json: {}", e))?;
+    let rules: Vec<Value> = serde_json::from_str(&raw)
+        .map_err(|e| format!("CleanerRules.json invalido: {}", e))?;
+    let min_age_secs = min_age_hours.saturating_mul(3600);
+
+    let mut to_delete: Vec<(PathBuf, u64)> = Vec::new();
+    let mut recycle_selected = false;
+
+    for r in rules {
+        let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        if !categories.iter().any(|c| c == id) { continue; }
+        if r.get("readOnly").and_then(|v| v.as_bool()).unwrap_or(false) { continue; }
+        if r.get("special").and_then(|v| v.as_str()).unwrap_or("") == "recycle" {
+            recycle_selected = true;
+            continue;
+        }
+        let (patterns, exts, target_paths) = extract_rule_filters_and_paths(&r);
+
+        for tp in target_paths {
+            if is_drive_root(&tp) || has_reparse_ancestor(&tp) || is_within_dir(&tp, root) { continue; }
+            to_delete.extend(collect_clean_targets_native(&tp, min_age_secs, &patterns, &exts, root));
+        }
+    }
+
+    let total = to_delete.len() + usize::from(recycle_selected);
+    let mut done: usize = 0;
+    let mut deleted: u64 = 0;
+    let mut in_use: u64 = 0;
+    let mut failed: u64 = 0;
+    let mut freed_bytes: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+
+    let _ = app.emit("deep-clean-progress", serde_json::json!({
+        "percent": 0, "done": 0, "total": total, "deleted": 0, "inUse": 0, "freedBytes": 0
+    }));
+
+    for (path, len) in to_delete {
+        done += 1;
+        if has_reparse_ancestor(&path) || is_within_dir(&path, root) {
+            in_use += 1;
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(_) => {
+                deleted += 1;
+                freed_bytes = freed_bytes.saturating_add(len);
+            }
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(e.raw_os_error(), Some(32) | Some(33) | Some(5))
+                {
+                    in_use += 1;
+                } else {
+                    failed += 1;
+                }
+            }
+        }
+        if done == total || last_emit.elapsed().as_millis() >= 70 {
+            last_emit = std::time::Instant::now();
+            let pct = if total > 0 { ((done as f64 / total as f64) * 100.0).round() as u32 } else { 100 };
+            let _ = app.emit("deep-clean-progress", serde_json::json!({
+                "percent": pct.min(100), "done": done, "total": total,
+                "deleted": deleted, "inUse": in_use, "freedBytes": freed_bytes
+            }));
+        }
+    }
+
+    if recycle_selected {
+        let script = "Clear-RecycleBin -Force -ErrorAction Stop; Write-Output '__ISO_JSON__{\"Ok\":true}'";
+        match run_ps_json_with_payload(root, script, None) {
+            Ok(_) => { deleted += 1; }
+            Err(_) => { failed += 1; }
+        }
+        done += 1;
+    }
+
+    let _ = app.emit("deep-clean-progress", serde_json::json!({
+        "percent": 100, "done": done, "total": total,
+        "deleted": deleted, "inUse": in_use, "freedBytes": freed_bytes
+    }));
+
+    Ok(serde_json::json!({
+        "Ok": failed == 0,
+        "Engine": "rust-native",
+        "Deleted": deleted,
+        "Failed": failed,
+        "InUse": in_use,
+        "FreedBytes": freed_bytes
+    }))
+}
+
+#[tauri::command]
+async fn run_deep_clean(app: tauri::AppHandle, categories: Vec<String>) -> Result<Value, String> {
+    if categories.is_empty() || categories.len() > 30 {
+        return Err("Seleccion de categorias invalida.".to_string());
+    }
+    let allowed = [
+        "win-temp", "win-update-cache", "win-prefetch", "win-thumbnails",
+        "win-dumps", "win-logs", "win-delivery-opt", "win-recycle",
+        "gpu-shader-cache", "app-discord", "app-steam", "app-vscode",
+        "app-spotify", "app-teams", "chrome-cache", "edge-cache",
+        "brave-cache", "vivaldi-cache", "opera-cache", "firefox-cache",
+    ];
+    for c in &categories {
+        if !allowed.contains(&c.as_str()) {
+            return Err(format!("Categoria no permitida: {}", c));
+        }
+    }
+    let root = find_project_root()?;
+    tauri::async_runtime::spawn_blocking(move || fast_deep_clean_native(&app, &root, &categories, 24))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_startup_items() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\Startup.ps1"
+$items = @(Get-StartupItems)
+$res = [pscustomobject]@{ Ok = $true; Items = $items }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_disk_health() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\DiskHealth.ps1"
+$res = Get-DiskHealthSummary
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_privacy_scan() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\PrivacyReg.ps1"
+$priv = Get-PrivacyAnalysis
+$reg = Get-RegistryIssues
+$res = [pscustomobject]@{ Ok = $true; Privacy = $priv; RegistryIssues = $reg }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn toggle_startup_item(id: String, enable: bool) -> Result<Value, String> {
+    if id.len() < 8 || id.len() > 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("ID de elemento de inicio invalido.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "id": id, "enable": enable }).to_string();
+    let script = r#"
+. "$PWD\Engine\Startup.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = if ($req.enable) { Enable-StartupItem -Id ([string]$req.id) } else { Disable-StartupItem -Id ([string]$req.id) }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_privacy_clean(targets: Vec<String>) -> Result<Value, String> {
+    if targets.is_empty() || targets.len() > 10 {
+        return Err("Seleccion de privacidad invalida.".to_string());
+    }
+    let allowed = ["recent-docs", "run-mru", "typed-paths", "dns-cache", "jump-lists"];
+    for t in &targets {
+        if !allowed.contains(&t.as_str()) {
+            return Err(format!("Objetivo de privacidad no permitido: {}", t));
+        }
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "targets": targets }).to_string();
+    let script = r#"
+. "$PWD\Engine\PrivacyReg.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Invoke-PrivacyClean -Targets @($req.targets)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 5 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn restore_privacy_backup(backup_id: String) -> Result<Value, String> {
+    if backup_id.len() < 6
+        || backup_id.len() > 64
+        || !backup_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err("ID de respaldo invalido.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "backupId": backup_id }).to_string();
+    let script = r#"
+. "$PWD\Engine\PrivacyReg.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Restore-RegistryBackup -BackupId ([string]$req.backupId)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn files_equal_streaming(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    if is_reparse_point(a) || is_reparse_point(b) {
+        return false;
+    }
+    let Ok(mut fa) = std::fs::File::open(a) else { return false };
+    let Ok(mut fb) = std::fs::File::open(b) else { return false };
+    let mut ba = [0u8; 65536];
+    let mut bb = [0u8; 65536];
+    loop {
+        let Ok(na) = fa.read(&mut ba) else { return false };
+        let Ok(nb) = fb.read(&mut bb) else { return false };
+        if na != nb { return false; }
+        if na == 0 { return true; }
+        if ba[..na] != bb[..nb] { return false; }
+    }
+}
+
+fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String> {
+    if has_reparse_ancestor(root_path) || is_reparse_point(root_path) {
+        return Err("Ruta invalida o enlace simbolico/reparse bloqueado.".to_string());
+    }
+    let meta = std::fs::symlink_metadata(root_path)
+        .map_err(|e| format!("Carpeta no accesible: {}", e))?;
+    if !meta.is_dir() {
+        return Err("Ruta invalida o enlace simbolico bloqueado.".to_string());
+    }
+    let max_files: usize = 25_000;
+    let mut stack = vec![root_path.to_path_buf()];
+    let mut scanned: usize = 0;
+
+    if mode == "large" {
+        let min_bytes: u64 = 50 * 1024 * 1024;
+        let mut found: Vec<(u64, String, String)> = Vec::new();
+        while let Some(dir) = stack.pop() {
+            if scanned >= max_files { break; }
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for ent in entries.flatten() {
+                if scanned >= max_files { break; }
+                let ep = ent.path();
+                if is_reparse_point(&ep) { continue; }
+                let Ok(m) = std::fs::symlink_metadata(&ep) else { continue };
+                if m.is_dir() { stack.push(ep); continue; }
+                if !m.is_file() { continue; }
+                scanned += 1;
+                if m.len() >= min_bytes {
+                    let name = ent.file_name().to_string_lossy().to_string();
+                    let full = ep.to_string_lossy().to_string();
+                    found.push((m.len(), name, full));
+                }
+            }
+        }
+        found.sort_by(|a, b| b.0.cmp(&a.0));
+        found.truncate(40);
+        let files_json: Vec<Value> = found
+            .into_iter()
+            .map(|(sz, name, path)| {
+                serde_json::json!({
+                    "Name": name,
+                    "Path": path,
+                    "SizeBytes": sz,
+                    "SizeMB": ((sz as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0
+                })
+            })
+            .collect();
+        return Ok(serde_json::json!({
+            "Ok": true,
+            "Engine": "rust-native",
+            "FilesScanned": scanned,
+            "Truncated": scanned >= max_files,
+            "Count": files_json.len(),
+            "Files": files_json
+        }));
+    }
+
+    // Native exact-size + streaming byte-for-byte duplicate finder (zero extra crates, zero hash collisions)
+    let min_bytes: u64 = 64 * 1024;
+    let mut by_size: std::collections::HashMap<u64, Vec<PathBuf>> = std::collections::HashMap::new();
+    while let Some(dir) = stack.pop() {
+        if scanned >= max_files { break; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for ent in entries.flatten() {
+            if scanned >= max_files { break; }
+            let ep = ent.path();
+            if is_reparse_point(&ep) { continue; }
+            let Ok(m) = std::fs::symlink_metadata(&ep) else { continue };
+            if m.is_dir() { stack.push(ep); continue; }
+            if !m.is_file() || m.len() < min_bytes { continue; }
+            scanned += 1;
+            by_size.entry(m.len()).or_default().push(ep);
+        }
+    }
+
+    let mut groups: Vec<(u64, u64, Vec<String>)> = Vec::new();
+    let mut total_reclaim: u64 = 0;
+    for (sz, paths) in by_size {
+        if paths.len() < 2 { continue; }
+        let mut buckets: Vec<Vec<PathBuf>> = Vec::new();
+        for p in paths {
+            let mut matched = false;
+            for b in &mut buckets {
+                if files_equal_streaming(&b[0], &p) {
+                    b.push(p.clone());
+                    matched = true;
+                    break;
+                }
+            }
+            if !matched {
+                buckets.push(vec![p]);
+            }
+        }
+        for b in buckets {
+            if b.len() >= 2 {
+                let reclaim = sz.saturating_mul((b.len() - 1) as u64);
+                total_reclaim = total_reclaim.saturating_add(reclaim);
+                let str_paths = b.into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+                groups.push((reclaim, sz, str_paths));
+            }
+        }
+    }
+    groups.sort_by(|a, b| b.0.cmp(&a.0));
+    groups.truncate(50);
+    let groups_json: Vec<Value> = groups
+        .into_iter()
+        .map(|(reclaim, sz, paths)| {
+            serde_json::json!({
+                "Count": paths.len(),
+                "SizeBytes": sz,
+                "SizeKB": ((sz as f64 / 1024.0) * 10.0).round() / 10.0,
+                "ReclaimableBytes": reclaim,
+                "Paths": paths
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "Ok": true,
+        "Engine": "rust-native",
+        "FilesScanned": scanned,
+        "Truncated": scanned >= max_files,
+        "GroupCount": groups_json.len(),
+        "ReclaimableBytes": total_reclaim,
+        "Groups": groups_json
+    }))
+}
+
+#[tauri::command]
+async fn scan_disk_folder(path: String, mode: String) -> Result<Value, String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.len() > 500 {
+        return Err("Ruta de carpeta invalida.".to_string());
+    }
+    if mode != "large" && mode != "duplicates" {
+        return Err("Modo de escaneo invalido.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || fast_scan_folder_native(Path::new(&trimmed), &mode))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn fast_space_map_native(root_path: &Path, max_files: usize) -> Result<Value, String> {
+    if !root_path.is_absolute() {
+        return Err("La ruta debe ser absoluta.".to_string());
+    }
+    if has_reparse_ancestor(root_path) || is_reparse_point(root_path) {
+        return Err("Ruta invalida o enlace simbolico/reparse bloqueado.".to_string());
+    }
+    let meta = std::fs::symlink_metadata(root_path)
+        .map_err(|e| format!("Carpeta no accesible: {}", e))?;
+    if !meta.is_dir() {
+        return Err("La ruta especificada no es una carpeta valida.".to_string());
+    }
+
+    let entries_iter = std::fs::read_dir(root_path)
+        .map_err(|e| format!("No se pudo leer la carpeta: {}", e))?;
+
+    let mut scanned: usize = 0;
+    let mut skipped_errors: u64 = 0;
+    let mut truncated = false;
+    let mut direct_bytes: u64 = 0;
+    let mut direct_files: u64 = 0;
+    let mut buckets: Vec<(u64, u64, String, String, bool)> = Vec::new();
+
+    for top_res in entries_iter {
+        if scanned >= max_files {
+            truncated = true;
+            break;
+        }
+        let Ok(top) = top_res else {
+            skipped_errors = skipped_errors.saturating_add(1);
+            continue;
+        };
+        let tp = top.path();
+        if is_reparse_point(&tp) {
+            continue;
+        }
+        let Ok(tm) = std::fs::symlink_metadata(&tp) else {
+            skipped_errors = skipped_errors.saturating_add(1);
+            continue;
+        };
+        if tm.is_file() {
+            scanned += 1;
+            direct_files += 1;
+            direct_bytes = direct_bytes.saturating_add(tm.len());
+            continue;
+        }
+        if !tm.is_dir() {
+            continue;
+        }
+
+        let name = top.file_name().to_string_lossy().to_string();
+        let full = tp.to_string_lossy().to_string();
+        let mut dir_bytes: u64 = 0;
+        let mut dir_files: u64 = 0;
+        let mut stack = vec![tp];
+        while let Some(d) = stack.pop() {
+            if scanned >= max_files {
+                truncated = true;
+                break;
+            }
+            let Ok(sub_ents) = std::fs::read_dir(&d) else {
+                skipped_errors = skipped_errors.saturating_add(1);
+                continue;
+            };
+            for ent_res in sub_ents {
+                if scanned >= max_files {
+                    truncated = true;
+                    break;
+                }
+                let Ok(ent) = ent_res else {
+                    skipped_errors = skipped_errors.saturating_add(1);
+                    continue;
+                };
+                let ep = ent.path();
+                if is_reparse_point(&ep) {
+                    continue;
+                }
+                let Ok(ft) = ent.file_type() else {
+                    skipped_errors = skipped_errors.saturating_add(1);
+                    continue;
+                };
+                if ft.is_symlink() {
+                    continue;
+                }
+                if ft.is_dir() {
+                    stack.push(ep);
+                    continue;
+                }
+                if !ft.is_file() {
+                    continue;
+                }
+                let Ok(em) = ent.metadata() else {
+                    skipped_errors = skipped_errors.saturating_add(1);
+                    continue;
+                };
+                scanned += 1;
+                dir_files += 1;
+                dir_bytes = dir_bytes.saturating_add(em.len());
+            }
+        }
+        if dir_bytes > 0 || dir_files > 0 {
+            buckets.push((dir_bytes, dir_files, name, full, true));
+        }
+    }
+
+    if direct_bytes > 0 {
+        buckets.push((
+            direct_bytes,
+            direct_files,
+            "(Archivos directos)".to_string(),
+            root_path.to_string_lossy().to_string(),
+            false,
+        ));
+    }
+
+    let total_bytes: u64 = buckets.iter().fold(0u64, |acc, b| acc.saturating_add(b.0));
+    buckets.sort_by(|a, b| b.0.cmp(&a.0));
+    buckets.truncate(12);
+
+    let items_json: Vec<Value> = buckets
+        .into_iter()
+        .map(|(bytes, files, name, path, is_dir)| {
+            let pct = if total_bytes > 0 {
+                ((bytes as f64 / total_bytes as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            serde_json::json!({
+                "Name": name,
+                "Path": path,
+                "Bytes": bytes,
+                "FileCount": files,
+                "IsDir": is_dir,
+                "Percent": pct
+            })
+        })
+        .collect();
+
+    let parent_path = root_path
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    Ok(serde_json::json!({
+        "Ok": true,
+        "Engine": "rust-native",
+        "RootPath": root_path.to_string_lossy().to_string(),
+        "ParentPath": parent_path,
+        "TotalBytes": total_bytes,
+        "FilesScanned": scanned,
+        "SkippedErrors": skipped_errors,
+        "Truncated": truncated,
+        "Entries": items_json
+    }))
+}
+
+#[tauri::command]
+async fn scan_space_map(path: Option<String>) -> Result<Value, String> {
+    let raw = path.unwrap_or_default().trim().to_string();
+    let target = if raw.is_empty() {
+        std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users".to_string())
+    } else {
+        raw
+    };
+    if target.is_empty() || target.contains('\0') || target.len() > 500 {
+        return Err("Ruta de mapa de espacio invalida.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || fast_space_map_native(Path::new(&target), 120_000))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_root_cause_diagnostics(days: Option<u32>) -> Result<Value, String> {
+    let clamped = days.unwrap_or(30).clamp(1, 90);
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "days": clamped }).to_string();
+    let script = r#"
+. "$PWD\Engine\Diagnostics.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Get-RootCauseDiagnostics -Days ([int]$req.days)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_software_health() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\SoftwareHealth.ps1"
+$updates = Get-WingetOutdatedApps
+$apps = Get-InstalledAppsHealth
+$res = [pscustomobject]@{ Ok = $true; Updates = $updates; Installed = $apps }
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn is_valid_winget_package_id(id: &str) -> bool {
+    id.len() >= 2
+        && id.len() <= 120
+        && id.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false)
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
+}
+
+#[tauri::command]
+async fn update_winget_app(id: String) -> Result<Value, String> {
+    if !is_valid_winget_package_id(&id) {
+        return Err("ID de paquete winget invalido.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = Command::new("winget.exe")
+            .args([
+                "upgrade",
+                "--id",
+                &id,
+                "--exact",
+                "--accept-source-agreements",
+                "--accept-package-agreements",
+                "--disable-interactivity",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("No se pudo ejecutar winget.exe: {}", e))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let text = if !stdout.is_empty() { stdout } else { stderr };
+        Ok(serde_json::json!({
+            "Ok": output.status.success(),
+            "Engine": "rust-native",
+            "Id": id,
+            "ExitCode": output.status.code().unwrap_or(-1),
+            "Output": text
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn repair_windows_update() -> Result<Value, String> {
+    let root = find_project_root()?;
+    let script = r#"
+. "$PWD\Engine\SoftwareHealth.ps1"
+$res = Repair-WindowsUpdate
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || run_ps_json_with_payload(&root, script, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_volume_trim(drive_letter: String) -> Result<Value, String> {
+    let ch = drive_letter.trim().chars().next().unwrap_or('\0');
+    if drive_letter.trim().len() != 1 || !ch.is_ascii_alphabetic() {
+        return Err("Letra de unidad invalida.".to_string());
+    }
+    let root = find_project_root()?;
+    let payload = serde_json::json!({ "driveLetter": ch.to_ascii_uppercase().to_string() }).to_string();
+    let script = r#"
+. "$PWD\Engine\DiskHealth.ps1"
+$raw = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ISO_PAYLOAD_B64))
+$req = $raw | ConvertFrom-Json
+$res = Invoke-VolumeTrim -DriveLetter ([string]$req.driveLetter)
+Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
+"#;
+    tauri::async_runtime::spawn_blocking(move || {
+        run_ps_json_with_payload(&root, script, Some(&payload))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn decode_win_console_bytes(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let has_utf16le_bom = bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
+    let body = if has_utf16le_bom { &bytes[2..] } else { bytes };
+    let looks_utf16le = if has_utf16le_bom {
+        true
+    } else if body.len() >= 4 && body.len() % 2 == 0 {
+        let pairs = body.len() / 2;
+        let sample = pairs.min(64);
+        let null_hi = (0..sample).filter(|&i| body[i * 2 + 1] == 0).count();
+        let non_null_lo = (0..sample).filter(|&i| body[i * 2] != 0).count();
+        null_hi * 4 >= sample * 3 && non_null_lo * 4 >= sample * 3
+    } else {
+        false
+    };
+    if looks_utf16le {
+        let units: Vec<u16> = body
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units).replace('\0', "");
+    }
+    String::from_utf8_lossy(bytes).replace('\0', "")
+}
+
+#[tauri::command]
+async fn run_integrity_check(mode: String) -> Result<Value, String> {
+    let allowed = ["CheckHealth", "ScanHealth", "RestoreHealth", "SfcScan"];
+    if !allowed.contains(&mode.as_str()) {
+        return Err("Modo de integridad no permitido.".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (exe, args): (&str, Vec<&str>) = match mode.as_str() {
+            "SfcScan" => ("sfc.exe", vec!["/scannow"]),
+            "CheckHealth" => ("dism.exe", vec!["/Online", "/Cleanup-Image", "/CheckHealth"]),
+            "ScanHealth" => ("dism.exe", vec!["/Online", "/Cleanup-Image", "/ScanHealth"]),
+            "RestoreHealth" => ("dism.exe", vec!["/Online", "/Cleanup-Image", "/RestoreHealth"]),
+            _ => return Err("Modo invalido".to_string()),
+        };
+        let output = Command::new(exe)
+            .args(&args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("No se pudo ejecutar {}: {}", exe, e))?;
+        let raw = decode_win_console_bytes(&output.stdout);
+        let err = decode_win_console_bytes(&output.stderr);
+        let out = if !raw.trim().is_empty() { raw.trim().to_string() } else { err.trim().to_string() };
+        Ok(serde_json::json!({
+            "Ok": output.status.success(),
+            "Engine": "rust-native",
+            "Mode": mode,
+            "ExitCode": output.status.code().unwrap_or(-1),
+            "Output": out
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -2255,7 +3382,24 @@ fn main() {
             delete_installed_power_plan,
             optimize_detected_game,
             open_win_setting,
-            set_window_backdrop
+            set_window_backdrop,
+            run_health_scan,
+            run_deep_clean_scan,
+            run_deep_clean,
+            get_startup_items,
+            get_disk_health,
+            get_privacy_scan,
+            toggle_startup_item,
+            run_privacy_clean,
+            restore_privacy_backup,
+            scan_disk_folder,
+            scan_space_map,
+            get_root_cause_diagnostics,
+            get_software_health,
+            update_winget_app,
+            repair_windows_update,
+            run_volume_trim,
+            run_integrity_check
         ])
         .run(tauri::generate_context!())
         .expect("error while running ISOMETRY Protocol");
@@ -2960,5 +4104,95 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
             .expect("valid custom guid");
         assert!(del.contains("powercfg /setactive $balanced"));
         assert!(del.contains("powercfg /delete $target"));
+    }
+
+    #[test]
+    fn clean_ps_stderr_strips_clixml_and_extracts_error_text() {
+        let raw = "#< CLIXML\n<Objs Version=\"1.1.0.1\"><Obj S=\"progress\"></Obj><S S=\"Error\">Join-Path : Drive not found._x000D__x000A_</S><S S=\"Error\">+ line 48_x000D__x000A_</S><S S=\"Error\">En C:\\test.ps1:48_x000D__x000A_</S></Objs>";
+        let cleaned = clean_ps_stderr(raw);
+        assert!(cleaned.contains("Drive not found."));
+        assert!(!cleaned.contains("CLIXML"));
+        assert!(!cleaned.contains("+ line 48"));
+        assert!(!cleaned.contains("En C:\\test.ps1"));
+    }
+
+    #[test]
+    fn path_containment_is_component_aware_and_blocks_drive_roots() {
+        assert!(is_within_dir(Path::new(r"C:\App\Engine\Core.ps1"), Path::new(r"C:\App")));
+        assert!(!is_within_dir(Path::new(r"C:\App2\file.tmp"), Path::new(r"C:\App")));
+        assert!(is_drive_root(Path::new(r"C:\")));
+        assert!(is_drive_root(Path::new(r"C:")));
+        assert!(!is_drive_root(Path::new(r"C:\Windows\Temp")));
+    }
+
+    #[test]
+    fn fast_scan_folder_native_finds_large_and_exact_duplicates() {
+        let dir = std::env::temp_dir().join("isometry_rust_scan_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        let dup_data = vec![42u8; 70_000];
+        let uniq_data = vec![99u8; 70_000];
+        std::fs::write(dir.join("a.bin"), &dup_data).expect("write a");
+        std::fs::write(dir.join("b.bin"), &dup_data).expect("write b");
+        std::fs::write(dir.join("c.bin"), &uniq_data).expect("write c");
+
+        let res = fast_scan_folder_native(&dir, "duplicates").expect("duplicate scan");
+        assert_eq!(res["Ok"].as_bool(), Some(true));
+        assert_eq!(res["GroupCount"].as_u64(), Some(1));
+        assert_eq!(res["ReclaimableBytes"].as_u64(), Some(70_000));
+
+        let large_res = fast_scan_folder_native(&dir, "large").expect("large scan");
+        assert_eq!(large_res["Ok"].as_bool(), Some(true));
+        assert_eq!(large_res["Count"].as_u64(), Some(0));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decode_win_console_bytes_preserves_utf16le_accents_and_utf8() {
+        let sample = "Protección de recursos de Windows: sesión válida.";
+        let mut utf16_bytes = Vec::new();
+        for u in sample.encode_utf16() {
+            utf16_bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(decode_win_console_bytes(&utf16_bytes), sample);
+
+        let utf8_sample = "Operación completada correctamente.";
+        assert_eq!(decode_win_console_bytes(utf8_sample.as_bytes()), utf8_sample);
+    }
+
+    #[test]
+    fn winget_package_id_allows_plus_and_rejects_injection() {
+        assert!(is_valid_winget_package_id("Microsoft.VCRedist.2015+.x86"));
+        assert!(is_valid_winget_package_id("Notepad++.Notepad++"));
+        assert!(is_valid_winget_package_id("XP8K4RGX25G3GM"));
+        assert!(!is_valid_winget_package_id("bad id; calc"));
+        assert!(!is_valid_winget_package_id("-leading-dash"));
+        assert!(!is_valid_winget_package_id("a"));
+    }
+
+    #[test]
+    fn fast_space_map_native_aggregates_folders_and_computes_shares() {
+        let dir = std::env::temp_dir().join("isometry_space_map_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Heavy\\Nested")).expect("create heavy");
+        std::fs::create_dir_all(dir.join("Light")).expect("create light");
+        std::fs::write(dir.join("Heavy\\Nested\\big.bin"), vec![1u8; 80_000]).expect("write big");
+        std::fs::write(dir.join("Light\\small.bin"), vec![2u8; 20_000]).expect("write small");
+
+        let res = fast_space_map_native(&dir, 1000).expect("space map");
+        assert_eq!(res["Ok"].as_bool(), Some(true));
+        assert_eq!(res["TotalBytes"].as_u64(), Some(100_000));
+        assert_eq!(res["SkippedErrors"].as_u64(), Some(0));
+        let entries = res["Entries"].as_array().expect("entries array");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["Name"].as_str(), Some("Heavy"));
+        assert_eq!(entries[0]["Bytes"].as_u64(), Some(80_000));
+        assert_eq!(entries[0]["Percent"].as_f64(), Some(80.0));
+        assert_eq!(entries[0]["IsDir"].as_bool(), Some(true));
+
+        assert!(fast_space_map_native(Path::new("relative\\path"), 100).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
