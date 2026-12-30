@@ -182,6 +182,16 @@ Example Editor                                               Vendor.Editor      
         Bad "SoftwareHealth Spanish winget parse failed (count=$($parsedWg.Count))"
     }
 
+    # Uppercase ID header (DE/FR locales) + 4 double-width CJK chars padded by display width with empty Source
+    $wideName = ([char]0x6F22) + ([char]0x5B57) + ([char]0x6F22) + ([char]0x5B57)
+    $upperWideWinget = "Name            ID             Version  Available  Source`r`n---------------------------------------------------------`r`n$wideName        Vendor.Wide    1.0      2.0"
+    $parsedWide = @(ConvertFrom-WingetUpgradeOutput -RawOutput $upperWideWinget)
+    if ($parsedWide.Count -eq 1 -and $parsedWide[0].Id -eq 'Vendor.Wide' -and $parsedWide[0].CurrentVersion -eq '1.0' -and $parsedWide[0].AvailableVersion -eq '2.0' -and $parsedWide[0].Source -eq '') {
+        Ok 'SoftwareHealth parses uppercase ID header and double-width CJK names with empty Source'
+    } else {
+        Bad "SoftwareHealth uppercase/wide-char winget parse failed (count=$($parsedWide.Count))"
+    }
+
     if ((Test-ValidWingetPackageId 'Microsoft.VCRedist.2015+.x86') -and (Test-ValidWingetPackageId 'Notepad++.Notepad++') -and -not (Test-ValidWingetPackageId 'a;b')) {
         Ok 'SoftwareHealth Test-ValidWingetPackageId allows + and blocks shell metachars'
     } else {

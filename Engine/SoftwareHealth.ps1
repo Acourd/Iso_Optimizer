@@ -1,6 +1,40 @@
 ﻿# ISOMETRY AETHER — Software Health, Updates (winget), Leftovers & Windows Update Repair
 # 100% original clean-room implementation (no GPL/third-party code copied).
 
+function Get-ConsoleCharWidth {
+    param([char]$Ch)
+    $cp = [int]$Ch
+    if (
+        ($cp -ge 0x1100 -and $cp -le 0x115F) -or
+        ($cp -ge 0x2E80 -and $cp -le 0xA4CF) -or
+        ($cp -ge 0xAC00 -and $cp -le 0xD7A3) -or
+        ($cp -ge 0xF900 -and $cp -le 0xFAFF) -or
+        ($cp -ge 0xFE10 -and $cp -le 0xFE6F) -or
+        ($cp -ge 0xFF00 -and $cp -le 0xFF60) -or
+        ($cp -ge 0xFFE0 -and $cp -le 0xFFE6)
+    ) { return 2 }
+    return 1
+}
+
+function Get-ConsoleDisplayWidth {
+    param([string]$Text = '')
+    $w = 0
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        $w += (Get-ConsoleCharWidth $Text[$i])
+    }
+    return $w
+}
+
+function Get-IndexAtDisplayColumn {
+    param([string]$Text, [int]$TargetCol)
+    $w = 0
+    for ($i = 0; $i -lt $Text.Length; $i++) {
+        if ($w -ge $TargetCol) { return $i }
+        $w += (Get-ConsoleCharWidth $Text[$i])
+    }
+    return $Text.Length
+}
+
 function ConvertFrom-WingetUpgradeOutput {
     param([string]$RawOutput = '')
     $apps = New-Object System.Collections.ArrayList
@@ -8,16 +42,16 @@ function ConvertFrom-WingetUpgradeOutput {
     $lines = @($RawOutput -split "`r?`n")
     $sepSeen = $false
     $prevRaw = ''
-    $idCol = -1
+    $idDisplayCol = -1
     foreach ($line in $lines) {
         # Strip spinner frames written before carriage returns while preserving column offsets
         $clean = if ($line -match "`r") { ($line -split "`r")[-1] } else { $line }
         $trimmed = $clean.Trim()
         if (-not $sepSeen) {
             if ($trimmed -match '^-{10,}$') {
-                $idMatch = [regex]::Match($prevRaw, '(?:^|\s)(Id)(?=\s|$)')
+                $idMatch = [regex]::Match($prevRaw, '(?:^|\s)(Id)(?=\s|$)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
                 if ($idMatch.Success) {
-                    $idCol = $idMatch.Groups[1].Index
+                    $idDisplayCol = Get-ConsoleDisplayWidth ($prevRaw.Substring(0, $idMatch.Groups[1].Index))
                     $sepSeen = $true
                 }
             }
@@ -26,10 +60,11 @@ function ConvertFrom-WingetUpgradeOutput {
         }
         if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
         if ($trimmed -match '^\d+\s+(upgrades?|actualizaciones?|paquete)|The following packages|Los siguientes paquetes|explicit targeting') { break }
-        if ($idCol -lt 1 -or $clean.Length -le $idCol) { continue }
+        if ($idDisplayCol -lt 1) { continue }
+        $splitAt = Get-IndexAtDisplayColumn -Text $clean -TargetCol $idDisplayCol
+        if ($splitAt -lt 1 -or $splitAt -ge $clean.Length) { continue }
 
-        # Preserve header Id column boundary so compound names with empty Source never shift into Id
-        $splitAt = $idCol
+        # Preserve header Id display-column boundary so compound/wide-char names with empty Source never shift into Id
         if ($clean[$splitAt - 1] -ne ' ' -and $clean[$splitAt] -ne ' ') {
             $leftStart = $splitAt
             while ($leftStart -gt 0 -and $clean[$leftStart - 1] -ne ' ') { $leftStart-- }
