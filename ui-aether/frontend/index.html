@@ -207,6 +207,7 @@
 
       <!-- VIEW 2: AJUSTES (3-ZONE APPLE SETTINGS / LINEAR STUDIO) -->
       <section id="view-tweaks" class="ae-view">
+        <h1 class="ae-sr-only" data-i18n="nav_tweaks">Ajustes</h1>
         <div class="ae-tweaks-3col">
           <!-- Left Clean Category Sidebar -->
           <aside class="ae-cat-rail">
@@ -239,7 +240,7 @@
         <div class="ae-section-head">
           <div>
             <span class="ae-eyebrow accent" data-i18n="pwr_eyebrow">PLANES DE ENERGÍA CLEAN-ROOM (POWERCFG)</span>
-            <h2 data-i18n="pwr_title">Estudio de Energía</h2>
+            <h1 data-i18n="pwr_title">Estudio de Energía</h1>
             <p class="ae-sub" id="pwr-sub" data-i18n="pwr_sub">Generados nativamente vía powercfg sin archivos de terceros. En laptops separan corriente (AC) de batería (DC).</p>
           </div>
           <div class="ae-gpu-controls">
@@ -262,7 +263,7 @@
                 <span class="ae-tag accent">ISOMETRY POWER FORGE</span>
                 <span class="ae-tag safe" id="pwr-forge-hw-badge">Clean-Room · Min CPU 5%</span>
               </div>
-              <h3 data-i18n="pforge_title">Sintetizador adaptativo de energía (powercfg)</h3>
+              <h2 data-i18n="pforge_title">Sintetizador adaptativo de energía (powercfg)</h2>
               <p class="ae-sub" data-i18n="pforge_sub">Forja un plan nativo sobre Windows Equilibrado adaptado a tu procesador y formato (Desktop o Laptop), con mínimo de CPU al 5% y separación AC vs. DC.</p>
             </div>
             <div class="ae-forge-actions">
@@ -377,7 +378,7 @@
         <div class="ae-section-head">
           <div>
             <span class="ae-eyebrow accent" data-i18n="gpu_eyebrow">ESTUDIO DE GRÁFICA</span>
-            <h2 data-i18n="gpu_title">Configuración de Gráfica</h2>
+            <h1 data-i18n="gpu_title">Configuración de Gráfica</h1>
             <p class="ae-sub" data-i18n="nv_page_sub">Unificado para NVIDIA (RTX y GTX mediante .nip) y AMD Radeon (ajustes seguros de registro).</p>
           </div>
           <div class="ae-gpu-controls">
@@ -406,7 +407,7 @@
                   <span class="ae-tag accent">ISOMETRY NIP FORGE</span>
                   <span class="ae-tag safe" id="forge-hw-badge">60 Hz · RTX &amp; GTX</span>
                 </div>
-                <h3 data-i18n="forge_title">Sintetizador adaptativo de perfiles .nip</h3>
+                <h2 data-i18n="forge_title">Sintetizador adaptativo de perfiles .nip</h2>
                 <p class="ae-sub" data-i18n="forge_sub">Ajusta en vivo energía GPU, límite de FPS/Hz, V-Sync, baja latencia, Shader Cache y GPU preferida (Optimus) en un perfil clean-room RTX &amp; GTX.</p>
               </div>
               <button class="ae-btn filled" id="btn-forge-apply">
@@ -662,8 +663,8 @@
                 <p class="ae-sub small">Solo archivos mayores a 24 h; protege tus carpetas personales y copias del sistema.</p>
               </div>
               <div class="bs-panel-btns" id="bs-clean-header-btns">
-                <button type="button" class="ae-btn filled sm" id="bs-clean-rescan">Escanear ahora</button>
-                <button type="button" class="ae-btn ghost sm" id="bs-clean-apply" disabled>Limpiar seleccionados</button>
+                <button type="button" class="ae-btn tonal sm" id="bs-clean-rescan" hidden>Re-escanear</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-clean-apply" hidden disabled>Limpiar seleccionados</button>
               </div>
             </div>
             <div class="bs-empty-hero" id="bs-clean-empty">
@@ -830,8 +831,8 @@
               </div>
               <div class="bs-panel-btns">
                 <button type="button" class="ae-btn ghost sm" id="bs-priv-restore" hidden>Deshacer última limpieza</button>
-                <button type="button" class="ae-btn filled sm" id="bs-priv-rescan">Escanear privacidad</button>
-                <button type="button" class="ae-btn ghost sm" id="bs-priv-clean" disabled>Limpiar seleccionados</button>
+                <button type="button" class="ae-btn tonal sm" id="bs-priv-rescan" hidden>Re-escanear</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-priv-clean" hidden disabled>Limpiar seleccionados</button>
               </div>
             </div>
             <div class="bs-empty-hero" id="bs-priv-empty">
@@ -869,7 +870,7 @@
             <span class="ae-icon-box accent"><svg viewBox="0 0 24 24"><path d="M12 3 19 6v5.5c0 4.7-3 8.3-7 9.5-4-1.2-7-4.8-7-9.5V6z"/></svg></span>
             <div>
               <span class="ae-eyebrow accent" data-i18n="vault_eyebrow">BÓVEDA DE SEGURIDAD</span>
-              <h2 data-i18n="vault_title">Respaldo y reversión inmediata</h2>
+              <h1 data-i18n="vault_title">Respaldo y reversión inmediata</h1>
               <p class="ae-sub" id="vault-status">Todo cambio aplicado queda registrado en el journal firmado con HMAC.</p>
             </div>
           </div>
@@ -881,7 +882,7 @@
 
         <div class="ae-sub-head" style="margin-top:24px">
           <div>
-            <h3 data-i18n="sec_windows">Prepara Windows</h3>
+            <h2 data-i18n="sec_windows">Prepara Windows</h2>
             <p class="ae-sub small" data-i18n="sec_windows_sub">Accesos directos a ajustes nativos de Windows 10/11.</p>
           </div>
         </div>

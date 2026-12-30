@@ -1245,7 +1245,7 @@ function renderWinSettings() {
   grid.innerHTML = WIN_SETTINGS.map(w => `
     <div class="ae-card">
       <div class="ae-card-head"><span class="ae-icon-box">${ICONS[w.icon]}</span></div>
-      <h4 style="font-size:15px;font-weight:700;margin-bottom:5px">${escapeHtml(state.lang === 'en' ? w.en : w.es)}</h4>
+      <h3 style="font-size:15px;font-weight:700;margin-bottom:5px">${escapeHtml(state.lang === 'en' ? w.en : w.es)}</h3>
       <p class="ae-sub small" style="min-height:36px">${escapeHtml(state.lang === 'en' ? w.descEn : w.descEs)}</p>
       <div style="margin-top:14px"><button class="ae-btn tonal sm" data-win="${escapeHtml(w.uri)}">${escapeHtml(t('open_cfg'))}</button></div>
     </div>`).join('');
@@ -1325,7 +1325,7 @@ function renderTweaks() {
 
   if (!filtered.length) {
     list.innerHTML = `<div class="ae-card" style="text-align:center;padding:34px"><p class="ae-sub">${escapeHtml(t('no_tweaks_match'))}</p></div>`;
-    document.getElementById('inspector').innerHTML = `<p class="ae-sub">${escapeHtml(t('no_tweaks_match'))}</p>`;
+    document.getElementById('inspector').innerHTML = `<span class="ae-eyebrow">${state.lang === 'en' ? 'INSPECTOR' : 'INSPECTOR'}</span><p class="ae-sub small">${state.lang === 'en' ? 'Select a tweak or adjust filters to inspect its safety contract and rollback steps.' : 'Selecciona un ajuste o cambia los filtros para ver su contrato de seguridad y cómo revertirlo.'}</p>`;
     return;
   }
 
@@ -1916,8 +1916,8 @@ const bsState = {
 };
 
 const BS_TAB_META = {
-  health: { label: 'Salud', desc: 'Diagnóstico integral bajo demanda, sin procesos residentes' },
-  clean: { label: 'Limpieza profunda', desc: 'Libera temporales y cachés con protección contra enlaces simbólicos' },
+  health: { label: 'Salud', desc: 'Diagnóstico bajo demanda; no se queda abierto en segundo plano' },
+  clean: { label: 'Limpieza profunda', desc: 'Libera temporales y cachés protegiendo tus archivos del sistema' },
   startup: { label: 'Inicio', desc: 'Activa o desactiva apps que arrancan con Windows (100% reversible)' },
   disk: { label: 'Disco y sistema', desc: 'Telemetría S.M.A.R.T., espacio libre, TRIM, DISM/SFC y buscador rápido' },
   apps: { label: 'Apps y updates', desc: 'Actualizaciones vía winget, posibles restos y reparación de Windows Update' },
@@ -1970,8 +1970,12 @@ function markBsScanBtnDone(id) {
 
 function updateBsPrivacyCleanBtn() {
   const cbtn = document.getElementById('bs-priv-clean');
+  const rbtn = document.getElementById('bs-priv-rescan');
+  const hasPrivScanned = (bsState.privacyTargets || []).length > 0;
+  if (rbtn) rbtn.hidden = !hasPrivScanned;
   if (!cbtn) return;
-  const canClean = bsState.selectedPrivacy.size > 0;
+  const canClean = hasPrivScanned && bsState.selectedPrivacy.size > 0;
+  cbtn.hidden = !hasPrivScanned;
   cbtn.disabled = !canClean;
   cbtn.classList.toggle('filled', canClean);
   cbtn.classList.toggle('ghost', !canClean);
@@ -2190,12 +2194,14 @@ function updateBsCleanKpis() {
   if (emptyEl) emptyEl.hidden = hasScanned;
   if (resultsEl) resultsEl.hidden = !hasScanned;
   if (scanBtn) {
+    scanBtn.hidden = !hasScanned;
     scanBtn.textContent = hasScanned ? 'Re-escanear' : 'Escanear ahora';
     scanBtn.classList.toggle('filled', !hasScanned);
     scanBtn.classList.toggle('tonal', hasScanned);
   }
   if (applyBtn) {
     const canClean = hasScanned && bsState.selectedClean.size > 0;
+    applyBtn.hidden = !hasScanned;
     applyBtn.disabled = !canClean;
     applyBtn.classList.toggle('filled', canClean);
     applyBtn.classList.toggle('ghost', !canClean);
@@ -2458,6 +2464,7 @@ function renderBsPrivacy(targets, issues) {
     updateBsPrivacyCleanBtn();
     updateBsFixBtn();
   };
+  syncPrivSelectionUi();
 
   el.querySelectorAll('.bs-priv-chk').forEach(cb => cb.addEventListener('change', () => {
     if (cb.checked) bsState.selectedPrivacy.add(cb.dataset.id); else bsState.selectedPrivacy.delete(cb.dataset.id);
