@@ -26,8 +26,8 @@ function Get-SteamRoots {
     $programFiles=[Environment]::GetFolderPath('ProgramFilesX86')
     if($programFiles){$roots.Add((Join-Path $programFiles 'Steam'))}
     foreach($first in @($roots.ToArray())){
-        $vdf=Join-Path $first 'steamapps\libraryfolders.vdf'
-        if(Test-Path -LiteralPath $vdf){
+        $vdf=[IO.Path]::Combine($first,'steamapps\libraryfolders.vdf')
+        if([IO.File]::Exists($vdf)){
             try{
                 $text=Read-GameText $vdf
                 foreach($match in [regex]::Matches($text,'(?m)^\s*"path"\s*"([^"\r\n]*)"')){
@@ -45,7 +45,9 @@ function Get-GameLibrary {
     if($null -eq $SteamRoots){$SteamRoots=@(Get-SteamRoots)}
     foreach($steam in $SteamRoots){
         try{$steam=Get-LocalGamePath $steam}catch{$errors++;continue}
-        foreach($manifest in @(Get-ChildItem -LiteralPath (Join-Path $steam 'steamapps') -Filter 'appmanifest_*.acf' -File -ErrorAction SilentlyContinue | Select-Object -First 1000)){
+        $steamApps=[IO.Path]::Combine($steam,'steamapps')
+        if(-not [IO.Directory]::Exists($steamApps)){continue}
+        foreach($manifest in @(Get-ChildItem -LiteralPath $steamApps -Filter 'appmanifest_*.acf' -File -ErrorAction SilentlyContinue | Select-Object -First 1000)){
             try{
                 $text=Read-GameText $manifest.FullName;$appId=Get-VdfString $text 'appid';$name=Get-VdfString $text 'name';$folder=Get-VdfString $text 'installdir'
                 if($appId -notmatch '^[0-9]{1,12}$' -or $appId -eq '228980' -or -not $name -or $name.Length -gt 180 -or -not $folder){continue}
