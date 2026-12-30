@@ -229,6 +229,7 @@ Example Editor                                               Vendor.Editor      
     $fakeSys = @(
         [pscustomobject]@{ ProviderName = 'Microsoft-Windows-Kernel-Power'; Id = 41; TimeCreated = (Get-Date).AddHours(-5) },
         [pscustomobject]@{ ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; Id = 1001; TimeCreated = (Get-Date).AddHours(-4) },
+        [pscustomobject]@{ ProviderName = 'Microsoft-Windows-Ntfs'; Id = 55; TimeCreated = (Get-Date).AddHours(-3.5) },
         [pscustomobject]@{ ProviderName = 'UnrelatedProvider'; Id = 1001; TimeCreated = (Get-Date).AddHours(-3) }
     )
     $fakeApp = @(
@@ -237,10 +238,10 @@ Example Editor                                               Vendor.Editor      
         [pscustomobject]@{ ProviderName = 'CodexSandbox'; Id = 1000; AppName = 'noise.exe'; TimeCreated = (Get-Date) }
     )
     $stab = ConvertFrom-StabilityEventRecords -SystemEvents $fakeSys -AppEvents $fakeApp -Days 30
-    if ($stab.Ok -and $stab.Status -eq 'Critical' -and $stab.Counts.UnexpectedShutdowns -eq 1 -and $stab.Counts.BugChecks -eq 1 -and $stab.Counts.AppCrashes -eq 2 -and $stab.TopCrashingApps[0].App -eq 'game.exe' -and $stab.TopCrashingApps[0].Count -eq 2) {
-        Ok 'Diagnostics filters by exact Event Log providers and ignores unrelated ID 1000/1001 noise'
+    if ($stab.Ok -and $stab.Status -eq 'Critical' -and $stab.Counts.UnexpectedShutdowns -eq 1 -and $stab.Counts.BugChecks -eq 1 -and $stab.Counts.DiskErrors -eq 1 -and $stab.Counts.AppCrashes -eq 2 -and $stab.TopCrashingApps[0].App -eq 'game.exe' -and $stab.TopCrashingApps[0].Count -eq 2) {
+        Ok 'Diagnostics filters by exact Event Log providers (incl. Microsoft-Windows-Ntfs) and ignores unrelated ID 1000/1001 noise'
     } else {
-        Bad "Diagnostics stability classification mismatch (status=$($stab.Status) crashes=$($stab.Counts.AppCrashes))"
+        Bad "Diagnostics stability classification mismatch (status=$($stab.Status) disk=$($stab.Counts.DiskErrors) crashes=$($stab.Counts.AppCrashes))"
     }
 
     $emptyStab = ConvertFrom-StabilityEventRecords -SystemEvents @() -AppEvents @() -Days 30

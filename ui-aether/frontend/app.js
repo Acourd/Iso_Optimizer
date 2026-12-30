@@ -2880,13 +2880,18 @@ async function runSpaceMap(overridePath = null) {
     const truncNote = res.Truncated
       ? `<p class="ae-sub small">Tope de seguridad alcanzado (${(Number(res.FilesScanned) || 120000).toLocaleString('es-MX')} archivos). Entra en una carpeta para ver su desglose exacto.</p>`
       : '';
+    const skipCount = Number(res.SkippedErrors) || 0;
+    const skipNote = skipCount > 0
+      ? `<p class="ae-sub small">Se omitieron ${skipCount.toLocaleString('es-MX')} carpetas o archivos sin acceso; los totales son parciales.</p>`
+      : '';
     const entries = res.Entries || [];
     if (out) {
-      out.innerHTML = truncNote + (entries.length
+      out.innerHTML = truncNote + skipNote + (entries.length
         ? entries.map(e => {
-            const pct = Math.max(2, Math.min(100, Number(e.Percent) || 0));
+            const rawPct = Math.max(0, Math.min(100, Number(e.Percent) || 0));
+            const barPct = rawPct > 0 ? Math.max(2, rawPct) : 0;
             const arrow = e.IsDir ? ' →' : '';
-            return `<button type="button" class="bs-row bs-spacemap-row" data-sm-path="${escapeHtml(e.Path)}" ${e.IsDir ? '' : 'disabled'}><div class="bs-spacemap-top"><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(e.Name)}${arrow}</span><span class="bs-row-sub">${(Number(e.FileCount) || 0).toLocaleString('es-MX')} archivos</span></span><span class="bs-clean-right"><span class="bs-size">${fmtBytes(e.Bytes)}</span><span class="bs-badge">${pct.toFixed(1)}%</span></span></div><div class="bs-bar"><span style="width:${pct}%"></span></div></button>`;
+            return `<button type="button" class="bs-row bs-spacemap-row" data-sm-path="${escapeHtml(e.Path)}" ${e.IsDir ? '' : 'disabled'}><div class="bs-spacemap-top"><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(e.Name)}${arrow}</span><span class="bs-row-sub">${(Number(e.FileCount) || 0).toLocaleString('es-MX')} archivos</span></span><span class="bs-clean-right"><span class="bs-size">${fmtBytes(e.Bytes)}</span><span class="bs-badge">${rawPct.toFixed(1)}%</span></span></div><div class="bs-bar"><span style="width:${barPct}%"></span></div></button>`;
           }).join('')
         : '<p class="ae-sub small">Carpeta vacía o sin archivos accesibles.</p>');
       out.querySelectorAll('.bs-spacemap-row:not(:disabled)').forEach(btn => {

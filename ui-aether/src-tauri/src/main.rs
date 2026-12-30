@@ -3031,21 +3031,29 @@ fn fast_space_map_native(root_path: &Path, max_files: usize) -> Result<Value, St
         .map_err(|e| format!("No se pudo leer la carpeta: {}", e))?;
 
     let mut scanned: usize = 0;
+    let mut skipped_errors: u64 = 0;
     let mut truncated = false;
     let mut direct_bytes: u64 = 0;
     let mut direct_files: u64 = 0;
     let mut buckets: Vec<(u64, u64, String, String, bool)> = Vec::new();
 
-    for top in entries_iter.flatten() {
+    for top_res in entries_iter {
         if scanned >= max_files {
             truncated = true;
             break;
         }
+        let Ok(top) = top_res else {
+            skipped_errors = skipped_errors.saturating_add(1);
+            continue;
+        };
         let tp = top.path();
         if is_reparse_point(&tp) {
             continue;
         }
-        let Ok(tm) = std::fs::symlink_metadata(&tp) else { continue };
+        let Ok(tm) = std::fs::symlink_metadata(&tp) else {
+            skipped_errors = skipped_errors.saturating_add(1);
+            continue;
+        };
         if tm.is_file() {
             scanned += 1;
             direct_files += 1;
@@ -3066,17 +3074,27 @@ fn fast_space_map_native(root_path: &Path, max_files: usize) -> Result<Value, St
                 truncated = true;
                 break;
             }
-            let Ok(sub_ents) = std::fs::read_dir(&d) else { continue };
-            for ent in sub_ents.flatten() {
+            let Ok(sub_ents) = std::fs::read_dir(&d) else {
+                skipped_errors = skipped_errors.saturating_add(1);
+                continue;
+            };
+            for ent_res in sub_ents {
                 if scanned >= max_files {
                     truncated = true;
                     break;
                 }
+                let Ok(ent) = ent_res else {
+                    skipped_errors = skipped_errors.saturating_add(1);
+                    continue;
+                };
                 let ep = ent.path();
                 if is_reparse_point(&ep) {
                     continue;
                 }
-                let Ok(ft) = ent.file_type() else { continue };
+                let Ok(ft) = ent.file_type() else {
+                    skipped_errors = skipped_errors.saturating_add(1);
+                    continue;
+                };
                 if ft.is_symlink() {
                     continue;
                 }
@@ -3087,7 +3105,10 @@ fn fast_space_map_native(root_path: &Path, max_files: usize) -> Result<Value, St
                 if !ft.is_file() {
                     continue;
                 }
-                let Ok(em) = ent.metadata() else { continue };
+                let Ok(em) = ent.metadata() else {
+                    skipped_errors = skipped_errors.saturating_add(1);
+                    continue;
+                };
                 scanned += 1;
                 dir_files += 1;
                 dir_bytes = dir_bytes.saturating_add(em.len());
@@ -3143,6 +3164,7 @@ fn fast_space_map_native(root_path: &Path, max_files: usize) -> Result<Value, St
         "ParentPath": parent_path,
         "TotalBytes": total_bytes,
         "FilesScanned": scanned,
+        "SkippedErrors": skipped_errors,
         "Truncated": truncated,
         "Entries": items_json
     }))
@@ -4161,6 +4183,7 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
         let res = fast_space_map_native(&dir, 1000).expect("space map");
         assert_eq!(res["Ok"].as_bool(), Some(true));
         assert_eq!(res["TotalBytes"].as_u64(), Some(100_000));
+        assert_eq!(res["SkippedErrors"].as_u64(), Some(0));
         let entries = res["Entries"].as_array().expect("entries array");
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0]["Name"].as_str(), Some("Heavy"));

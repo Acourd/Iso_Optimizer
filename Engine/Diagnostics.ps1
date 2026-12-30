@@ -26,7 +26,7 @@ function ConvertFrom-StabilityEventRecords {
         } elseif (($prov -eq 'Microsoft-Windows-WER-SystemErrorReporting' -or $prov -eq 'BugCheck') -and $id -eq 1001) {
             $bugChecks++
             if (-not $lastBugCheck -or $ts -gt $lastBugCheck) { $lastBugCheck = $ts }
-        } elseif ($prov -in @('disk', 'stornvme', 'storahci', 'Ntfs') -and $id -in @(7, 11, 51, 55, 153)) {
+        } elseif ($prov -in @('disk', 'stornvme', 'storahci', 'Ntfs', 'Microsoft-Windows-Ntfs') -and $id -in @(7, 11, 51, 55, 153)) {
             $diskErrs++
             if (-not $lastDiskErr -or $ts -gt $lastDiskErr) { $lastDiskErr = $ts }
         } elseif ($prov -eq 'Microsoft-Windows-WHEA-Logger' -and $id -in @(17, 18, 19)) {
@@ -239,7 +239,7 @@ function Get-StabilityRadar {
     $appErr = ''
 
     # Use FilterXPath so unregistered optional providers (e.g. BugCheck/storahci/Application Hang) never abort the query
-    $sysXPath = "*[System[((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or ((Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] or Provider[@Name='BugCheck']) and EventID=1001) or ((Provider[@Name='disk'] or Provider[@Name='stornvme'] or Provider[@Name='storahci'] or Provider[@Name='Ntfs']) and (EventID=7 or EventID=11 or EventID=51 or EventID=55 or EventID=153)) or (Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=17 or EventID=18 or EventID=19))) and TimeCreated[timediff(@SystemTime) <= $windowMs]]]"
+    $sysXPath = "*[System[((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or ((Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] or Provider[@Name='BugCheck']) and EventID=1001) or ((Provider[@Name='disk'] or Provider[@Name='stornvme'] or Provider[@Name='storahci'] or Provider[@Name='Ntfs'] or Provider[@Name='Microsoft-Windows-Ntfs']) and (EventID=7 or EventID=11 or EventID=51 or EventID=55 or EventID=153)) or (Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=17 or EventID=18 or EventID=19))) and TimeCreated[timediff(@SystemTime) <= $windowMs]]]"
     $appXPath = "*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002)) and TimeCreated[timediff(@SystemTime) <= $windowMs]]]"
 
     try {
