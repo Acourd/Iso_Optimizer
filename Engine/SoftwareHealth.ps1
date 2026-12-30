@@ -7,28 +7,51 @@ function ConvertFrom-WingetUpgradeOutput {
     if ([string]::IsNullOrWhiteSpace($RawOutput)) { return @() }
     $lines = @($RawOutput -split "`r?`n")
     $sepSeen = $false
-    $prevClean = ''
+    $prevRaw = ''
+    $idCol = -1
     foreach ($line in $lines) {
-        # Strip spinner frames written before carriage returns
+        # Strip spinner frames written before carriage returns while preserving column offsets
         $clean = if ($line -match "`r") { ($line -split "`r")[-1] } else { $line }
         $trimmed = $clean.Trim()
         if (-not $sepSeen) {
-            if ($trimmed -match '^-{10,}$' -and $prevClean -match '(^|\s)Id(\s|$)') {
-                $sepSeen = $true
+            if ($trimmed -match '^-{10,}$') {
+                $idMatch = [regex]::Match($prevRaw, '(?:^|\s)(Id)(?=\s|$)')
+                if ($idMatch.Success) {
+                    $idCol = $idMatch.Groups[1].Index
+                    $sepSeen = $true
+                }
             }
-            if (-not [string]::IsNullOrWhiteSpace($trimmed)) { $prevClean = $trimmed }
+            if (-not [string]::IsNullOrWhiteSpace($trimmed)) { $prevRaw = $clean }
             continue
         }
         if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
         if ($trimmed -match '^\d+\s+(upgrades?|actualizaciones?|paquete)|The following packages|Los siguientes paquetes|explicit targeting') { break }
-        # Support 1+ spaces between tight Name/Id columns, '+' in official IDs (e.g. Microsoft.VCRedist.2015+.x86), and '< 1.2' versions
-        if ($trimmed -match '^(.+?)\s+([A-Za-z0-9][A-Za-z0-9\._\+\-]{2,})\s+((?:<\s*)?\S+)\s+(\S+)(?:\s+(\S+))?$') {
+        if ($idCol -lt 1 -or $clean.Length -le $idCol) { continue }
+
+        # Preserve header Id column boundary so compound names with empty Source never shift into Id
+        $splitAt = $idCol
+        if ($clean[$splitAt - 1] -ne ' ' -and $clean[$splitAt] -ne ' ') {
+            $leftStart = $splitAt
+            while ($leftStart -gt 0 -and $clean[$leftStart - 1] -ne ' ') { $leftStart-- }
+            $leftTail = $clean.Substring($leftStart).Trim()
+            if ($leftTail -match '^[A-Za-z0-9][A-Za-z0-9\._\+\-]{1,120}\s+(?:<\s*)?\S+\s+\S+(?:\s+\S+)?$') {
+                $splitAt = $leftStart
+            } else {
+                while ($splitAt -lt $clean.Length -and $clean[$splitAt] -ne ' ') { $splitAt++ }
+            }
+        }
+        $namePart = $clean.Substring(0, $splitAt).Trim()
+        $tailPart = $clean.Substring($splitAt).Trim()
+        if ([string]::IsNullOrWhiteSpace($namePart) -or [string]::IsNullOrWhiteSpace($tailPart)) { continue }
+        if ($tailPart -match '^([A-Za-z0-9][A-Za-z0-9\._\+\-]{1,120})\s+((?:<\s*)?\S+)\s+(\S+)(?:\s+(\S+))?$') {
+            $pkgId = $matches[1].Trim()
+            if (-not (Test-ValidWingetPackageId -Id $pkgId)) { continue }
             [void]$apps.Add([pscustomobject]@{
-                Name = $matches[1].Trim()
-                Id = $matches[2].Trim()
-                CurrentVersion = ($matches[3].Trim() -replace '\s+', ' ')
-                AvailableVersion = $matches[4].Trim()
-                Source = if ($matches[5]) { $matches[5].Trim() } else { 'winget' }
+                Name = $namePart
+                Id = $pkgId
+                CurrentVersion = ($matches[2].Trim() -replace '\s+', ' ')
+                AvailableVersion = $matches[3].Trim()
+                Source = if ($matches[4]) { $matches[4].Trim() } else { '' }
             })
         }
     }

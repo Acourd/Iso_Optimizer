@@ -172,11 +172,12 @@ Nombre                                                       Id                 
 7-Zip 26.06 (x64 edition)                                    7zip.7zip                              26.06.00.0    26.07         winget
 CrystalDiskInfo 9.9.5                                        XP8K4RGX25G3GM                         9.9.5         9.9.6         msstore
 Microsoft Visual C++ v14 Redistributable (x86) - 14.52.37025 Microsoft.VCRedist.2015+.x86           14.52.37025.0 14.52.37029.0 winget
-3 actualizaciones disponibles.
+Example Editor                                               Vendor.Editor                          1.0           2.0
+4 actualizaciones disponibles.
 "@
     $parsedWg = @(ConvertFrom-WingetUpgradeOutput -RawOutput $spanishWinget)
-    if ($parsedWg.Count -eq 3 -and $parsedWg[2].Id -eq 'Microsoft.VCRedist.2015+.x86' -and $parsedWg[1].Source -eq 'msstore') {
-        Ok 'SoftwareHealth parses Spanish winget headers, 1-space tight columns, and + package IDs'
+    if ($parsedWg.Count -eq 4 -and $parsedWg[2].Id -eq 'Microsoft.VCRedist.2015+.x86' -and $parsedWg[1].Source -eq 'msstore' -and $parsedWg[3].Name -eq 'Example Editor' -and $parsedWg[3].Id -eq 'Vendor.Editor' -and $parsedWg[3].CurrentVersion -eq '1.0' -and $parsedWg[3].AvailableVersion -eq '2.0' -and $parsedWg[3].Source -eq '') {
+        Ok 'SoftwareHealth parses Spanish winget headers, 1-space tight columns, + IDs, and compound names with empty Source'
     } else {
         Bad "SoftwareHealth Spanish winget parse failed (count=$($parsedWg.Count))"
     }

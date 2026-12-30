@@ -364,16 +364,23 @@ function setBusy(busy) {
 }
 
 let _confirmResolver = null;
+function setModalBackgroundInert(flag) {
+  [document.querySelector('.ae-topbar'), document.querySelector('main'), document.getElementById('action-bar')].forEach(el => {
+    if (el) el.inert = Boolean(flag);
+  });
+}
 function closeConfirm(result) {
   const bd = document.getElementById('confirm-backdrop');
   if (bd) bd.hidden = true;
+  setModalBackgroundInert(false);
   if (_confirmResolver) {
     const fn = _confirmResolver;
     _confirmResolver = null;
     fn(Boolean(result));
   }
 }
-function askConfirm({ eyebrow, title, body, bullets = [], confirmLabel, cancelLabel, danger = false }) {
+function askConfirm({ eyebrow, title, body, bullets = [], confirmLabel, okLabel, cancelLabel, danger = false }) {
+  if (_confirmResolver) return Promise.resolve(false);
   const es = state.lang !== 'en';
   const bd = document.getElementById('confirm-backdrop');
   if (!bd) return Promise.resolve(true);
@@ -390,9 +397,10 @@ function askConfirm({ eyebrow, title, body, bullets = [], confirmLabel, cancelLa
   }
   const okBtn = document.getElementById('confirm-ok');
   const cancelBtn = document.getElementById('confirm-cancel');
-  okBtn.textContent = confirmLabel || (es ? 'Confirmar' : 'Confirm');
+  okBtn.textContent = confirmLabel || okLabel || (es ? 'Confirmar' : 'Confirm');
   cancelBtn.textContent = cancelLabel || (es ? 'Cancelar' : 'Cancel');
   okBtn.className = `ae-btn ${danger ? 'danger-tonal' : 'filled'} sm`;
+  setModalBackgroundInert(true);
   bd.hidden = false;
   cancelBtn.focus();
   return new Promise(resolve => { _confirmResolver = resolve; });
@@ -1699,7 +1707,7 @@ document.getElementById('load-error-retry')?.addEventListener('click', async () 
   try { await refreshData(); } finally { setBusy(false); }
 });
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!_confirmResolver) openCmdk(); }
   else if (e.key === 'Escape') {
     if (!document.getElementById('confirm-backdrop')?.hidden) closeConfirm(false);
     else closeCmdk();
@@ -2047,7 +2055,8 @@ async function withActivity(label, fn) {
   const t0 = startActivityHud(label);
   try {
     const out = await fn();
-    stopActivityHud(t0, `${label} · completado`, false);
+    const ok = !(out && typeof out === 'object' && out.Ok === false);
+    stopActivityHud(t0, ok ? `${label} · completado` : `${label} · con errores`, !ok);
     return out;
   } catch (e) {
     stopActivityHud(t0, `${label} · error`, true);
@@ -2497,6 +2506,7 @@ document.getElementById('bs-clean-apply')?.addEventListener('click', async () =>
       })
     : true;
   if (!ok) return;
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
   setBusy(true);
   try {
     const t0 = performance.now();
@@ -2540,6 +2550,7 @@ document.getElementById('bs-priv-clean')?.addEventListener('click', async () => 
       })
     : true;
   if (!ok) return;
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
   setBusy(true);
   try {
     const t0 = performance.now();
@@ -2613,6 +2624,7 @@ document.getElementById('bs-btn-fix')?.addEventListener('click', async () => {
       })
     : true;
   if (!ok) return;
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
   setBusy(true);
   const t0 = performance.now();
   let errors = 0;
@@ -2843,6 +2855,7 @@ document.getElementById('bs-wu-repair')?.addEventListener('click', async () => {
       })
     : true;
   if (!ok) return;
+  if (state.isBusy) { showToast(t('toast_busy')); return; }
   setBusy(true);
   try {
     const res = await withActivity('Reparando Windows Update', () => invoke('repair_windows_update'));
