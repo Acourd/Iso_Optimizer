@@ -2009,6 +2009,7 @@ function switchBsTab(target) {
     tbtn.classList.toggle('active', act);
     tbtn.classList.toggle('tonal', act);
     tbtn.classList.toggle('ghost', !act);
+    tbtn.setAttribute('aria-selected', act ? 'true' : 'false');
   });
   document.querySelectorAll('.bs-panel').forEach(pnl => pnl.classList.toggle('active', pnl.id === `bs-panel-${target}`));
   const meta = BS_TAB_META[target];
@@ -2303,13 +2304,14 @@ function renderBsStartup(items) {
   }
   el.innerHTML = filtered.map((it, idx) => {
     const cls = it.Impact === 'High' ? 'high' : it.Impact === 'Medium' ? 'med' : 'safe';
+    const impactLabel = it.Impact === 'High' ? 'Alto' : it.Impact === 'Medium' ? 'Medio' : 'Bajo';
     const stateTxt = it.IsCritical
       ? 'Sistema (protegido)'
       : (it.Enabled ? 'Activo al arrancar' : 'Desactivado · reversible');
     const control = it.IsCritical
       ? '<span class="bs-badge">Protegido</span>'
       : `<label class="bs-switch" title="${it.Enabled ? 'Desactivar al inicio' : 'Activar al inicio'}"><input type="checkbox" class="bs-st-chk" data-id="${escapeHtml(it.Id)}" data-name="${escapeHtml(it.Name)}" ${it.Enabled ? 'checked' : ''}><span class="bs-switch-track"><span class="bs-switch-thumb"></span></span></label>`;
-    return `<div class="bs-row bs-st-card${it.Enabled ? '' : ' is-off'}" style="animation-delay:${Math.min(idx * 25, 220)}ms"><div class="bs-st-top"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(it.Name)}</span><span class="bs-row-sub">${escapeHtml(it.Command)}</span></div>${control}</div><div class="bs-st-foot"><span>${escapeHtml(it.Source)} · ${stateTxt}</span><span class="bs-badge ${cls}">${escapeHtml(it.Impact)}</span></div></div>`;
+    return `<div class="bs-row bs-st-card${it.Enabled ? '' : ' is-off'}" style="animation-delay:${Math.min(idx * 20, 180)}ms"><div class="bs-st-top"><div class="bs-row-meta"><span class="bs-row-title" title="${escapeHtml(it.Name)}">${escapeHtml(it.Name)}</span></div><div class="bs-st-actions"><span class="bs-badge ${cls}">${impactLabel}</span>${control}</div></div><span class="bs-st-cmd" title="${escapeHtml(it.Command)}">${escapeHtml(it.Command)}</span><div class="bs-st-foot"><span>${escapeHtml(it.Source)}</span><span>${stateTxt}</span></div></div>`;
   }).join('');
   el.querySelectorAll('.bs-st-chk').forEach(chk => chk.addEventListener('change', async () => {
     if (!invoke) { chk.checked = !chk.checked; showToast(t('toast_preview_only')); return; }
@@ -2413,25 +2415,68 @@ function renderBsDisk(disk) {
 function renderBsPrivacy(targets, issues) {
   const el = document.getElementById('bs-priv-list');
   if (!el) return;
-  const rows = targets.map(tg => {
+  bsState.privacyTargets = targets || [];
+  const privCards = (targets || []).map(tg => {
     const chk = bsState.selectedPrivacy.has(tg.Id);
     const isRev = tg.Id === 'run-mru' || tg.Id === 'typed-paths';
     const badge = isRev ? '<span class="bs-badge safe">Reversible</span>' : '<span class="bs-badge">Directa</span>';
-    return `<label class="bs-row bs-clean-card${chk ? ' is-checked' : ''}"><div class="bs-clean-top"><span class="bs-row-main"><input type="checkbox" class="bs-chk bs-priv-chk" data-id="${escapeHtml(tg.Id)}" ${chk ? 'checked' : ''}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? tg.NameEn : tg.Name)}</span><span class="bs-row-sub">${tg.Count} elementos detectados</span></span></span>${badge}</div></label>`;
+    const hint = isRev ? 'Respaldo automático antes de borrar' : 'Limpieza directa de historial';
+    return `<label class="bs-row bs-clean-card${chk ? ' is-checked' : ''}"><div class="bs-clean-top"><span class="bs-row-main"><input type="checkbox" class="bs-chk bs-priv-chk" data-id="${escapeHtml(tg.Id)}" ${chk ? 'checked' : ''}><span class="bs-row-meta"><span class="bs-row-title">${escapeHtml(state.lang === 'en' ? tg.NameEn : tg.Name)}</span><span class="bs-row-sub">${tg.Count} elementos · ${hint}</span></span></span>${badge}</div></label>`;
   });
-  for (const iss of issues) {
-    rows.push(`<div class="bs-row bs-clean-card"><div class="bs-clean-top"><div class="bs-row-meta"><span class="bs-row-title">${escapeHtml(iss.DisplayName)}</span><span class="bs-row-sub">${escapeHtml(iss.Reason)}</span></div><span class="bs-badge med">Huérfana</span></div></div>`);
-  }
-  el.innerHTML = rows.length ? rows.join('') : '<p class="ae-sub small">Sin rastros ni entradas huérfanas.</p>';
-  el.querySelectorAll('.bs-priv-chk').forEach(cb => cb.addEventListener('change', () => {
-    if (cb.checked) bsState.selectedPrivacy.add(cb.dataset.id); else bsState.selectedPrivacy.delete(cb.dataset.id);
-    const card = cb.closest('.bs-clean-card');
-    if (card) card.classList.toggle('is-checked', cb.checked);
+  const orphanCards = (issues || []).map(iss =>
+    `<div class="bs-row bs-orphan-card"><div class="bs-clean-top"><div class="bs-row-meta"><span class="bs-row-title" title="${escapeHtml(iss.DisplayName)}">${escapeHtml(iss.DisplayName)}</span><span class="bs-row-sub" title="${escapeHtml(iss.Reason)}">${escapeHtml(iss.Reason)}</span></div><span class="bs-badge med">Huérfana</span></div></div>`
+  );
+
+  el.innerHTML = `
+    <div class="bs-section-block">
+      <div class="bs-section-head">
+        <span class="bs-section-title">Rastros de privacidad <span class="bs-badge">${privCards.length}</span></span>
+        <div class="bs-section-actions">
+          <button type="button" class="bs-chip" id="bs-priv-sel-rec">Recomendados</button>
+          <button type="button" class="bs-chip" id="bs-priv-sel-none">Ninguno</button>
+        </div>
+      </div>
+      <div class="bs-grid-2">${privCards.length ? privCards.join('') : '<p class="ae-sub small">Sin rastros de privacidad detectados.</p>'}</div>
+    </div>
+    <div class="bs-section-block">
+      <div class="bs-section-head">
+        <span class="bs-section-title">Claves huérfanas de registro (solo inspección) <span class="bs-badge">${orphanCards.length}</span></span>
+      </div>
+      <div class="bs-grid-2">${orphanCards.length ? orphanCards.join('') : '<p class="ae-sub small">Sin claves huérfanas detectadas en unidades montadas.</p>'}</div>
+    </div>
+  `;
+
+  const syncPrivSelectionUi = () => {
     const selEl = document.getElementById('bs-priv-kpi-sel');
     if (selEl) selEl.textContent = String(bsState.selectedPrivacy.size);
     updateBsPrivacyCleanBtn();
     updateBsFixBtn();
+  };
+
+  el.querySelectorAll('.bs-priv-chk').forEach(cb => cb.addEventListener('change', () => {
+    if (cb.checked) bsState.selectedPrivacy.add(cb.dataset.id); else bsState.selectedPrivacy.delete(cb.dataset.id);
+    const card = cb.closest('.bs-clean-card');
+    if (card) card.classList.toggle('is-checked', cb.checked);
+    syncPrivSelectionUi();
   }));
+
+  document.getElementById('bs-priv-sel-rec')?.addEventListener('click', () => {
+    bsState.selectedPrivacy = new Set((bsState.privacyTargets || []).filter(tg => tg.DefaultChecked && (Number(tg.Count) || 0) > 0).map(tg => tg.Id));
+    el.querySelectorAll('.bs-priv-chk').forEach(cb => {
+      cb.checked = bsState.selectedPrivacy.has(cb.dataset.id);
+      cb.closest('.bs-clean-card')?.classList.toggle('is-checked', cb.checked);
+    });
+    syncPrivSelectionUi();
+  });
+
+  document.getElementById('bs-priv-sel-none')?.addEventListener('click', () => {
+    bsState.selectedPrivacy.clear();
+    el.querySelectorAll('.bs-priv-chk').forEach(cb => {
+      cb.checked = false;
+      cb.closest('.bs-clean-card')?.classList.remove('is-checked');
+    });
+    syncPrivSelectionUi();
+  });
 }
 
 async function runBsHealthScan(fromBusy = false) {
@@ -2448,7 +2493,6 @@ async function runBsHealthScan(fromBusy = false) {
         invoke('get_root_cause_diagnostics', { days: 30 }).catch(() => null)
       ])
     );
-    if (diagRes && diagRes.Ok) renderRootCauseDiagnostics(diagRes);
     if (res && res.Ok) {
       if (cleanRes && cleanRes.Ok) {
         const cats = cleanRes.Categories || [];
@@ -2465,7 +2509,10 @@ async function runBsHealthScan(fromBusy = false) {
         res.RecommendedCleanIds = cats.filter(c => !c.ReadOnly && c.DefaultChecked && ((Number(c.Bytes) || 0) > 0 || (Number(c.FileCount) || 0) > 0)).map(c => c.Id);
       }
       renderBoostScan(res);
+      if (diagRes && diagRes.Ok) renderRootCauseDiagnostics(diagRes);
       showToast(`Salud del PC: ${res.Score}/100 (Grado ${res.Grade})`);
+    } else if (diagRes && diagRes.Ok) {
+      renderRootCauseDiagnostics(diagRes);
     }
   } catch (e) { showToast(String(e)); }
   finally {
@@ -2888,9 +2935,11 @@ function renderRootCauseDiagnostics(diag) {
   if (bootNote) bootNote.textContent = boot.Note || '';
   if (slowList) {
     const slow = boot.SlowStartupApps || [];
+    const enabledCount = (bsState.startupItems || []).filter(i => i.Enabled && !i.IsCritical).length;
+    const highCount = (bsState.startupItems || []).filter(i => i.Enabled && i.Impact === 'High').length;
     slowList.innerHTML = slow.length
       ? slow.map(s => `<div class="bs-diag-item"><div class="bs-diag-item-copy"><strong>${escapeHtml(s.Name)}</strong><span>Retrasó el arranque${s.DelaySeconds ? ` en ${s.DelaySeconds} s` : ''}.</span></div><button type="button" class="ae-btn ghost sm bs-diag-jump" data-jump="startup">Ver Inicio</button></div>`).join('')
-      : '';
+      : `<div class="bs-diag-item"><div class="bs-diag-item-copy"><strong>Apps activas al encender</strong><span>${enabledCount ? `${enabledCount} apps activas (${highCount} de alto impacto). Desactiva las que no uses diario para acelerar el arranque.` : 'Revisa qué aplicaciones arrancan con Windows para reducir el tiempo de inicio.'}</span></div><button type="button" class="ae-btn tonal sm bs-diag-jump" data-jump="startup">Gestionar inicio</button></div>`;
   }
 
   const stab = diag.Stability || {};

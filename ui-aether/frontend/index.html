@@ -582,13 +582,13 @@
           <span class="bs-last-run" id="bs-last-run" hidden></span>
         </div>
 
-        <div class="bs-subtabs" role="tablist">
-          <button type="button" class="ae-btn tonal sm bs-tab active" data-bs-tab="health">Salud</button>
-          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="clean">Limpieza profunda</button>
-          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="startup">Inicio</button>
-          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="disk">Disco y sistema</button>
-          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="apps">Apps y updates</button>
-          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="privacy">Privacidad y registro</button>
+        <div class="bs-subtabs" role="tablist" aria-label="Secciones de mantenimiento">
+          <button type="button" role="tab" aria-selected="true" class="ae-btn tonal sm bs-tab active" data-bs-tab="health">Salud</button>
+          <button type="button" role="tab" aria-selected="false" class="ae-btn ghost sm bs-tab" data-bs-tab="clean">Limpieza profunda</button>
+          <button type="button" role="tab" aria-selected="false" class="ae-btn ghost sm bs-tab" data-bs-tab="startup">Inicio</button>
+          <button type="button" role="tab" aria-selected="false" class="ae-btn ghost sm bs-tab" data-bs-tab="disk">Disco y sistema</button>
+          <button type="button" role="tab" aria-selected="false" class="ae-btn ghost sm bs-tab" data-bs-tab="apps">Apps y updates</button>
+          <button type="button" role="tab" aria-selected="false" class="ae-btn ghost sm bs-tab" data-bs-tab="privacy">Privacidad y registro</button>
         </div>
 
         <div class="bs-panel active" id="bs-panel-health">
@@ -854,7 +854,7 @@
                 <div class="bs-kpi accent"><span>Seleccionados</span><strong id="bs-priv-kpi-sel">0</strong></div>
                 <div class="bs-kpi"><span>Claves huérfanas</span><strong id="bs-priv-kpi-reg">0</strong></div>
               </div>
-              <div class="bs-grid-2" id="bs-priv-list"></div>
+              <div class="bs-priv-sections" id="bs-priv-list"></div>
             </div>
           </div>
         </div>
