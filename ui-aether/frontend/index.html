@@ -36,10 +36,6 @@
           <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><circle cx="9.5" cy="12" r="3"/><path d="M9.5 9v6M6.5 12h6M16 9.5v5M18.5 10.5v3"/></svg>
           <span data-i18n="nav_gpu">Gráfica</span>
         </button>
-        <button class="ae-nav-pill" data-view="health">
-          <svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-9-9a5.2 5.2 0 0 1 9-5.3A5.2 5.2 0 0 1 21 12c-2 4.6-9 9-9 9z"/></svg>
-          <span data-i18n="nav_health">Salud</span>
-        </button>
         <button class="ae-nav-pill" data-view="maintenance">
           <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.7-3.7a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></svg>
           <span data-i18n="nav_maint">Mantenimiento</span>
@@ -576,58 +572,58 @@
       </section>
 
       <!-- VIEW 4: SISTEMA (PREPARA WINDOWS + BÓVEDA DE SEGURIDAD) -->
-      <!-- VIEW: SALUD (1-CLICK BOOSTSPEED HEALTH SCAN) -->
-      <section id="view-health" class="ae-view">
-        <div class="ae-card bs-hero-card">
-          <div class="bs-hero-left">
-            <div class="ae-ring-wrap bs-ring-lg">
-              <svg class="ae-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
-                <circle class="ae-ring-track" cx="50" cy="50" r="41" />
-                <circle class="ae-ring-fill" id="bs-score-arc" cx="50" cy="50" r="41" />
-              </svg>
-              <div class="ae-ring-center">
-                <strong id="bs-score-val">--</strong>
-                <span id="bs-score-grade">SCAN</span>
-              </div>
-            </div>
-            <div>
-              <span class="ae-eyebrow accent">DIAGNÓSTICO INTEGRAL BAJO DEMANDA</span>
-              <h2>Escaneo de salud del PC</h2>
-              <p class="ae-sub" id="bs-scan-status">Analiza basura temporal, inicio de Windows, salud de disco, privacidad y registro en un solo paso. Cero procesos residentes.</p>
-              <div class="bs-hero-actions">
-                <button class="ae-btn filled" id="bs-btn-scan">Analizar ahora</button>
-                <button class="ae-btn tonal" id="bs-btn-fix" disabled>Reparar seleccionados</button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="bs-summary-grid" id="bs-summary-grid">
-          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">BASURA Y CACHÉ</span><strong id="bs-stat-junk">--</strong><span class="ae-sub small" id="bs-stat-junk-sub">Pendiente de escaneo</span></div>
-          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">INICIO</span><strong id="bs-stat-startup">--</strong><span class="ae-sub small" id="bs-stat-startup-sub">Pendiente de escaneo</span></div>
-          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">DISCO Y SISTEMA</span><strong id="bs-stat-disk">--</strong><span class="ae-sub small" id="bs-stat-disk-sub">Pendiente de escaneo</span></div>
-          <div class="ae-card bs-stat-card"><span class="ae-eyebrow">PRIVACIDAD Y REGISTRO</span><strong id="bs-stat-priv">--</strong><span class="ae-sub small" id="bs-stat-priv-sub">Pendiente de escaneo</span></div>
-        </div>
-      </section>
-
-      <!-- VIEW: MANTENIMIENTO (DEEP CLEAN / STARTUP / DISK / PRIVACY & REG) -->
+      <!-- VIEW: MANTENIMIENTO (UNIFIED: SALUD + CLEAN + STARTUP + DISK + APPS + PRIVACY) -->
       <section id="view-maintenance" class="ae-view">
         <div class="bs-breadcrumb" id="bs-breadcrumb">
           <span class="bs-bc-root">Mantenimiento</span>
           <span class="bs-bc-sep">/</span>
-          <span class="bs-bc-cur" id="bs-bc-cur">Limpieza profunda</span>
-          <span class="bs-bc-desc" id="bs-bc-desc">· Libera temporales y cachés con protección contra enlaces simbólicos</span>
+          <span class="bs-bc-cur" id="bs-bc-cur">Resumen de salud</span>
+          <span class="bs-bc-desc" id="bs-bc-desc">· Diagnóstico integral bajo demanda, sin procesos residentes</span>
           <span class="bs-last-run" id="bs-last-run" hidden></span>
         </div>
 
         <div class="bs-subtabs" role="tablist">
-          <button class="ae-btn tonal sm bs-tab active" data-bs-tab="clean">Limpieza profunda</button>
-          <button class="ae-btn ghost sm bs-tab" data-bs-tab="startup">Inicio</button>
-          <button class="ae-btn ghost sm bs-tab" data-bs-tab="disk">Disco y sistema</button>
-          <button class="ae-btn ghost sm bs-tab" data-bs-tab="apps">Apps y updates</button>
-          <button class="ae-btn ghost sm bs-tab" data-bs-tab="privacy">Privacidad y registro</button>
+          <button type="button" class="ae-btn tonal sm bs-tab active" data-bs-tab="health">Salud</button>
+          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="clean">Limpieza profunda</button>
+          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="startup">Inicio</button>
+          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="disk">Disco y sistema</button>
+          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="apps">Apps y updates</button>
+          <button type="button" class="ae-btn ghost sm bs-tab" data-bs-tab="privacy">Privacidad y registro</button>
         </div>
 
-        <div class="bs-panel active" id="bs-panel-clean">
+        <div class="bs-panel active" id="bs-panel-health">
+          <div class="ae-card bs-hero-card">
+            <div class="bs-hero-left">
+              <div class="ae-ring-wrap bs-ring-lg">
+                <svg class="ae-ring-svg" viewBox="0 0 100 100" aria-hidden="true">
+                  <circle class="ae-ring-track" cx="50" cy="50" r="41" />
+                  <circle class="ae-ring-fill" id="bs-score-arc" cx="50" cy="50" r="41" />
+                </svg>
+                <div class="ae-ring-center">
+                  <strong id="bs-score-val">--</strong>
+                  <span id="bs-score-grade">SCAN</span>
+                </div>
+              </div>
+              <div>
+                <span class="ae-eyebrow accent">DIAGNÓSTICO INTEGRAL</span>
+                <h2>Salud general del equipo</h2>
+                <p class="ae-sub" id="bs-scan-status">Analiza basura temporal, inicio de Windows, discos, privacidad y registro en un solo paso. Cero procesos residentes.</p>
+                <div class="bs-hero-actions">
+                  <button type="button" class="ae-btn filled" id="bs-btn-scan">Analizar ahora</button>
+                  <button type="button" class="ae-btn tonal" id="bs-btn-fix" disabled>Reparar seleccionados</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="bs-summary-grid" id="bs-summary-grid">
+            <button type="button" class="ae-card bs-stat-card bs-stat-link" data-jump-tab="clean"><span class="ae-eyebrow">BASURA Y CACHÉ</span><strong id="bs-stat-junk">--</strong><span class="ae-sub small" id="bs-stat-junk-sub">Pulsa para revisar →</span></button>
+            <button type="button" class="ae-card bs-stat-card bs-stat-link" data-jump-tab="startup"><span class="ae-eyebrow">INICIO</span><strong id="bs-stat-startup">--</strong><span class="ae-sub small" id="bs-stat-startup-sub">Pulsa para revisar →</span></button>
+            <button type="button" class="ae-card bs-stat-card bs-stat-link" data-jump-tab="disk"><span class="ae-eyebrow">DISCO Y SISTEMA</span><strong id="bs-stat-disk">--</strong><span class="ae-sub small" id="bs-stat-disk-sub">Pulsa para revisar →</span></button>
+            <button type="button" class="ae-card bs-stat-card bs-stat-link" data-jump-tab="privacy"><span class="ae-eyebrow">PRIVACIDAD Y REGISTRO</span><strong id="bs-stat-priv">--</strong><span class="ae-sub small" id="bs-stat-priv-sub">Pulsa para revisar →</span></button>
+          </div>
+        </div>
+
+        <div class="bs-panel" id="bs-panel-clean">
           <div class="ae-card">
             <div class="bs-panel-head">
               <div>
@@ -721,19 +717,32 @@
             <div class="bs-panel-head">
               <div>
                 <h3>Salud de discos y mantenimiento</h3>
-                <p class="ae-sub small">Estado SMART/operativo, espacio libre, TRIM para SSD y comprobación DISM/SFC bajo demanda.</p>
+                <p class="ae-sub small">Estado S.M.A.R.T., espacio libre, TRIM para SSD y comprobación DISM/SFC bajo demanda.</p>
               </div>
               <div class="bs-panel-btns">
-                <button class="ae-btn tonal sm" id="bs-dism-check">DISM CheckHealth</button>
-                <button class="ae-btn ghost sm" id="bs-sfc-scan">SFC /scannow</button>
+                <button type="button" class="ae-btn tonal sm" id="bs-disk-scan">Escanear discos</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-dism-check">DISM CheckHealth</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-sfc-scan">SFC /scannow</button>
               </div>
             </div>
-            <div class="bs-list" id="bs-disk-list"><p class="ae-sub small">Ejecuta un escaneo para inspeccionar tus discos y volúmenes.</p></div>
+            <div class="bs-empty-hero" id="bs-disk-empty">
+              <div class="bs-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="12" r="1.5"/><path d="M12 12h6"/></svg>
+              </div>
+              <div>
+                <h4 style="margin-bottom:4px">Revisa la salud real de tus discos</h4>
+                <p class="ae-sub small">Consulta temperatura, desgaste de SSD, espacio libre y busca archivos grandes o duplicados exactos en Rust.</p>
+              </div>
+              <button type="button" class="ae-btn filled bs-btn-clean-hero" id="bs-disk-hero-scan">Analizar discos ahora</button>
+            </div>
+            <div id="bs-disk-results" hidden>
+              <div class="bs-list" id="bs-disk-list"></div>
+            </div>
             <p class="ae-sub small" id="bs-disk-status" hidden style="margin-top:10px"></p>
             <div class="bs-folder-scan">
               <input id="bs-folder-input" type="text" placeholder="Ej. C:\Users\TuUsuario\Downloads" />
-              <button class="ae-btn tonal sm" id="bs-scan-large">Archivos grandes</button>
-              <button class="ae-btn ghost sm" id="bs-scan-dups">Duplicados (SHA-256)</button>
+              <button type="button" class="ae-btn tonal sm" id="bs-scan-large">Archivos grandes</button>
+              <button type="button" class="ae-btn ghost sm" id="bs-scan-dups">Duplicados exactos</button>
             </div>
             <div class="bs-list" id="bs-folder-results"></div>
           </div>
@@ -744,14 +753,31 @@
             <div class="bs-panel-head">
               <div>
                 <h3>Apps, actualizaciones y restos</h3>
-                <p class="ae-sub small">Detecta actualizaciones con winget, apps con posibles restos y repara Windows Update con respaldo previo.</p>
+                <p class="ae-sub small">Actualizaciones vía winget, posibles restos de desinstalación y reparación segura de Windows Update.</p>
               </div>
               <div class="bs-panel-btns">
-                <button class="ae-btn tonal sm" id="bs-wu-repair">Reparar Windows Update</button>
-                <button class="ae-btn ghost sm" id="bs-apps-scan">Buscar actualizaciones</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-wu-repair">Reparar Windows Update</button>
+                <button type="button" class="ae-btn tonal sm" id="bs-apps-scan">Buscar actualizaciones</button>
               </div>
             </div>
-            <div class="bs-list" id="bs-apps-list"><p class="ae-sub small">Pulsa «Buscar actualizaciones» para consultar winget e inventario de apps.</p></div>
+            <div class="bs-empty-hero" id="bs-apps-empty">
+              <div class="bs-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              </div>
+              <div>
+                <h4 style="margin-bottom:4px">Mantén tu software al día y sin restos</h4>
+                <p class="ae-sub small">Consulta actualizaciones disponibles en winget y detecta entradas de apps cuya carpeta ya no existe.</p>
+              </div>
+              <button type="button" class="ae-btn filled bs-btn-clean-hero" id="bs-apps-hero-scan">Buscar actualizaciones ahora</button>
+            </div>
+            <div id="bs-apps-results" hidden>
+              <div class="bs-kpi-strip">
+                <div class="bs-kpi accent"><span>Actualizaciones</span><strong id="bs-apps-kpi-upd">0</strong></div>
+                <div class="bs-kpi"><span>Apps instaladas</span><strong id="bs-apps-kpi-inst">0</strong></div>
+                <div class="bs-kpi"><span>Posibles restos</span><strong id="bs-apps-kpi-orph">0</strong></div>
+              </div>
+              <div class="bs-grid-2" id="bs-apps-list"></div>
+            </div>
           </div>
         </div>
 
@@ -760,14 +786,39 @@
             <div class="bs-panel-head">
               <div>
                 <h3>Privacidad y registro conservador</h3>
-                <p class="ae-sub small">Siempre genera respaldo antes de borrar valores de registro para revertir en 1 clic.</p>
+                <p class="ae-sub small">Respalda automáticamente valores de registro antes de borrar para revertir en 1 clic.</p>
               </div>
               <div class="bs-panel-btns">
-                <button class="ae-btn ghost sm" id="bs-priv-restore" hidden>Deshacer última limpieza</button>
-                <button class="ae-btn filled sm" id="bs-priv-clean">Limpiar privacidad</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-priv-restore" hidden>Deshacer última limpieza</button>
+                <button type="button" class="ae-btn filled sm" id="bs-priv-rescan">Escanear privacidad</button>
+                <button type="button" class="ae-btn ghost sm" id="bs-priv-clean" disabled>Limpiar seleccionados</button>
               </div>
             </div>
-            <div class="bs-list" id="bs-priv-list"><p class="ae-sub small">Ejecuta un escaneo para revisar rastros de privacidad y claves huérfanas.</p></div>
+            <div class="bs-empty-hero" id="bs-priv-empty">
+              <div class="bs-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3 19 6v5.5c0 4.7-3 8.3-7 9.5-4-1.2-7-4.8-7-9.5V6z"/></svg>
+              </div>
+              <div>
+                <h4 style="margin-bottom:4px">Revisa rastros de privacidad y claves huérfanas</h4>
+                <p class="ae-sub small">Primero inspecciona qué hay en tu sistema; los valores de registro generan respaldo antes de borrarse.</p>
+              </div>
+              <div class="bs-steps" aria-hidden="true">
+                <span class="bs-step-pill active">1. Escanear</span>
+                <span>→</span>
+                <span class="bs-step-pill">2. Elegir</span>
+                <span>→</span>
+                <span class="bs-step-pill">3. Limpiar</span>
+              </div>
+              <button type="button" class="ae-btn filled bs-btn-clean-hero" id="bs-priv-hero-scan">Escanear privacidad ahora</button>
+            </div>
+            <div id="bs-priv-results" hidden>
+              <div class="bs-kpi-strip">
+                <div class="bs-kpi"><span>Rastros detectados</span><strong id="bs-priv-kpi-traces">0</strong></div>
+                <div class="bs-kpi accent"><span>Seleccionados</span><strong id="bs-priv-kpi-sel">0</strong></div>
+                <div class="bs-kpi"><span>Claves huérfanas</span><strong id="bs-priv-kpi-reg">0</strong></div>
+              </div>
+              <div class="bs-grid-2" id="bs-priv-list"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -843,6 +894,23 @@
         <div class="ae-confirm-actions">
           <button type="button" class="ae-btn ghost sm" id="confirm-cancel">Cancelar</button>
           <button type="button" class="ae-btn filled sm" id="confirm-ok">Confirmar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dedicated Success / Result Modal -->
+    <div class="ae-modal-backdrop bs-result-backdrop" id="bs-result-backdrop" hidden>
+      <div class="bs-result-modal" role="dialog" aria-modal="true" aria-labelledby="bs-result-title">
+        <div class="bs-result-icon" id="bs-result-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+        <span class="ae-eyebrow" id="bs-result-eyebrow">COMPLETADO</span>
+        <h3 id="bs-result-title">Operación completada</h3>
+        <p class="ae-sub small" id="bs-result-sub"></p>
+        <div class="bs-result-stats" id="bs-result-stats"></div>
+        <div class="bs-result-actions">
+          <button type="button" class="ae-btn tonal sm" id="bs-result-undo" hidden>Deshacer</button>
+          <button type="button" class="ae-btn filled sm" id="bs-result-close">Entendido</button>
         </div>
       </div>
     </div>
