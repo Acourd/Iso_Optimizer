@@ -227,9 +227,16 @@ function Get-RegistryIssues {
                 $loc = [string]$props.InstallLocation
                 if ($uninst -match 'msiexec' -or $props.SystemComponent -eq 1 -or $display -match '^Microsoft Visual C\+\+|^Windows ') { continue }
                 if (-not [string]::IsNullOrWhiteSpace($loc) -and $loc -match '^[A-Za-z]:\\') {
-                    if (-not (Test-Path -LiteralPath $loc)) {
+                    $driveRoot = $loc.Substring(0, 3)
+                    # Skip apps installed on disconnected/unmounted drives instead of raising false positives
+                    if ([IO.Directory]::Exists($driveRoot) -and -not ([IO.Directory]::Exists($loc) -or [IO.File]::Exists($loc))) {
+                        $sha = [System.Security.Cryptography.SHA256]::Create()
+                        try {
+                            $hBytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(([string]$sub.PSPath).ToLowerInvariant()))
+                            $stableId = [BitConverter]::ToString($hBytes).Replace('-', '').Substring(0, 12).ToLowerInvariant()
+                        } finally { $sha.Dispose() }
                         [void]$issues.Add([pscustomobject]@{
-                            Id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+                            Id = $stableId
                             Kind = 'orphan-uninstall'
                             Severity = 'Low'
                             Path = $sub.PSPath

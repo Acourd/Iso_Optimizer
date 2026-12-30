@@ -233,7 +233,12 @@ function Disable-StartupItem {
             Impact = $target.Impact; IsCritical = $false; DisabledAt = (Get-Date).ToString('o')
         })
         Write-StartupBackupList -Items @($backups.ToArray()) -BackupFile $BackupFile
-        Remove-ItemProperty -LiteralPath $target.Location -Name $target.Name -ErrorAction Stop
+        try {
+            Remove-ItemProperty -LiteralPath $target.Location -Name $target.Name -ErrorAction Stop
+        } catch {
+            Write-StartupBackupList -Items @($existingBackups) -BackupFile $BackupFile
+            return [pscustomobject]@{ Ok = $false; Error = $_.Exception.Message }
+        }
         return [pscustomobject]@{ Ok = $true; Id = $target.Id; Name = $target.Name; Enabled = $false }
     }
 

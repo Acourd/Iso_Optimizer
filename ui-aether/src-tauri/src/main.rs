@@ -2319,7 +2319,7 @@ fn is_reparse_point(path: &Path) -> bool {
 
 fn has_reparse_ancestor(path: &Path) -> bool {
     for anc in path.ancestors() {
-        if anc.exists() && is_reparse_point(anc) {
+        if is_reparse_point(anc) {
             return true;
         }
     }
@@ -3063,14 +3063,18 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 6 -Compress))
         .map_err(|e| e.to_string())?
 }
 
+fn is_valid_winget_package_id(id: &str) -> bool {
+    id.len() >= 2
+        && id.len() <= 120
+        && id.chars().next().map(|c| c.is_ascii_alphanumeric()).unwrap_or(false)
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
+}
+
 #[tauri::command]
 async fn update_winget_app(id: String) -> Result<Value, String> {
-    if id.len() < 2
-        || id.len() > 120
-        || !id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
-    {
+    if !is_valid_winget_package_id(&id) {
         return Err("ID de paquete winget invalido.".to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -3137,6 +3141,33 @@ Write-Output ("__ISO_JSON__" + ($res | ConvertTo-Json -Depth 4 -Compress))
     .map_err(|e| e.to_string())?
 }
 
+fn decode_win_console_bytes(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let has_utf16le_bom = bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
+    let body = if has_utf16le_bom { &bytes[2..] } else { bytes };
+    let looks_utf16le = if has_utf16le_bom {
+        true
+    } else if body.len() >= 4 && body.len() % 2 == 0 {
+        let pairs = body.len() / 2;
+        let sample = pairs.min(64);
+        let null_hi = (0..sample).filter(|&i| body[i * 2 + 1] == 0).count();
+        let non_null_lo = (0..sample).filter(|&i| body[i * 2] != 0).count();
+        null_hi * 4 >= sample * 3 && non_null_lo * 4 >= sample * 3
+    } else {
+        false
+    };
+    if looks_utf16le {
+        let units: Vec<u16> = body
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units).replace('\0', "");
+    }
+    String::from_utf8_lossy(bytes).replace('\0', "")
+}
+
 #[tauri::command]
 async fn run_integrity_check(mode: String) -> Result<Value, String> {
     let allowed = ["CheckHealth", "ScanHealth", "RestoreHealth", "SfcScan"];
@@ -3156,8 +3187,8 @@ async fn run_integrity_check(mode: String) -> Result<Value, String> {
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| format!("No se pudo ejecutar {}: {}", exe, e))?;
-        let raw = String::from_utf8_lossy(&output.stdout).replace('\0', "");
-        let err = String::from_utf8_lossy(&output.stderr).replace('\0', "");
+        let raw = decode_win_console_bytes(&output.stdout);
+        let err = decode_win_console_bytes(&output.stderr);
         let out = if !raw.trim().is_empty() { raw.trim().to_string() } else { err.trim().to_string() };
         Ok(serde_json::json!({
             "Ok": output.status.success(),
@@ -3956,5 +3987,28 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
         assert_eq!(large_res["Count"].as_u64(), Some(0));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decode_win_console_bytes_preserves_utf16le_accents_and_utf8() {
+        let sample = "Protección de recursos de Windows: sesión válida.";
+        let mut utf16_bytes = Vec::new();
+        for u in sample.encode_utf16() {
+            utf16_bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(decode_win_console_bytes(&utf16_bytes), sample);
+
+        let utf8_sample = "Operación completada correctamente.";
+        assert_eq!(decode_win_console_bytes(utf8_sample.as_bytes()), utf8_sample);
+    }
+
+    #[test]
+    fn winget_package_id_allows_plus_and_rejects_injection() {
+        assert!(is_valid_winget_package_id("Microsoft.VCRedist.2015+.x86"));
+        assert!(is_valid_winget_package_id("Notepad++.Notepad++"));
+        assert!(is_valid_winget_package_id("XP8K4RGX25G3GM"));
+        assert!(!is_valid_winget_package_id("bad id; calc"));
+        assert!(!is_valid_winget_package_id("-leading-dash"));
+        assert!(!is_valid_winget_package_id("a"));
     }
 }

@@ -1,4 +1,4 @@
-# Isolated tests for BoostSpeed suite modules (DeepClean, Startup, DiskHealth, PrivacyReg, HealthScan)
+﻿# Isolated tests for BoostSpeed suite modules (DeepClean, Startup, DiskHealth, PrivacyReg, HealthScan)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$root\tests\Test-Environment.ps1"
@@ -164,6 +164,54 @@ try {
     $badWg = Update-WingetApp -Id 'bad id; rm -rf'
     if (-not $badWg.Ok) { Ok 'SoftwareHealth Update-WingetApp rejects invalid package Id' }
     else { Bad 'SoftwareHealth Update-WingetApp accepted invalid package Id' }
+
+    # 7. Causal-saturation regressions: Spanish winget parsing, '+' package IDs, unmounted drive false positives, stable registry IDs
+    $spanishWinget = @"
+Nombre                                                       Id                                     Versión       Disponible    Origen
+---------------------------------------------------------------------------------------------------------------------------------------
+7-Zip 26.06 (x64 edition)                                    7zip.7zip                              26.06.00.0    26.07         winget
+CrystalDiskInfo 9.9.5                                        XP8K4RGX25G3GM                         9.9.5         9.9.6         msstore
+Microsoft Visual C++ v14 Redistributable (x86) - 14.52.37025 Microsoft.VCRedist.2015+.x86           14.52.37025.0 14.52.37029.0 winget
+3 actualizaciones disponibles.
+"@
+    $parsedWg = @(ConvertFrom-WingetUpgradeOutput -RawOutput $spanishWinget)
+    if ($parsedWg.Count -eq 3 -and $parsedWg[2].Id -eq 'Microsoft.VCRedist.2015+.x86' -and $parsedWg[1].Source -eq 'msstore') {
+        Ok 'SoftwareHealth parses Spanish winget headers, 1-space tight columns, and + package IDs'
+    } else {
+        Bad "SoftwareHealth Spanish winget parse failed (count=$($parsedWg.Count))"
+    }
+
+    if ((Test-ValidWingetPackageId 'Microsoft.VCRedist.2015+.x86') -and (Test-ValidWingetPackageId 'Notepad++.Notepad++') -and -not (Test-ValidWingetPackageId 'a;b')) {
+        Ok 'SoftwareHealth Test-ValidWingetPackageId allows + and blocks shell metachars'
+    } else {
+        Bad 'SoftwareHealth Test-ValidWingetPackageId validation mismatch'
+    }
+
+    # Unmounted drive must NOT trigger false-positive orphan in PrivacyReg or SoftwareHealth; mounted missing path MUST trigger & yield deterministic ID
+    $uninstTestRoot = 'HKCU:\Software\IsometryTestStartup\UninstallTest'
+    $missingMountedKey = "$uninstTestRoot\MountedMissingApp"
+    $unmountedDriveKey = "$uninstTestRoot\UnmountedDriveApp"
+    New-Item -Path $missingMountedKey -Force | Out-Null
+    New-Item -Path $unmountedDriveKey -Force | Out-Null
+    $unmountedLetter = @('Z','Y','X','W','V','Q') | Where-Object { -not [IO.Directory]::Exists("${_}:\") } | Select-Object -First 1
+    New-ItemProperty -Path $missingMountedKey -Name 'DisplayName' -Value 'MountedMissingApp' -Force | Out-Null
+    New-ItemProperty -Path $missingMountedKey -Name 'InstallLocation' -Value 'C:\Isometry_Definitely_Missing_Dir_987654' -Force | Out-Null
+    New-ItemProperty -Path $unmountedDriveKey -Name 'DisplayName' -Value 'UnmountedDriveApp' -Force | Out-Null
+    New-ItemProperty -Path $unmountedDriveKey -Name 'InstallLocation' -Value "${unmountedLetter}:\Games\UnpluggedDriveGame" -Force | Out-Null
+
+    $regCheck1 = Get-RegistryIssues -UninstallPaths @($uninstTestRoot)
+    $regCheck2 = Get-RegistryIssues -UninstallPaths @($uninstTestRoot)
+    $swCheck = Get-InstalledAppsHealth -UninstallPaths @($uninstTestRoot)
+    if ($regCheck1.Count -eq 1 -and $regCheck1.Issues[0].DisplayName -eq 'MountedMissingApp' -and $regCheck1.Issues[0].Id -eq $regCheck2.Issues[0].Id) {
+        Ok 'PrivacyReg skips unmounted drives and emits deterministic orphan Id'
+    } else {
+        Bad "PrivacyReg unmounted drive / deterministic Id check failed (count=$($regCheck1.Count))"
+    }
+    if ($swCheck.OrphanCount -eq 1 -and ($swCheck.Apps | Where-Object { $_.Name -eq 'UnmountedDriveApp' }).PossibleOrphan -eq $false) {
+        Ok 'SoftwareHealth skips unmounted drives when detecting orphan apps'
+    } else {
+        Bad "SoftwareHealth unmounted drive orphan check failed (orphans=$($swCheck.OrphanCount))"
+    }
 } finally {
     Remove-Item -Path 'HKCU:\Software\IsometryTestStartup' -Recurse -Force -ErrorAction SilentlyContinue
     Remove-TestEnvironment

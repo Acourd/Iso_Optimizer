@@ -1,12 +1,48 @@
 ﻿# ISOMETRY AETHER — Software Health, Updates (winget), Leftovers & Windows Update Repair
 # 100% original clean-room implementation (no GPL/third-party code copied).
 
+function ConvertFrom-WingetUpgradeOutput {
+    param([string]$RawOutput = '')
+    $apps = New-Object System.Collections.ArrayList
+    if ([string]::IsNullOrWhiteSpace($RawOutput)) { return @() }
+    $lines = @($RawOutput -split "`r?`n")
+    $sepSeen = $false
+    $prevClean = ''
+    foreach ($line in $lines) {
+        # Strip spinner frames written before carriage returns
+        $clean = if ($line -match "`r") { ($line -split "`r")[-1] } else { $line }
+        $trimmed = $clean.Trim()
+        if (-not $sepSeen) {
+            if ($trimmed -match '^-{10,}$' -and $prevClean -match '(^|\s)Id(\s|$)') {
+                $sepSeen = $true
+            }
+            if (-not [string]::IsNullOrWhiteSpace($trimmed)) { $prevClean = $trimmed }
+            continue
+        }
+        if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+        if ($trimmed -match '^\d+\s+(upgrades?|actualizaciones?|paquete)|The following packages|Los siguientes paquetes|explicit targeting') { break }
+        # Support 1+ spaces between tight Name/Id columns, '+' in official IDs (e.g. Microsoft.VCRedist.2015+.x86), and '< 1.2' versions
+        if ($trimmed -match '^(.+?)\s+([A-Za-z0-9][A-Za-z0-9\._\+\-]{2,})\s+((?:<\s*)?\S+)\s+(\S+)(?:\s+(\S+))?$') {
+            [void]$apps.Add([pscustomobject]@{
+                Name = $matches[1].Trim()
+                Id = $matches[2].Trim()
+                CurrentVersion = ($matches[3].Trim() -replace '\s+', ' ')
+                AvailableVersion = $matches[4].Trim()
+                Source = if ($matches[5]) { $matches[5].Trim() } else { 'winget' }
+            })
+        }
+    }
+    return @($apps.ToArray())
+}
+
 function Get-WingetOutdatedApps {
     $wg = Get-Command winget.exe -ErrorAction SilentlyContinue
     if (-not $wg) {
         return [pscustomobject]@{ Ok = $false; Available = $false; Error = 'winget not installed'; Apps = @() }
     }
+    $prevEnc = [Console]::OutputEncoding
     try {
+        try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}
         $raw = & $wg.Source upgrade --accept-source-agreements --disable-interactivity 2>&1 | Out-String
         $code = $LASTEXITCODE
         # 0 = OK; -1978335212 (0x8A150014) = no applicable updates found
@@ -19,48 +55,28 @@ function Get-WingetOutdatedApps {
                 Apps = @()
             }
         }
-        $lines = @($raw -split "`r?`n")
-        $apps = New-Object System.Collections.ArrayList
-        $headerFound = $false
-        $sepSeen = $false
-        foreach ($line in $lines) {
-            if ($line -match '^-{10,}') {
-                if ($headerFound) { $sepSeen = $true }
-                continue
-            }
-            if (-not $headerFound -and $line -match 'Id\s+' -and $line -match 'Version') {
-                $headerFound = $true
-                continue
-            }
-            if (-not $sepSeen) { continue }
-            $trimmed = $line.Trim()
-            if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
-            if ($trimmed -match 'upgrades? available|actualizaciones? disponibles?|The following packages') { break }
-            # Match winget tabular columns (Name, Id, Version, Available, Source)
-            if ($trimmed -match '^(.+?)\s{2,}([A-Za-z0-9][A-Za-z0-9\._\-]{2,})\s+(\S+)\s+(\S+)\s*(\S*)$') {
-                [void]$apps.Add([pscustomobject]@{
-                    Name = $matches[1].Trim()
-                    Id = $matches[2].Trim()
-                    CurrentVersion = $matches[3].Trim()
-                    AvailableVersion = $matches[4].Trim()
-                    Source = if ($matches[5]) { $matches[5].Trim() } else { 'winget' }
-                })
-            }
-        }
+        $parsed = @(ConvertFrom-WingetUpgradeOutput -RawOutput $raw)
         return [pscustomobject]@{
             Ok = $true
             Available = $true
-            Count = $apps.Count
-            Apps = @($apps.ToArray())
+            Count = $parsed.Count
+            Apps = $parsed
         }
     } catch {
         return [pscustomobject]@{ Ok = $false; Available = $true; Error = $_.Exception.Message; Apps = @() }
+    } finally {
+        try { [Console]::OutputEncoding = $prevEnc } catch {}
     }
+}
+
+function Test-ValidWingetPackageId {
+    param([string]$Id = '')
+    return ($Id -match '^[A-Za-z0-9][A-Za-z0-9\._\+\-]{1,120}$')
 }
 
 function Update-WingetApp {
     param([Parameter(Mandatory)][string]$Id)
-    if ($Id -notmatch '^[A-Za-z0-9][A-Za-z0-9\._\-]{1,120}$') {
+    if (-not (Test-ValidWingetPackageId -Id $Id)) {
         return [pscustomobject]@{ Ok = $false; Id = $Id; Error = 'Invalid winget package Id' }
     }
     $wg = Get-Command winget.exe -ErrorAction SilentlyContinue
@@ -107,7 +123,11 @@ function Get-InstalledAppsHealth {
                 $sizeMB = if ($props.EstimatedSize) { [Math]::Round(([double]$props.EstimatedSize / 1024.0), 1) } else { $null }
                 $orphan = $false
                 if (-not [string]::IsNullOrWhiteSpace($loc) -and $loc -match '^[A-Za-z]:\\') {
-                    if (-not (Test-Path -LiteralPath $loc)) { $orphan = $true }
+                    $driveRoot = $loc.Substring(0, 3)
+                    # Only flag missing install paths when the drive itself is mounted (skip unplugged external drives)
+                    if ([IO.Directory]::Exists($driveRoot) -and -not ([IO.Directory]::Exists($loc) -or [IO.File]::Exists($loc))) {
+                        $orphan = $true
+                    }
                 }
                 [void]$apps.Add([pscustomobject]@{
                     Name = $name
