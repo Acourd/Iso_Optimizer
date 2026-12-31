@@ -1233,9 +1233,12 @@ async fn forge_and_import_nip(payload: nip_forge::ForgeRequest) -> Result<Value,
         std::fs::write(&nip_path, &bytes)
             .map_err(|e| format!("No se pudo escribir {}: {}", nip_path.display(), e))?;
 
+        let exe_dir = exe
+            .parent()
+            .ok_or_else(|| "Ruta de ejecutable invalida.".to_string())?;
         let status = Command::new(&exe)
             .args([nip_path.to_string_lossy().as_ref(), "-silentImport"])
-            .current_dir(exe.parent().unwrap())
+            .current_dir(exe_dir)
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| e.to_string())?;
@@ -1264,8 +1267,11 @@ fn open_npi() -> Result<(), String> {
     if !exe.exists() {
         return Err(format!("No se encontro {}", exe.display()));
     }
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "Ruta de ejecutable invalida.".to_string())?;
     Command::new(&exe)
-        .current_dir(exe.parent().unwrap())
+        .current_dir(exe_dir)
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok(())
@@ -2660,6 +2666,9 @@ fn fast_deep_clean_native(
     let mut failed: u64 = 0;
     let mut freed_bytes: u64 = 0;
     let mut last_emit = std::time::Instant::now();
+    let mut safe_dirs: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let mut blocked_dirs: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let mut recycle_error: Option<String> = None;
 
     let _ = app.emit("deep-clean-progress", serde_json::json!({
         "percent": 0, "done": 0, "total": total, "deleted": 0, "inUse": 0, "freedBytes": 0
@@ -2667,7 +2676,22 @@ fn fast_deep_clean_native(
 
     for (path, len) in to_delete {
         done += 1;
-        if has_reparse_ancestor(&path) || is_within_dir(&path, root) {
+        let parent_blocked = if let Some(parent) = path.parent() {
+            if safe_dirs.contains(parent) {
+                false
+            } else if blocked_dirs.contains(parent) {
+                true
+            } else if has_reparse_ancestor(parent) {
+                blocked_dirs.insert(parent.to_path_buf());
+                true
+            } else {
+                safe_dirs.insert(parent.to_path_buf());
+                false
+            }
+        } else {
+            true
+        };
+        if parent_blocked || is_reparse_point(&path) || is_within_dir(&path, root) {
             in_use += 1;
             continue;
         }
@@ -2700,7 +2724,10 @@ fn fast_deep_clean_native(
         let script = "Clear-RecycleBin -Force -ErrorAction Stop; Write-Output '__ISO_JSON__{\"Ok\":true}'";
         match run_ps_json_with_payload(root, script, None) {
             Ok(_) => { deleted += 1; }
-            Err(_) => { failed += 1; }
+            Err(e) => {
+                failed += 1;
+                recycle_error = Some(e.chars().take(200).collect());
+            }
         }
         done += 1;
     }
@@ -2713,6 +2740,7 @@ fn fast_deep_clean_native(
     Ok(serde_json::json!({
         "Ok": failed == 0,
         "Engine": "rust-native",
+        "RecycleError": recycle_error,
         "Deleted": deleted,
         "Failed": failed,
         "InUse": in_use,
