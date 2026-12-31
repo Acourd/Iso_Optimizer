@@ -2318,18 +2318,29 @@ fn expand_win_env(raw: &str) -> String {
     out
 }
 
-fn is_reparse_point(path: &Path) -> bool {
+fn is_meta_reparse(m: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    m.file_type().is_symlink() || (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+}
+
+fn is_reparse_point(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
-        Ok(m) => m.file_type().is_symlink() || (m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0,
+        Ok(m) => is_meta_reparse(&m),
         Err(_) => false,
+    }
+}
+
+fn is_reparse_or_err(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) => is_meta_reparse(&m),
+        Err(_) => true,
     }
 }
 
 fn has_reparse_ancestor(path: &Path) -> bool {
     for anc in path.ancestors() {
-        if is_reparse_point(anc) {
+        if is_reparse_or_err(anc) {
             return true;
         }
     }
@@ -2691,7 +2702,7 @@ fn fast_deep_clean_native(
         } else {
             true
         };
-        if parent_blocked || is_reparse_point(&path) || is_within_dir(&path, root) {
+        if parent_blocked || is_reparse_or_err(&path) || is_within_dir(&path, root) {
             in_use += 1;
             continue;
         }
@@ -2962,17 +2973,18 @@ fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String
         }));
     }
 
-    // Native exact-size + streaming byte-for-byte duplicate finder (zero extra crates, zero hash collisions)
+    // Native exact-size + 8KB prefix + streaming byte-for-byte duplicate finder (single stat per entry)
     let min_bytes: u64 = 64 * 1024;
     let mut by_size: std::collections::HashMap<u64, Vec<PathBuf>> = std::collections::HashMap::new();
+    let mut skipped_errors: u64 = 0;
     while let Some(dir) = stack.pop() {
         if scanned >= max_files { break; }
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else { skipped_errors += 1; continue };
         for ent in entries.flatten() {
             if scanned >= max_files { break; }
             let ep = ent.path();
-            if is_reparse_point(&ep) { continue; }
-            let Ok(m) = std::fs::symlink_metadata(&ep) else { continue };
+            let Ok(m) = std::fs::symlink_metadata(&ep) else { skipped_errors += 1; continue };
+            if is_meta_reparse(&m) { continue; }
             if m.is_dir() { stack.push(ep); continue; }
             if !m.is_file() || m.len() < min_bytes { continue; }
             scanned += 1;
@@ -2980,23 +2992,45 @@ fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String
         }
     }
 
+    let read_prefix = |p: &Path| -> Option<[u8; 4096]> {
+        use std::io::Read;
+        let mut f = std::fs::File::open(p).ok()?;
+        let mut buf = [0u8; 4096];
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 { return None; }
+        Some(buf)
+    };
+
     let mut groups: Vec<(u64, u64, Vec<String>)> = Vec::new();
     let mut total_reclaim: u64 = 0;
     for (sz, paths) in by_size {
         if paths.len() < 2 { continue; }
-        let mut buckets: Vec<Vec<PathBuf>> = Vec::new();
+        let mut by_prefix: std::collections::HashMap<[u8; 4096], Vec<PathBuf>> = std::collections::HashMap::new();
         for p in paths {
-            let mut matched = false;
-            for b in &mut buckets {
-                if files_equal_streaming(&b[0], &p) {
-                    b.push(p.clone());
-                    matched = true;
-                    break;
+            if let Some(pref) = read_prefix(&p) {
+                by_prefix.entry(pref).or_default().push(p);
+            } else {
+                skipped_errors += 1;
+            }
+        }
+        let mut buckets: Vec<Vec<PathBuf>> = Vec::new();
+        for (_pref, sub) in by_prefix {
+            if sub.len() < 2 { continue; }
+            let mut sub_buckets: Vec<Vec<PathBuf>> = Vec::new();
+            for p in sub {
+                let mut matched = false;
+                for b in &mut sub_buckets {
+                    if files_equal_streaming(&b[0], &p) {
+                        b.push(p.clone());
+                        matched = true;
+                        break;
+                    }
+                }
+                if !matched {
+                    sub_buckets.push(vec![p]);
                 }
             }
-            if !matched {
-                buckets.push(vec![p]);
-            }
+            buckets.extend(sub_buckets);
         }
         for b in buckets {
             if b.len() >= 2 {
@@ -3024,6 +3058,7 @@ fn fast_scan_folder_native(root_path: &Path, mode: &str) -> Result<Value, String
     Ok(serde_json::json!({
         "Ok": true,
         "Engine": "rust-native",
+        "SkippedErrors": skipped_errors,
         "FilesScanned": scanned,
         "Truncated": scanned >= max_files,
         "GroupCount": groups_json.len(),

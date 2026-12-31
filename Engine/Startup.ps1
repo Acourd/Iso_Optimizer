@@ -167,7 +167,11 @@ function Get-StartupItems {
     }
 
     $backups = @()
-    try { $backups = @(Read-StartupBackupList -BackupFile $BackupFile) } catch {}
+    try {
+        $backups = @(Read-StartupBackupList -BackupFile $BackupFile)
+    } catch {
+        Write-Warning "Startup backup store unreadable: $($_.Exception.Message)"
+    }
     foreach ($b in $backups) {
         if (-not $b -or -not $b.Id) { continue }
         if (@($items | Where-Object { $_.Id -eq $b.Id }).Count -gt 0) { continue }
