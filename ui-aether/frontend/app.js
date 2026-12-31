@@ -2278,7 +2278,6 @@ function renderBsClean(cats) {
     if (card) card.classList.toggle('is-checked', cb.checked);
     updateBsCleanKpis();
     updateBsFixBtn();
-  setTxt('bs-btn-scan', 'Re-analizar');
   }));
 }
 
@@ -2297,7 +2296,6 @@ async function runBsFastCleanScan(fromBusy = false) {
       bsState.selectedClean = new Set(cats.filter(c => !c.ReadOnly && c.DefaultChecked && ((Number(c.Bytes) || 0) > 0 || (Number(c.FileCount) || 0) > 0)).map(c => c.Id));
       renderBsClean(cats);
       updateBsFixBtn();
-  setTxt('bs-btn-scan', 'Re-analizar');
       showToast(`Escaneo listo · ${fmtBytes(res.TotalBytes)} detectados`);
     }
   } catch (e) { showToast(String(e)); }
@@ -2496,7 +2494,6 @@ function renderBsPrivacy(targets, issues) {
     if (selEl) selEl.textContent = String(bsState.selectedPrivacy.size);
     updateBsPrivacyCleanBtn();
     updateBsFixBtn();
-  setTxt('bs-btn-scan', 'Re-analizar');
   };
   syncPrivSelectionUi();
 
