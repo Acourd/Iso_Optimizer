@@ -702,7 +702,7 @@ function renderGames() {
   const games = state.data.games || [];
   const es = state.lang !== 'en';
   if (!games.length) {
-    list.innerHTML = `<div class="ae-sub small">${es ? 'No se detectaron juegos instalados.' : 'No installed games detected yet.'}</div>`;
+    list.innerHTML = `<div class="ae-tile"><div class="ae-tile-left"><span class="ae-icon-box ae-tile-icon">${ICONS.GAME}</span><div><div class="ae-tile-title">${es ? 'Sin juegos detectados' : 'No games detected'}</div><div class="ae-sub small">${es ? 'Se detectarán automáticamente en Steam, Epic o Riot.' : 'Steam, Epic, and Riot titles appear here automatically.'}</div></div></div></div>`;
     return;
   }
   list.innerHTML = games.map((g, idx) => {
@@ -712,9 +712,9 @@ function renderGames() {
     return `
     <div class="ae-tile">
       <div class="ae-tile-left">
-        <span class="ae-icon-box ${isOpt ? 'accent' : ''}" style="width:34px;height:34px;border-radius:10px">${ICONS.GAME}</span>
+        <span class="ae-icon-box ae-tile-icon ${isOpt ? 'accent' : ''}">${ICONS.GAME}</span>
         <div>
-          <div style="font-weight:700;font-size:13px">${escapeHtml(g.name)}</div>
+          <div class="ae-tile-title">${escapeHtml(g.name)}</div>
           <div class="ae-sub small">${escapeHtml(g.platform)}${isOpt ? ` · ${es ? 'CPU/IO + GPU Alto' : 'High CPU/IO + dGPU'}` : ''}</div>
         </div>
       </div>
@@ -1229,9 +1229,9 @@ function renderNips() {
           <span class="ae-icon-box">${ICONS.GPU}</span>
           <span class="ae-tag">${escapeHtml(n.sizeKb)} KB</span>
         </div>
-        <h4 style="font-size:15px;font-weight:700;margin-bottom:4px">${escapeHtml(n.name)}</h4>
+        <h4 class="ae-card-title">${escapeHtml(n.name)}</h4>
         <p class="ae-sub small">Profiles\\NIP\\${escapeHtml(n.name)}</p>
-        <div style="margin-top:14px"><button class="ae-btn tonal sm" data-nip="${escapeHtml(n.name)}">${escapeHtml(t('import_nip'))}</button></div>
+        <div class="ae-card-foot"><button class="ae-btn tonal sm" data-nip="${escapeHtml(n.name)}">${escapeHtml(t('import_nip'))}</button></div>
       </div>`).join('');
   }
   document.querySelectorAll('[data-nip]').forEach(btn => {
@@ -1254,9 +1254,9 @@ function renderWinSettings() {
   grid.innerHTML = WIN_SETTINGS.map(w => `
     <div class="ae-card">
       <div class="ae-card-head"><span class="ae-icon-box">${ICONS[w.icon]}</span></div>
-      <h3 style="font-size:15px;font-weight:700;margin-bottom:5px">${escapeHtml(state.lang === 'en' ? w.en : w.es)}</h3>
-      <p class="ae-sub small" style="min-height:36px">${escapeHtml(state.lang === 'en' ? w.descEn : w.descEs)}</p>
-      <div style="margin-top:14px"><button class="ae-btn tonal sm" data-win="${escapeHtml(w.uri)}">${escapeHtml(t('open_cfg'))}</button></div>
+      <h3 class="ae-card-title">${escapeHtml(state.lang === 'en' ? w.en : w.es)}</h3>
+      <p class="ae-sub small ae-win-desc">${escapeHtml(state.lang === 'en' ? w.descEn : w.descEs)}</p>
+      <div class="ae-card-foot"><button class="ae-btn tonal sm" data-win="${escapeHtml(w.uri)}">${escapeHtml(t('open_cfg'))}</button></div>
     </div>`).join('');
   grid.querySelectorAll('[data-win]').forEach(b => {
     b.addEventListener('click', () => {
@@ -1333,7 +1333,7 @@ function renderTweaks() {
   if (countEl) countEl.textContent = `${filtered.length} ${state.lang === 'en' ? 'tweaks' : 'ajustes'}`;
 
   if (!filtered.length) {
-    list.innerHTML = `<div class="ae-card" style="text-align:center;padding:34px"><p class="ae-sub">${escapeHtml(t('no_tweaks_match'))}</p></div>`;
+    list.innerHTML = `<div class="ae-card ae-empty-card"><p class="ae-sub">${escapeHtml(t('no_tweaks_match'))}</p></div>`;
     document.getElementById('inspector').innerHTML = `<span class="ae-eyebrow">${state.lang === 'en' ? 'INSPECTOR' : 'INSPECTOR'}</span><p class="ae-sub small">${state.lang === 'en' ? 'Select a tweak or adjust filters to inspect its safety contract and rollback steps.' : 'Selecciona un ajuste o cambia los filtros para ver su contrato de seguridad y cómo revertirlo.'}</p>`;
     return;
   }
@@ -1453,7 +1453,7 @@ function showInspector(item) {
   const why = state.lang === 'en' ? item.whyEn : item.why;
   const sel = state.selected.has(item.id);
   ins.innerHTML = `
-    <div class="ae-card-head" style="margin-bottom:0">
+    <div class="ae-card-head ae-mb-0">
       <span class="ae-eyebrow accent">${escapeHtml(t('inspector_eyebrow'))}</span>
       ${riskPill(item.risk)}
     </div>
@@ -1461,11 +1461,11 @@ function showInspector(item) {
     <p class="ae-sub">${escapeHtml(why)}</p>
     <div class="ae-impact-box">
       <span class="ae-eyebrow">${escapeHtml(t('impact_title'))}</span>
-      <div class="ae-impact-row" style="color:${item.applied ? 'var(--primary)' : 'var(--ink)'}">
+      <div class="ae-impact-row ${item.applied ? 'ae-impact-accent' : 'ae-impact-default'}">
         ${item.applied ? ICONS.CHECK : ICONS.CIRCLE}
         <span>${escapeHtml(item.applied ? t('already_active') : t('will_apply'))}</span>
       </div>
-      <div class="ae-impact-row" style="color:var(--primary)">
+      <div class="ae-impact-row ae-impact-accent">
         ${ICONS.UNDO}
         <span>${escapeHtml(t('rollback_txt'))}</span>
       </div>
@@ -1473,7 +1473,7 @@ function showInspector(item) {
     <div class="ae-meta-box">
       <span><strong>ID:</strong> ${escapeHtml(item.id)}</span>
       <span><strong>Hardware:</strong> ${escapeHtml(item.hardware)}</span>
-      <span><strong>${escapeHtml(state.lang === 'en' ? 'Status' : 'Estado')}:</strong> <strong style="color:${item.applied ? 'var(--primary)' : 'var(--ink)'}">${escapeHtml(item.applied ? t('applied') : t('not_applied'))}</strong></span>
+      <span><strong>${escapeHtml(state.lang === 'en' ? 'Status' : 'Estado')}:</strong> <strong class="${item.applied ? 'ae-impact-accent' : 'ae-impact-default'}">${escapeHtml(item.applied ? t('applied') : t('not_applied'))}</strong></span>
     </div>
     ${item.informational ? '' : `
     <div class="ae-insp-actions">
@@ -1540,7 +1540,7 @@ function renderCmdk() {
   state.cmdkIndex = Math.min(state.cmdkIndex, Math.max(0, items.length - 1));
   list.innerHTML = items.map((it, idx) => `
     <button class="ae-cmdk-item ${idx === state.cmdkIndex ? 'active' : ''}" data-idx="${idx}">
-      <div><div style="font-size:13px;font-weight:700">${escapeHtml(it.title)}</div><small>${escapeHtml(it.sub)}</small></div>
+      <div><div class="ae-cmdk-title">${escapeHtml(it.title)}</div><small>${escapeHtml(it.sub)}</small></div>
       <span class="ae-tag">${escapeHtml(it.type)}</span>
     </button>`).join('');
   list.querySelectorAll('.ae-cmdk-item').forEach(b => {
@@ -2430,7 +2430,7 @@ function renderBsDisk(disk) {
   }
   for (const v of (disk.Volumes || [])) {
     const letter = (v.Drive || '').replace(':', '');
-    parts.push(`<div class="bs-row"><div class="bs-row-meta" style="flex:1"><span class="bs-row-title">${escapeHtml(v.Drive)} ${escapeHtml(v.Label || '')} (${v.FreeGB} GB libres de ${v.TotalGB} GB)</span><div class="bs-bar ${v.LowSpace ? 'low' : ''}"><span style="width:${Math.min(100, v.UsedPercent)}%"></span></div></div><button class="ae-btn tonal sm bs-trim-btn" title="Mantiene la velocidad del disco SSD" data-drive="${escapeHtml(letter)}">Optimizar SSD</button></div>`);
+    parts.push(`<div class="bs-row"><div class="bs-row-meta ae-flex-1"><span class="bs-row-title">${escapeHtml(v.Drive)} ${escapeHtml(v.Label || '')} (${v.FreeGB} GB libres de ${v.TotalGB} GB)</span><div class="bs-bar ${v.LowSpace ? 'low' : ''}"><span style="width:${Math.min(100, v.UsedPercent)}%"></span></div></div><button class="ae-btn tonal sm bs-trim-btn" title="Mantiene la velocidad del disco SSD" data-drive="${escapeHtml(letter)}">Optimizar SSD</button></div>`);
   }
   if (disk.VolumesError) {
     parts.push(`<p class="ae-sub small">Aviso volúmenes: ${escapeHtml(disk.VolumesError)}</p>`);

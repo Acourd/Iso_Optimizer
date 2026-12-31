@@ -196,7 +196,7 @@
                 <span class="ae-tag accent" data-i18n="nv_curated">Perfil propio</span>
               </div>
               <p class="ae-sub small" data-i18n="nv_home_desc">Sintetizador clean-room adaptativo a tus Hz para RTX y GTX + restauración NVAPI en 1 clic.</p>
-              <button class="ae-btn tonal sm" id="home-go-nvidia" style="width:100%;margin-top:12px">
+              <button class="ae-btn tonal sm ae-btn-block" id="home-go-nvidia">
                 <span data-i18n="open_nvidia_mod">Abrir estudio de Gráfica</span>
                 <svg viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
               </button>
@@ -261,14 +261,14 @@
             <div class="ae-nv-hero-copy">
               <div class="ae-eyebrow-row">
                 <span class="ae-tag accent">ISOMETRY POWER FORGE</span>
-                <span class="ae-tag safe" id="pwr-forge-hw-badge">Clean-Room · Min CPU 5%</span>
+                <span class="ae-tag safe" id="pwr-forge-hw-badge">Nativo · CPU mín. 5%</span>
               </div>
               <h2 data-i18n="pforge_title">Sintetizador adaptativo de energía (powercfg)</h2>
               <p class="ae-sub" data-i18n="pforge_sub">Forja un plan nativo sobre Windows Equilibrado adaptado a tu procesador y formato (Desktop o Laptop), con mínimo de CPU al 5% y separación AC vs. DC.</p>
             </div>
             <div class="ae-forge-actions">
               <div class="ae-seg-island ae-forge-seg" id="pwr-form-tabs" title="Tipo de equipo">
-                <button type="button" class="ae-nav-pill" data-pform="desktop">Desktop</button>
+                <button type="button" class="ae-nav-pill" data-pform="desktop">Escritorio</button>
                 <button type="button" class="ae-nav-pill active" data-pform="laptop">Laptop</button>
               </div>
               <button class="ae-btn tonal sm" id="btn-pwr-forge-export">
@@ -289,9 +289,9 @@
               <span class="ae-eyebrow" id="pwr-boost-lbl" data-i18n="pforge_boost_lbl">BOOST MODE (AC)</span>
               <div class="ae-seg-island ae-forge-seg" id="pwr-boost-tabs">
                 <button type="button" class="ae-nav-pill active" data-pboost="auto" id="pboost-auto-btn">Auto</button>
-                <button type="button" class="ae-nav-pill" data-pboost="aggressive">Aggressive</button>
-                <button type="button" class="ae-nav-pill" data-pboost="efficient_aggressive">Eff. Aggressive</button>
-                <button type="button" class="ae-nav-pill" data-pboost="disabled">Off</button>
+                <button type="button" class="ae-nav-pill" data-pboost="aggressive">Agresivo</button>
+                <button type="button" class="ae-nav-pill" data-pboost="efficient_aggressive">Agresivo efic.</button>
+                <button type="button" class="ae-nav-pill" data-pboost="disabled">Desactivado</button>
               </div>
             </div>
             <div class="ae-forge-ctrl">
@@ -326,17 +326,17 @@
                 <svg class="ae-eye-closed" viewBox="0 0 24 24"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5-5.4M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.1M3 3l18 18"/></svg>
               </span>
             </summary>
-            <div class="ae-acc-body" style="padding-top:12px;margin-top:12px">
-              <div class="ae-acdc-wrap" id="pwr-forge-preview-table" style="margin-top:0"></div>
+            <div class="ae-acc-body ae-acc-body-compact">
+              <div class="ae-acdc-wrap ae-mt-0" id="pwr-forge-preview-table"></div>
             </div>
           </details>
         </div>
 
         <!-- Installed Windows Power Plans Hygiene Manager -->
-        <details class="ae-card ae-accordion" id="pwr-installed-accordion" style="margin-top:18px">
+        <details class="ae-card ae-accordion ae-mt-18" id="pwr-installed-accordion">
           <summary class="ae-acc-summary">
             <div>
-              <div class="ae-eyebrow-row" style="margin-bottom:2px">
+              <div class="ae-eyebrow-row ae-mb-2">
                 <span class="ae-eyebrow accent" data-i18n="pwr_inst_eyebrow">HIGIENE DE ENERGÍA</span>
                 <span class="ae-tag" id="pwr-installed-count">0 planes</span>
               </div>
@@ -348,18 +348,18 @@
             </span>
           </summary>
           <div class="ae-acc-body">
-            <p class="ae-sub small" style="margin-bottom:12px" data-i18n="pwr_inst_sub">Elimina planes duplicados o antiguos instalados en Windows. Windows Equilibrado permanece protegido y se restaura automáticamente si eliminas el plan activo.</p>
+            <p class="ae-sub small ae-mb-12" data-i18n="pwr_inst_sub">Elimina planes duplicados o antiguos instalados en Windows. Windows Equilibrado permanece protegido y se restaura automáticamente si eliminas el plan activo.</p>
             <div class="ae-installed-pwr-list" id="pwr-installed-list"></div>
           </div>
         </details>
 
         <!-- Collapsible Power Comparison Accordion (Eye Icon) -->
-        <details class="ae-card ae-accordion" style="margin-top:18px">
+        <details class="ae-card ae-accordion ae-mt-18">
           <summary class="ae-acc-summary">
             <div>
               <span class="ae-eyebrow accent" data-i18n="pwr_cmp_eyebrow">COMPARATIVA DE ENERGÍA</span>
               <h3 class="ae-acc-title" data-i18n="pwr_cmp_title">Comparativa técnica de perfiles Power Forge</h3>
-              <p class="ae-sub small" data-i18n="cmp_est_badge" style="margin-top:2px">Estimación técnica basada en parámetros · no es benchmark medido</p>
+              <p class="ae-sub small ae-mt-2" data-i18n="cmp_est_badge">Estimación técnica basada en parámetros · no es benchmark medido</p>
             </div>
             <span class="ae-eye-pill" aria-hidden="true">
               <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
@@ -368,7 +368,7 @@
           </summary>
           <div class="ae-acc-body">
             <div class="ae-bar-groups" id="power-comparison-bars"></div>
-            <p class="ae-sub small" style="margin-top:12px" data-i18n="pwr_cmp_note">Comparativa técnica según los parámetros reales de cada perfil forjado (Core Parking, Boost Mode, EPP, PCIe/USB AC vs. DC). Todos son 100% reversibles eligiendo Windows Equilibrado.</p>
+            <p class="ae-sub small ae-mt-12" data-i18n="pwr_cmp_note">Comparativa técnica según los parámetros reales de cada perfil forjado (Core Parking, Boost Mode, EPP, PCIe/USB AC vs. DC). Todos son 100% reversibles eligiendo Windows Equilibrado.</p>
           </div>
         </details>
       </section>
@@ -401,7 +401,7 @@
         <div id="gpu-panel-nvidia">
           <!-- ISOMETRY NIP FORGE (Adaptive Interactive Clean-Room Synthesizer) -->
           <div class="ae-card ae-forge-card">
-            <div class="ae-nv-hero-top" style="margin-bottom:14px">
+            <div class="ae-nv-hero-top ae-mb-14">
               <div class="ae-nv-hero-copy">
                 <div class="ae-eyebrow-row">
                   <span class="ae-tag accent">ISOMETRY NIP FORGE</span>
@@ -448,7 +448,7 @@
                 <div class="ae-seg-island ae-forge-seg" id="forge-prefgpu-tabs">
                   <button type="button" class="ae-nav-pill active" data-prefgpu="auto" data-i18n="forge_fps_auto">Auto</button>
                   <button type="button" class="ae-nav-pill" data-prefgpu="high_perf" data-i18n="forge_prefgpu_nv">NVIDIA Alto Rend.</button>
-                  <button type="button" class="ae-nav-pill" data-prefgpu="driver_default" data-i18n="forge_prefgpu_def">Auto-select</button>
+                  <button type="button" class="ae-nav-pill" data-prefgpu="driver_default" data-i18n="forge_prefgpu_def">Automático</button>
                 </div>
               </div>
 
@@ -463,7 +463,7 @@
               </div>
 
               <div class="ae-forge-ctrl-block">
-                <span class="ae-eyebrow" data-i18n="forge_vsync_lbl">VERTICAL SYNC (V-SYNC)</span>
+                <span class="ae-eyebrow" data-i18n="forge_vsync_lbl">SINCRONIZACIÓN VERTICAL (V-SYNC)</span>
                 <div class="ae-seg-island ae-forge-seg" id="forge-vsync-tabs">
                   <button type="button" class="ae-nav-pill active" data-vsync="auto" data-i18n="forge_fps_auto">Auto</button>
                   <button type="button" class="ae-nav-pill" data-vsync="off">Off</button>
@@ -482,11 +482,11 @@
               </div>
 
               <div class="ae-forge-ctrl-block">
-                <span class="ae-eyebrow" data-i18n="forge_shader_lbl">SHADER DISK CACHE</span>
+                <span class="ae-eyebrow" data-i18n="forge_shader_lbl">CACHÉ DE SHADERS</span>
                 <div class="ae-seg-island ae-forge-seg" id="forge-shader-tabs">
                   <button type="button" class="ae-nav-pill active" data-shader="unlimited" data-i18n="forge_shader_unl">Ilimitado</button>
                   <button type="button" class="ae-nav-pill" data-shader="10gb">10 GB</button>
-                  <button type="button" class="ae-nav-pill" data-shader="default">Default</button>
+                  <button type="button" class="ae-nav-pill" data-shader="default">Driver</button>
                 </div>
               </div>
 
@@ -502,7 +502,7 @@
             </div>
 
             <!-- Collapsible Forged Specs Preview (Eye Icon) -->
-            <details class="ae-accordion ae-inner-acc" style="margin-top:16px">
+            <details class="ae-accordion ae-inner-acc ae-mt-16">
               <summary class="ae-acc-summary">
                 <div>
                   <span class="ae-eyebrow" data-i18n="forge_specs_eyebrow">RESUMEN DEL PERFIL .NIP A FORJAR</span>
@@ -513,7 +513,7 @@
                   <svg class="ae-eye-closed" viewBox="0 0 24 24"><path d="M17.9 17.9A10.6 10.6 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5-5.4M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.1M3 3l18 18"/></svg>
                 </span>
               </summary>
-              <div class="ae-acc-body" style="padding-top:12px;margin-top:12px">
+              <div class="ae-acc-body ae-acc-body-compact">
                 <div class="ae-nv-specs" id="forge-preview-specs"></div>
               </div>
             </details>
@@ -525,7 +525,7 @@
               <div>
                 <span class="ae-eyebrow accent" data-i18n="nv_chart_eyebrow">COMPARATIVA TÉCNICA DE PERFILES (.NIP)</span>
                 <h3 class="ae-acc-title" data-i18n="nv_chart_title">ISOMETRY NIP FORGE vs. Perfiles Comunitarios vs. Driver Stock</h3>
-                <p class="ae-sub small" data-i18n="cmp_est_badge" style="margin-top:2px">Estimación técnica basada en parámetros · no es benchmark medido</p>
+                <p class="ae-sub small ae-mt-2" data-i18n="cmp_est_badge">Estimación técnica basada en parámetros · no es benchmark medido</p>
               </div>
               <span class="ae-eye-pill" aria-hidden="true">
                 <svg class="ae-eye-open" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.8"/></svg>
@@ -533,13 +533,13 @@
               </span>
             </summary>
             <div class="ae-acc-body">
-              <div class="ae-chart-legend" style="margin-bottom:12px">
+              <div class="ae-chart-legend ae-mb-12">
                 <span class="ae-leg-item"><i class="ae-leg-dot p1"></i><span data-i18n="nv_leg_forge">ISOMETRY NIP FORGE (24–26 flags)</span></span>
                 <span class="ae-leg-item"><i class="ae-leg-dot p2"></i><span data-i18n="nv_leg_comm">Perfiles comunitarios (99–104)</span></span>
                 <span class="ae-leg-item"><i class="ae-leg-dot p4"></i><span data-i18n="nv_leg_stock">Driver Stock</span></span>
               </div>
               <div class="ae-bar-groups" id="nv-comparison-bars"></div>
-              <p class="ae-sub small" style="margin-top:12px" data-i18n="nv_chart_note">Estimación técnica basada en los flags reales auditados en cada archivo .nip (Shader Cache, baja latencia Reflex-Safe, GPU preferida Optimus, FRL V3 adaptativo a Hz y limpieza sin IDs ajenas ni flags legacy de SLI/3D).</p>
+              <p class="ae-sub small ae-mt-12" data-i18n="nv_chart_note">Estimación técnica basada en los flags reales auditados en cada archivo .nip (Shader Cache, baja latencia Reflex-Safe, GPU preferida Optimus, FRL V3 adaptativo a Hz y limpieza sin IDs ajenas ni flags legacy de SLI/3D).</p>
             </div>
           </details>
 
@@ -572,7 +572,6 @@
         </div>
       </section>
 
-      <!-- VIEW 4: SISTEMA (PREPARA WINDOWS + BÓVEDA DE SEGURIDAD) -->
       <!-- VIEW: MANTENIMIENTO (UNIFIED: SALUD + CLEAN + STARTUP + DISK + APPS + PRIVACY) -->
       <section id="view-maintenance" class="ae-view">
         <div class="bs-breadcrumb" id="bs-breadcrumb">
@@ -730,7 +729,7 @@
                 <div class="bs-kpi"><span>Desactivados</span><strong id="bs-st-kpi-off">0</strong></div>
               </div>
               <div class="bs-toolbar-row">
-                <div class="bs-filter-row" id="bs-startup-filters" style="margin-bottom:0">
+                <div class="bs-filter-row ae-mb-0" id="bs-startup-filters">
                   <button type="button" class="bs-chip active" data-bs-st="all">Todos</button>
                   <button type="button" class="bs-chip" data-bs-st="on">Activos</button>
                   <button type="button" class="bs-chip" data-bs-st="off">Desactivados</button>
@@ -770,7 +769,7 @@
             <div id="bs-disk-results" hidden>
               <div class="bs-list" id="bs-disk-list"></div>
             </div>
-            <p class="ae-sub small" id="bs-disk-status" hidden style="margin-top:10px"></p>
+            <p class="ae-sub small ae-mt-10" id="bs-disk-status" hidden></p>
             <div class="bs-folder-section">
               <span class="bs-folder-label">Explorar qué ocupa espacio en una carpeta</span>
               <div class="bs-folder-scan">
@@ -880,7 +879,7 @@
           </div>
         </div>
 
-        <div class="ae-sub-head" style="margin-top:24px">
+        <div class="ae-sub-head ae-mt-24">
           <div>
             <h2 data-i18n="sec_windows">Prepara Windows</h2>
             <p class="ae-sub small" data-i18n="sec_windows_sub">Accesos directos a ajustes nativos de Windows 10/11.</p>
