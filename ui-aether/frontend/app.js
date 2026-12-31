@@ -2000,6 +2000,7 @@ function updateBsPrivacyCleanBtn() {
   const canClean = hasPrivScanned && bsState.selectedPrivacy.size > 0;
   cbtn.hidden = !hasPrivScanned;
   cbtn.disabled = !canClean;
+  cbtn.title = canClean ? '' : 'Selecciona al menos un elemento para limpiar';
   cbtn.classList.toggle('filled', canClean);
   cbtn.classList.toggle('ghost', !canClean);
   cbtn.textContent = canClean ? `Limpiar (${bsState.selectedPrivacy.size})` : 'Limpiar seleccionados';
@@ -2251,6 +2252,7 @@ function updateBsCleanKpis() {
     const canClean = hasScanned && bsState.selectedClean.size > 0;
     applyBtn.hidden = !hasScanned;
     applyBtn.disabled = !canClean;
+    applyBtn.title = canClean ? '' : 'Selecciona al menos una categoría para limpiar';
     applyBtn.classList.toggle('filled', canClean);
     applyBtn.classList.toggle('ghost', !canClean);
     applyBtn.textContent = canClean ? `Limpiar ${fmtBytes(selBytes)}` : 'Limpiar seleccionados';
@@ -2639,12 +2641,13 @@ document.getElementById('bs-clean-apply')?.addEventListener('click', async () =>
     const res = await withActivity(`Limpiando ${fmtBytes(selBytes)}`, () => invoke('run_deep_clean', { categories: ids }));
     const secs = ((performance.now() - t0) / 1000).toFixed(2) + 's';
     const inUseTxt = (res.InUse || 0) > 0 ? ` · ${res.InUse} en uso (omitidos)` : '';
+    const recycleErrTxt = res.RecycleError ? ` · Papelera: ${res.RecycleError}` : '';
     modalCfg = {
       eyebrow: res.Ok ? 'LIMPIEZA COMPLETADA' : 'LIMPIEZA PARCIAL',
       title: res.Ok ? `${fmtBytes(res.FreedBytes)} liberados` : 'Limpieza finalizada con avisos',
       subtitle: res.Ok
         ? `Tu equipo está más ligero. Los archivos en uso se omitieron de forma segura${inUseTxt}.`
-        : `Se completaron la mayoría de tareas${inUseTxt}.`,
+        : `Se completaron la mayoría de tareas${inUseTxt}${recycleErrTxt}.`,
       warn: !res.Ok,
       stats: [
         { label: 'Eliminados', value: (Number(res.Deleted) || 0).toLocaleString('es-MX') },
@@ -2889,7 +2892,10 @@ async function runFolderScan(mode) {
         : '<p class="ae-sub small">No se hallaron archivos mayores a 50 MB.</p>');
     } else {
       const groups = res.Groups || [];
-      if (out) out.innerHTML = truncNote + (groups.length
+      const skipNote = (Number(res.SkippedErrors) || 0) > 0
+        ? `<p class="ae-sub small">Aviso: ${(Number(res.SkippedErrors) || 0).toLocaleString('es-MX')} archivos o carpetas inaccesibles omitidos.</p>`
+        : '';
+      if (out) out.innerHTML = truncNote + skipNote + (groups.length
         ? groups.map(g => `<div class="bs-row"><div class="bs-row-meta"><span class="bs-row-title">${g.Count} copias (${g.SizeKB} KB c/u)</span><span class="bs-row-sub">${escapeHtml((g.Paths || []).join(' · '))}</span></div><span class="bs-badge med">${fmtBytes(g.ReclaimableBytes)}</span></div>`).join('')
         : '<p class="ae-sub small">Sin duplicados detectados.</p>');
     }
