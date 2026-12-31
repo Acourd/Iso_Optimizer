@@ -844,11 +844,11 @@ function renderPowerForge() {
       : (es ? m.tagEs : m.tagEn);
     const descTxt = m.id === 'competitive' && detectedCpuVendor === 'amd'
       ? (es
-        ? `Auto-detectado AMD Ryzen (${isLaptop ? 'Laptop' : 'Desktop'}): 100% núcleos, EPP 0% CPPC2 y Boost ${isLaptop ? 'Efficient Aggressive' : 'Aggressive'}.`
+        ? `Auto-detectado AMD Ryzen (${isLaptop ? 'Laptop' : 'Escritorio'}): 100% núcleos, EPP 0% CPPC2 y Boost ${isLaptop ? 'Agresivo efic.' : 'Agresivo'}.`
         : `Auto-detected AMD Ryzen (${isLaptop ? 'Laptop' : 'Desktop'}): 100% cores, 0% CPPC2 EPP & ${isLaptop ? 'Efficient Aggressive' : 'Aggressive'} Boost.`)
       : (m.id === 'competitive' && detectedCpuVendor === 'intel'
         ? (es
-          ? 'Auto-detectado Intel Core: 100% núcleos, EPP 0%, Boost Aggressive y prioridad híbrida a P-Cores.'
+          ? 'Auto-detectado Intel Core: 100% núcleos, EPP 0%, Boost Agresivo y prioridad híbrida a P-Cores.'
           : 'Auto-detected Intel Core: 100% cores, 0% EPP, Aggressive Boost & hybrid P-Core priority.')
         : (es ? m.descEs : m.descEn));
     return `
@@ -890,17 +890,17 @@ function renderPowerForge() {
   const paramsLbl = document.getElementById('pwr-params-summary-lbl');
   if (paramsLbl) {
     paramsLbl.textContent = isLaptop
-      ? (es ? `AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}%  |  DC: ${p.dcCores}% · Máx ${p.dcMaxCpu}%` : `AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}%  |  DC: ${p.dcCores}% · Max ${p.dcMaxCpu}%`)
-      : `Desktop AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}% · Min 5%`;
+      ? (es ? `AC: ${p.acCores}% núcleos · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}%  |  DC: ${p.dcCores}% · Máx. ${p.dcMaxCpu}%` : `AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}%  |  DC: ${p.dcCores}% · Max ${p.dcMaxCpu}%`)
+      : (es ? `Escritorio AC: ${p.acCores}% núcleos · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}% · Mín. 5%` : `Desktop AC: ${p.acCores}% cores · ${p.boostShort(p.acBoost)} · EPP ${p.acEpp}% · Min 5%`);
   }
 
   const rows = [
-    [es ? 'Core Parking Mín. (CPMINCORES)' : 'Core Parking Min (CPMINCORES)', `${p.acCores}%${p.acCores === 100 ? ' (Unparked)' : ''}`, `${p.dcCores}% (${es ? 'Ahorro' : 'Saver'})`],
+    [es ? 'Estacionamiento de núcleos mín. (CPMINCORES)' : 'Core Parking Min (CPMINCORES)', `${p.acCores}%${p.acCores === 100 ? (es ? ' (Sin aparcar)' : ' (Unparked)') : ''}`, `${p.dcCores}% (${es ? 'Ahorro' : 'Saver'})`],
     [es ? 'Modo Boost (PERFBOOSTMODE)' : 'Boost Mode (PERFBOOSTMODE)', p.boostLbl(p.acBoost), p.boostLbl(p.dcBoost)],
-    [isAmd ? 'Energy Perf Preference (CPPC2)' : (isIntel ? 'Energy Perf Preference (Intel HWP)' : 'Energy Perf Preference (PERFEPP)'), `${p.acEpp}%`, `${p.dcEpp}%`],
-    [es ? 'Estado CPU Mín. / Máx. (Longevidad)' : 'Min / Max CPU State (Longevity)', '5% / 100% (C-States Safe)', `5% / ${p.dcMaxCpu}%`],
-    [es ? 'PCIe ASPM & USB Selective Suspend' : 'PCIe ASPM & USB Selective Suspend', `${p.acAspm === 0 ? 'ASPM Off' : 'ASPM Moderate'} · USB Off`, 'ASPM Max Savings · USB On'],
-    [es ? 'Reposo de Disco (NVMe / SSD)' : 'Disk Idle Timeout (NVMe / SSD)', es ? 'Nunca (0s)' : 'Never (0s)', '5 min (300s)']
+    [isAmd ? (es ? 'Preferencia de energía (CPPC2)' : 'Energy Perf Preference (CPPC2)') : (isIntel ? (es ? 'Preferencia de energía (Intel HWP)' : 'Energy Perf Preference (Intel HWP)') : (es ? 'Preferencia de energía (PERFEPP)' : 'Energy Perf Preference (PERFEPP)')), `${p.acEpp}%`, `${p.dcEpp}%`],
+    [es ? 'Estado CPU mín. / máx. (Longevidad)' : 'Min / Max CPU State (Longevity)', es ? '5% / 100% (C-States seguros)' : '5% / 100% (C-States Safe)', `5% / ${p.dcMaxCpu}%`],
+    [es ? 'PCIe ASPM y suspensión USB selectiva' : 'PCIe ASPM & USB Selective Suspend', `${p.acAspm === 0 ? (es ? 'ASPM desactivado' : 'ASPM Off') : (es ? 'ASPM moderado' : 'ASPM Moderate')} · ${es ? 'USB desactivado' : 'USB Off'}`, es ? 'ASPM ahorro máx. · USB activo' : 'ASPM Max Savings · USB On'],
+    [es ? 'Reposo de disco (NVMe / SSD)' : 'Disk Idle Timeout (NVMe / SSD)', es ? 'Nunca (0s)' : 'Never (0s)', '5 min (300s)']
   ];
   if (state.pwrForgeMode === 'intel_hybrid' || (state.pwrForgeMode === 'competitive' && detectedCpuVendor === 'intel')) {
     rows.splice(4, 0, [es ? 'Planificador Híbrido (P-Core / E-Core)' : 'Hybrid Scheduler (P-Core / E-Core)', 'Prefer P-Cores (2)', es ? 'Automático (5)' : 'Automatic (5)']);
