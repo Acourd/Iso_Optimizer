@@ -90,10 +90,12 @@ function Find-LargeFiles {
 
     while ($stack.Count -gt 0 -and $scanned -lt $MaxFiles) {
         $dir = $stack.Pop()
-        foreach ($e in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+        $entries = $null
+        try { $entries = ([IO.DirectoryInfo]::new($dir)).EnumerateFileSystemInfos() } catch { continue }
+        foreach ($e in $entries) {
             if ($scanned -ge $MaxFiles) { break }
             if ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-            if ($e.PSIsContainer) { $stack.Push($e.FullName); continue }
+            if ($e -is [IO.DirectoryInfo]) { $stack.Push($e.FullName); continue }
             $scanned++
             if ($e.Length -ge $minBytes) {
                 [void]$found.Add([pscustomobject]@{
@@ -138,10 +140,12 @@ function Find-DuplicateFiles {
 
     while ($stack.Count -gt 0 -and $scanned -lt $MaxFiles) {
         $dir = $stack.Pop()
-        foreach ($e in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+        $entries = $null
+        try { $entries = ([IO.DirectoryInfo]::new($dir)).EnumerateFileSystemInfos() } catch { continue }
+        foreach ($e in $entries) {
             if ($scanned -ge $MaxFiles) { break }
             if ($e.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-            if ($e.PSIsContainer) { $stack.Push($e.FullName); continue }
+            if ($e -is [IO.DirectoryInfo]) { $stack.Push($e.FullName); continue }
             if ($e.Length -lt $minBytes) { continue }
             $scanned++
             $key = [string]$e.Length

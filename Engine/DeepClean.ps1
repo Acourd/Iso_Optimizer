@@ -170,11 +170,13 @@ function Get-DeepCleanCategoryFiles {
         $stack.Push($fullRaw)
         while ($stack.Count -gt 0) {
             $dir = $stack.Pop()
-            foreach ($entry in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+            $entries = $null
+            try { $entries = ([IO.DirectoryInfo]::new($dir)).EnumerateFileSystemInfos() } catch { continue }
+            foreach ($entry in $entries) {
                 if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
                 $full = $entry.FullName
                 if ($appRoot -and ($full.Equals($appRoot, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($appRoot + '\', [StringComparison]::OrdinalIgnoreCase))) { continue }
-                if ($entry.PSIsContainer) { $stack.Push($full); continue }
+                if ($entry -is [IO.DirectoryInfo]) { $stack.Push($full); continue }
                 if ($patterns.Count -gt 0) {
                     $hit = $false
                     foreach ($pat in $patterns) { if ($entry.Name -like $pat) { $hit = $true; break } }
@@ -296,6 +298,7 @@ function Invoke-DeepClean {
             continue
         }
         $catDel = 0; $catFail = 0; $catInUse = 0; [long]$catBytes = 0
+        $safeDirs = @{}
         $files = @(Get-DeepCleanCategoryFiles -CategoryId $catId -Paths @($pathMap[$catId]) -MinAgeHours $MinAgeHours -Rule $ruleById[$catId])
         foreach ($f in $files) {
             if ($WhatIf) {
@@ -303,10 +306,16 @@ function Invoke-DeepClean {
                 continue
             }
             try {
-                if (Test-DeepCleanReparsePath $f.FullName) { $skipped++; continue }
+                $fullPath = $f.FullName
+                $parentDir = [IO.Path]::GetDirectoryName($fullPath)
+                if ($parentDir -and -not $safeDirs.ContainsKey($parentDir)) {
+                    $safeDirs[$parentDir] = (-not (Test-DeepCleanReparsePath $parentDir))
+                }
+                if (($parentDir -and -not $safeDirs[$parentDir]) -or (([IO.File]::GetAttributes($fullPath)) -band [IO.FileAttributes]::ReparsePoint)) {
+                    $skipped++; continue
+                }
                 $len = [long]$f.Length
-                Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
-                if (Test-Path -LiteralPath $f.FullName) { throw 'File still exists after removal' }
+                [IO.File]::Delete($fullPath)
                 $catDel++; $deleted++; $catBytes += $len; $freedBytes += $len
             } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
                 $catInUse++; $inUse++

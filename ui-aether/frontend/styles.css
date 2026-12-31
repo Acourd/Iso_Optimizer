@@ -142,9 +142,9 @@
 .bs-last-run { margin-left: auto; font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--primary); background: var(--primary-soft); padding: 2px 9px; border-radius: 999px; font-weight: 600; }
 
 .bs-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-.bs-search-input { flex: 0 1 260px; min-width: 180px; width: 100%; max-width: 280px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-low); color: var(--ink); font-size: 0.82rem; font-family: var(--font-ui); transition: border-color 0.18s var(--ease-m3); }
+.bs-search-input { flex: 0 1 260px; min-width: 180px; width: 100%; max-width: 280px; height: 38px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface); color: var(--ink); font-size: 13px; font-family: var(--font-ui); transition: border-color 0.16s var(--ease-m3), background 0.16s; }
 .bs-search-input::placeholder, .bs-folder-scan input::placeholder { color: var(--ink-muted); opacity: 1; }
-.bs-search-input:focus { border-color: var(--primary); outline: none; }
+.bs-search-input:focus { border-color: var(--primary); background: var(--surface-high); outline: none; }
 
 /* Animated Material You Toggle Switch for Startup Manager */
 .bs-switch { position: relative; display: inline-flex; align-items: center; width: 42px; height: 24px; flex-shrink: 0; cursor: pointer; }
