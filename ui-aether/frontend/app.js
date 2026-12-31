@@ -1528,7 +1528,10 @@ function getCmdkItems(query) {
   }));
   WIN_SETTINGS.forEach(w => items.push({
     type: 'Windows', title: state.lang === 'en' ? w.en : w.es, sub: w.uri,
-    run: () => { switchView('system'); if (invoke) invoke('open_win_setting', { uri: w.uri }).catch(() => {}); }
+    run: () => {
+      switchView('system');
+      if (invoke) invoke('open_win_setting', { uri: w.uri }).catch(e => showToast(String(e)));
+    }
   }));
   return items.filter(it => !q || it.title.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q) || it.type.toLowerCase().includes(q)).slice(0, 10);
 }
@@ -1610,7 +1613,13 @@ function closePopovers() {
 }
 
 // Event Wiring
-document.getElementById('brand-home').addEventListener('click', () => switchView('home'));
+const brandHome = document.getElementById('brand-home');
+if (brandHome) {
+  brandHome.addEventListener('click', () => switchView('home'));
+  brandHome.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchView('home'); }
+  });
+}
 document.querySelectorAll('.ae-nav-pill[data-view]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
 document.getElementById('home-go-nvidia').addEventListener('click', () => switchView('nvidia'));
 document.querySelectorAll('#pwr-form-tabs [data-pform]').forEach(b => b.addEventListener('click', () => {
@@ -1721,8 +1730,13 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     if (!_confirmResolver && !resultOpen) openCmdk();
   } else if (e.key === 'Escape') {
+    const anyPopoverOpen = Boolean(
+      document.getElementById('palette-popover')?.classList.contains('open') ||
+      document.getElementById('lang-popover')?.classList.contains('open')
+    );
     if (!document.getElementById('confirm-backdrop')?.hidden) closeConfirm(false);
     else if (resultOpen) closeResultModal();
+    else if (anyPopoverOpen) closePopovers();
     else closeCmdk();
   }
 });
@@ -2141,7 +2155,10 @@ function renderBoostScan(scan) {
   const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   animateCounter(document.getElementById('bs-score-val'), scoreNum, 740);
   setTxt('bs-score-grade', `GRADO ${scan.Grade}`);
-  setTxt('bs-scan-status', `Escaneo completado · ${(Number(scan.Summary.JunkFiles) || 0).toLocaleString('es-MX')} archivos limpiables · ${scan.Summary.StartupHighCount} apps de inicio de alto impacto · ${scan.Summary.PrivacyTraceCount} rastros de privacidad.`);
+  const warnSuffix = (scan.Partial && Array.isArray(scan.Warnings) && scan.Warnings.length)
+    ? ` · Aviso parcial: ${scan.Warnings.join('; ')}`
+    : '';
+  setTxt('bs-scan-status', `Escaneo completado · ${(Number(scan.Summary.JunkFiles) || 0).toLocaleString('es-MX')} archivos limpiables · ${scan.Summary.StartupHighCount} apps de inicio de alto impacto · ${scan.Summary.PrivacyTraceCount} rastros de privacidad.${warnSuffix}`);
   setTxt('bs-stat-junk', fmtBytes(scan.Summary.JunkBytes));
   setTxt('bs-stat-junk-sub', `${(Number(scan.Summary.JunkFiles) || 0).toLocaleString('es-MX')} archivos > 24 h`);
   setTxt('bs-stat-startup', String(scan.Summary.StartupEnabledCount));

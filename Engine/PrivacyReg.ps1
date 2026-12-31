@@ -52,7 +52,11 @@ function Write-PrivacyJsonAtomic {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $tmp = $Path + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
     [IO.File]::WriteAllText($tmp, $Content, [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        [IO.File]::Replace($tmp, $Path, [NullString]::Value)
+    } else {
+        Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop
+    }
 }
 
 function Test-AllowedPrivacyRestorePath {

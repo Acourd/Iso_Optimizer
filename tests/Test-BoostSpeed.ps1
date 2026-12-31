@@ -258,6 +258,24 @@ Example Editor                                               Vendor.Editor      
     } else {
         Bad 'Diagnostics live payload missing Truncated/log-error fields'
     }
+
+    # Verify Find-DuplicateFiles exposes SkippedCount and Invoke-HealthScan exposes Partial/Warnings
+    $dupMeta = Find-DuplicateFiles -Path $dhDir -MinSizeKB 1 -MaxFiles 50
+    $hsMeta = Invoke-HealthScan -SkipDeepClean -StartupBackupFile $backupJson
+    if (($null -ne $dupMeta.PSObject.Properties['SkippedCount']) -and ($null -ne $hsMeta.PSObject.Properties['Partial']) -and ($null -ne $hsMeta.PSObject.Properties['Warnings']) -and ($null -ne $hsMeta.Summary.PSObject.Properties['DiskPartial'])) {
+        Ok 'DiskHealth SkippedCount and HealthScan Partial/Warnings metadata exposed'
+    } else {
+        Bad 'Missing SkippedCount or HealthScan Partial/Warnings metadata'
+    }
+
+    # Verify Get-GameLibrary handles unmounted EpicRoot drive cleanly without throwing
+    . (Join-Path $PSScriptRoot '..\Engine\Gaming.ps1')
+    $unmountedLib = Get-GameLibrary -SteamRoots @() -EpicRoot 'Z:\__nonexistent_iso_epic__'
+    if ($null -ne $unmountedLib) {
+        Ok 'Gaming Get-GameLibrary skips missing/unmounted EpicRoot cleanly'
+    } else {
+        Bad 'Gaming Get-GameLibrary returned null for missing EpicRoot'
+    }
 } finally {
     Remove-Item -Path 'HKCU:\Software\IsometryTestStartup' -Recurse -Force -ErrorAction SilentlyContinue
     Remove-TestEnvironment

@@ -68,7 +68,7 @@ function Get-GameLibrary {
         }
     }
     if(-not $EpicRoot -and $env:ProgramData){$EpicRoot=Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests'}
-    if($EpicRoot){foreach($manifest in @(Get-ChildItem -LiteralPath $EpicRoot -Filter '*.item' -File -ErrorAction SilentlyContinue | Select-Object -First 1000)){
+    if($EpicRoot -and (Test-Path -LiteralPath $EpicRoot -PathType Container)){foreach($manifest in @(Get-ChildItem -LiteralPath $EpicRoot -Filter '*.item' -File -ErrorAction SilentlyContinue | Select-Object -First 1000)){
         try{
             $item=Read-GameText $manifest.FullName | ConvertFrom-Json -ErrorAction Stop
             if($item.bIsIncompleteInstall -or -not $item.DisplayName -or $item.DisplayName.Length -gt 180){continue}

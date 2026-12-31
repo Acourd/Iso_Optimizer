@@ -258,7 +258,7 @@
 .bs-row-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; overflow: hidden; }
 .bs-row-title { font-weight: 600; font-size: 0.9rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-row-sub { font-size: 0.78rem; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bs-badge { padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; background: var(--surface-highest); border: 1px solid var(--border); color: var(--ink-muted); white-space: nowrap; flex-shrink: 0; }
+.bs-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; background: var(--surface-highest); border: 1px solid var(--border); color: var(--ink-muted); white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .bs-badge.high { background: var(--high-bg); color: var(--high); border-color: color-mix(in srgb, var(--high) 28%, transparent); }
 .bs-badge.med { background: var(--medium-bg); color: var(--medium); border-color: color-mix(in srgb, var(--medium) 28%, transparent); }
 .bs-badge.safe { background: var(--safe-bg); color: var(--safe); border-color: color-mix(in srgb, var(--safe) 28%, transparent); }

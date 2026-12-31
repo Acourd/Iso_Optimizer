@@ -154,33 +154,65 @@ function Find-DuplicateFiles {
 
     $groups = New-Object System.Collections.ArrayList
     [long]$reclaimable = 0
+    $skippedCount = 0
+    $partialBuf = New-Object byte[] 65536
     foreach ($szKey in @($bySize.Keys)) {
         $candidates = $bySize[$szKey]
         if ($candidates.Count -lt 2) { continue }
-        $byHash = @{}
+        # Fast 64 KB header hash pre-filter before full SHA-256
+        $byPartial = @{}
         foreach ($f in $candidates) {
             try {
-                $h = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
-                if (-not $byHash.ContainsKey($h)) {
-                    $byHash[$h] = New-Object System.Collections.ArrayList
+                $fs = [IO.File]::OpenRead($f.FullName)
+                try {
+                    $read = $fs.Read($partialBuf, 0, $partialBuf.Length)
+                    $sha = [System.Security.Cryptography.SHA256]::Create()
+                    try {
+                        $ph = [BitConverter]::ToString($sha.ComputeHash($partialBuf, 0, $read))
+                    } finally {
+                        $sha.Dispose()
+                    }
+                } finally {
+                    $fs.Dispose()
                 }
-                [void]$byHash[$h].Add($f.FullName)
-            } catch {}
+                if (-not $byPartial.ContainsKey($ph)) {
+                    $byPartial[$ph] = New-Object System.Collections.ArrayList
+                }
+                [void]$byPartial[$ph].Add($f)
+            } catch {
+                $skippedCount++
+            }
         }
-        foreach ($hKey in @($byHash.Keys)) {
-            $paths = @($byHash[$hKey])
-            if ($paths.Count -lt 2) { continue }
-            $sz = [long]$szKey
-            $wasted = $sz * ($paths.Count - 1)
-            $reclaimable += $wasted
-            [void]$groups.Add([pscustomobject]@{
-                Hash = $hKey.Substring(0, 12)
-                SizeBytes = $sz
-                SizeKB = [Math]::Round(($sz / 1KB), 1)
-                Count = $paths.Count
-                ReclaimableBytes = $wasted
-                Paths = $paths
-            })
+        foreach ($pKey in @($byPartial.Keys)) {
+            $sub = $byPartial[$pKey]
+            if ($sub.Count -lt 2) { continue }
+            $byHash = @{}
+            foreach ($f in $sub) {
+                try {
+                    $h = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
+                    if (-not $byHash.ContainsKey($h)) {
+                        $byHash[$h] = New-Object System.Collections.ArrayList
+                    }
+                    [void]$byHash[$h].Add($f.FullName)
+                } catch {
+                    $skippedCount++
+                }
+            }
+            foreach ($hKey in @($byHash.Keys)) {
+                $paths = @($byHash[$hKey])
+                if ($paths.Count -lt 2) { continue }
+                $sz = [long]$szKey
+                $wasted = $sz * ($paths.Count - 1)
+                $reclaimable += $wasted
+                [void]$groups.Add([pscustomobject]@{
+                    Hash = $hKey.Substring(0, 12)
+                    SizeBytes = $sz
+                    SizeKB = [Math]::Round(($sz / 1KB), 1)
+                    Count = $paths.Count
+                    ReclaimableBytes = $wasted
+                    Paths = $paths
+                })
+            }
         }
     }
 
@@ -189,6 +221,7 @@ function Find-DuplicateFiles {
         Ok = $true
         ScannedPath = $Path
         FilesScanned = $scanned
+        SkippedCount = $skippedCount
         Truncated = ($scanned -ge $MaxFiles)
         GroupCount = $sorted.Count
         ReclaimableBytes = $reclaimable

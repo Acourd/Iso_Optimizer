@@ -139,7 +139,11 @@ fn clean_ps_stderr(raw: &str) -> String {
                 .replace("&amp;", "&")
                 .trim()
                 .to_string();
-            if !chunk.is_empty() && !chunk.starts_with("+") && !chunk.starts_with("En ") {
+            if !chunk.is_empty()
+                && !chunk.starts_with('+')
+                && !chunk.starts_with("En ")
+                && !chunk.starts_with("At ")
+            {
                 err_lines.push(chunk);
             }
             rest = &after[end + 4..];
@@ -4108,12 +4112,13 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
 
     #[test]
     fn clean_ps_stderr_strips_clixml_and_extracts_error_text() {
-        let raw = "#< CLIXML\n<Objs Version=\"1.1.0.1\"><Obj S=\"progress\"></Obj><S S=\"Error\">Join-Path : Drive not found._x000D__x000A_</S><S S=\"Error\">+ line 48_x000D__x000A_</S><S S=\"Error\">En C:\\test.ps1:48_x000D__x000A_</S></Objs>";
+        let raw = "#< CLIXML\n<Objs Version=\"1.1.0.1\"><Obj S=\"progress\"></Obj><S S=\"Error\">Join-Path : Drive not found._x000D__x000A_</S><S S=\"Error\">+ line 48_x000D__x000A_</S><S S=\"Error\">En C:\\test.ps1:48_x000D__x000A_</S><S S=\"Error\">At C:\\test.ps1:48 char:5_x000D__x000A_</S></Objs>";
         let cleaned = clean_ps_stderr(raw);
         assert!(cleaned.contains("Drive not found."));
         assert!(!cleaned.contains("CLIXML"));
         assert!(!cleaned.contains("+ line 48"));
         assert!(!cleaned.contains("En C:\\test.ps1"));
+        assert!(!cleaned.contains("At C:\\test.ps1"));
     }
 
     #[test]

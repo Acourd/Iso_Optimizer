@@ -43,8 +43,16 @@ function Invoke-HealthScan {
     $recommendedClean = @($deep.Categories | Where-Object { -not $_.ReadOnly -and $_.DefaultChecked -and ($_.Bytes -gt 0 -or $_.FileCount -gt 0) } | ForEach-Object { $_.Id })
     $recommendedPrivacy = @($privacy.Targets | Where-Object { $_.DefaultChecked -and $_.Count -gt 0 } | ForEach-Object { $_.Id })
 
+    $diskWarnings = New-Object System.Collections.ArrayList
+    if (-not $disk.Ok) { [void]$diskWarnings.Add('Disk telemetry unavailable') }
+    if ($disk.PhysicalDisksError) { [void]$diskWarnings.Add([string]$disk.PhysicalDisksError) }
+    if ($disk.VolumesError) { [void]$diskWarnings.Add([string]$disk.VolumesError) }
+    $diskPartial = ($diskWarnings.Count -gt 0)
+
     return [pscustomobject]@{
         Ok = $true
+        Partial = $diskPartial
+        Warnings = @($diskWarnings.ToArray())
         Timestamp = (Get-Date).ToString('o')
         Score = $score
         Grade = $grade
@@ -62,6 +70,7 @@ function Invoke-HealthScan {
             StartupEnabledCount = $enabledStartup.Count
             DiskUnhealthyCount = $disk.UnhealthyCount
             DiskLowSpaceCount = $disk.LowSpaceCount
+            DiskPartial = $diskPartial
             PrivacyTraceCount = $privacy.TotalItems
             RegistryIssueCount = $reg.Count
         }

@@ -28,7 +28,11 @@ function Write-StartupBackupList {
     $json = ConvertTo-Json -InputObject @($Items) -Depth 5
     $tmp = $file + '.' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.tmp'
     [IO.File]::WriteAllText($tmp, $json, [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $file -Force -ErrorAction Stop
+    if (Test-Path -LiteralPath $file -PathType Leaf) {
+        [IO.File]::Replace($tmp, $file, [NullString]::Value)
+    } else {
+        Move-Item -LiteralPath $tmp -Destination $file -Force -ErrorAction Stop
+    }
 }
 
 function Get-StartupRawRegValue {
