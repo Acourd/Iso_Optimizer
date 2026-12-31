@@ -4260,4 +4260,16 @@ Write-Output ("__ISO_JSON__" + ([ordered]@{ survived = $survived; exitCode = $ex
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn cleaner_filter_and_fail_closed_reparse_behave_correctly() {
+        let pats = vec!["thumbcache_*".to_string(), "*.tmp".to_string()];
+        let exts = vec![".log".to_string()];
+        assert!(matches_cleaner_filter("ThumbCache_96.LOG", &pats, &exts));
+        assert!(!matches_cleaner_filter("ThumbCache_96.DB", &pats, &exts));
+        assert!(matches_cleaner_filter("anything.TMP", &["*.tmp".to_string()], &[]));
+        assert!(matches_cleaner_filter("anything.bin", &[], &[]));
+        // Fail-closed: nonexistent path must be treated as blocked/reparse
+        assert!(is_reparse_or_err(Path::new(r"Z:\__nonexistent_isometry_reparse_test__")));
+    }
 }
