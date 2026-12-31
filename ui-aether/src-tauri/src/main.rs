@@ -2383,10 +2383,12 @@ fn is_file_older_than(meta: &std::fs::Metadata, now: std::time::SystemTime, min_
 }
 
 fn matches_cleaner_filter(name: &str, patterns: &[String], exts: &[String]) -> bool {
+    if patterns.is_empty() && exts.is_empty() {
+        return true;
+    }
+    let nl = name.to_ascii_lowercase();
     if !patterns.is_empty() {
-        let nl = name.to_ascii_lowercase();
-        let hit = patterns.iter().any(|p| {
-            let pl = p.to_ascii_lowercase();
+        let hit = patterns.iter().any(|pl| {
             if let Some(rest) = pl.strip_suffix('*') {
                 nl.starts_with(rest)
             } else if let Some(rest) = pl.strip_prefix('*') {
@@ -2394,18 +2396,15 @@ fn matches_cleaner_filter(name: &str, patterns: &[String], exts: &[String]) -> b
             } else if let Some((pre, suf)) = pl.split_once('*') {
                 nl.starts_with(pre) && nl.ends_with(suf)
             } else {
-                nl == pl
+                nl == *pl
             }
         });
         if !hit {
             return false;
         }
     }
-    if !exts.is_empty() {
-        let nl = name.to_ascii_lowercase();
-        if !exts.iter().any(|e| nl.ends_with(&e.to_ascii_lowercase())) {
-            return false;
-        }
+    if !exts.is_empty() && !exts.iter().any(|el| nl.ends_with(el.as_str())) {
+        return false;
     }
     true
 }
@@ -2414,12 +2413,12 @@ fn extract_rule_filters_and_paths(r: &Value) -> (Vec<String>, Vec<String>, Vec<P
     let patterns: Vec<String> = r
         .get("filePatterns")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_ascii_lowercase())).collect())
         .unwrap_or_default();
     let exts: Vec<String> = r
         .get("extensions")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_ascii_lowercase())).collect())
         .unwrap_or_default();
 
     let mut target_paths: Vec<PathBuf> = Vec::new();
@@ -2472,7 +2471,7 @@ fn scan_dir_stats_native(
         return (0, 0);
     }
     let Ok(meta) = std::fs::symlink_metadata(path) else { return (0, 0) };
-    if is_reparse_point(path) { return (0, 0); }
+    if is_meta_reparse(&meta) { return (0, 0); }
     let now = std::time::SystemTime::now();
     let max_files: u64 = 300_000;
     let mut files: u64 = 0;
@@ -2493,17 +2492,16 @@ fn scan_dir_stats_native(
         for ent in entries.flatten() {
             if files >= max_files { break; }
             let p = ent.path();
-            if is_reparse_point(&p) || is_within_dir(&p, app_root) { continue; }
-            let Ok(ft) = ent.file_type() else { continue };
-            if ft.is_symlink() { continue; }
-            if ft.is_dir() {
+            if is_within_dir(&p, app_root) { continue; }
+            let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+            if is_meta_reparse(&m) { continue; }
+            if m.is_dir() {
                 stack.push(p);
                 continue;
             }
-            if !ft.is_file() { continue; }
+            if !m.is_file() { continue; }
             let name = ent.file_name().to_string_lossy().to_string();
             if !matches_cleaner_filter(&name, patterns, exts) { continue; }
-            let Ok(m) = ent.metadata() else { continue };
             if !is_file_older_than(&m, now, min_age_secs) { continue; }
             files += 1;
             bytes = bytes.saturating_add(m.len());
@@ -2622,14 +2620,13 @@ fn collect_clean_targets_native(
         for ent in entries.flatten() {
             if out.len() >= max_files { break; }
             let p = ent.path();
-            if is_reparse_point(&p) || is_within_dir(&p, app_root) { continue; }
-            let Ok(ft) = ent.file_type() else { continue };
-            if ft.is_symlink() { continue; }
-            if ft.is_dir() { stack.push(p); continue; }
-            if !ft.is_file() { continue; }
+            if is_within_dir(&p, app_root) { continue; }
+            let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+            if is_meta_reparse(&m) { continue; }
+            if m.is_dir() { stack.push(p); continue; }
+            if !m.is_file() { continue; }
             let name = ent.file_name().to_string_lossy().to_string();
             if !matches_cleaner_filter(&name, patterns, exts) { continue; }
-            let Ok(m) = ent.metadata() else { continue };
             if !is_file_older_than(&m, now, min_age_secs) { continue; }
             out.push((p, m.len()));
         }
