@@ -487,6 +487,23 @@ function switchView(view) {
   if (view === 'home' && state.data) animateReadinessRing(window._lastScore || 0);
 }
 
+function animateCounter(el, targetScore, dur = 680) {
+  if (!el) return;
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(targetScore) || 0)));
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    el.textContent = String(clamped);
+    return;
+  }
+  const start = performance.now();
+  function tick(now) {
+    const p = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = String(Math.round(eased * clamped));
+    if (p < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
 function animateReadinessRing(targetScore) {
   window._lastScore = targetScore;
   const arc = document.getElementById('readiness-arc');
@@ -500,15 +517,7 @@ function animateReadinessRing(targetScore) {
       arc.style.strokeDashoffset = (circ * (1 - targetScore / 100)).toFixed(1);
     });
   });
-  const start = performance.now();
-  const dur = 680;
-  function tick(now) {
-    const p = Math.min(1, (now - start) / dur);
-    const eased = 1 - Math.pow(1 - p, 3);
-    numEl.textContent = Math.round(eased * targetScore);
-    if (p < 1) requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
+  animateCounter(numEl, targetScore, 680);
 }
 
 function getValidMissionIds(key) {
@@ -2112,17 +2121,29 @@ function renderBoostScan(scan) {
   bsState.scan = scan;
   if (!scan) return;
   const arc = document.getElementById('bs-score-arc');
+  const heroCard = document.querySelector('.bs-hero-card');
   const circ = 2 * Math.PI * 41;
+  const scoreNum = Math.max(0, Math.min(100, Number(scan.Score) || 0));
+  if (heroCard) {
+    heroCard.dataset.healthTone = scoreNum >= 80 ? 'safe' : scoreNum >= 60 ? 'med' : 'high';
+  }
   if (arc) {
     arc.style.strokeDasharray = `${circ}`;
-    arc.style.strokeDashoffset = `${circ * (1 - Math.max(0, Math.min(100, scan.Score)) / 100)}`;
+    arc.style.transition = 'none';
+    arc.style.strokeDashoffset = `${circ}`;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        arc.style.transition = 'stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.35s var(--ease-m3)';
+        arc.style.strokeDashoffset = `${circ * (1 - scoreNum / 100)}`;
+      });
+    });
   }
   const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  setTxt('bs-score-val', String(scan.Score));
+  animateCounter(document.getElementById('bs-score-val'), scoreNum, 740);
   setTxt('bs-score-grade', `GRADO ${scan.Grade}`);
-  setTxt('bs-scan-status', `Escaneo completado · ${scan.Summary.JunkFiles} archivos limpiables · ${scan.Summary.StartupHighCount} apps de inicio de alto impacto · ${scan.Summary.PrivacyTraceCount} rastros de privacidad.`);
+  setTxt('bs-scan-status', `Escaneo completado · ${(Number(scan.Summary.JunkFiles) || 0).toLocaleString('es-MX')} archivos limpiables · ${scan.Summary.StartupHighCount} apps de inicio de alto impacto · ${scan.Summary.PrivacyTraceCount} rastros de privacidad.`);
   setTxt('bs-stat-junk', fmtBytes(scan.Summary.JunkBytes));
-  setTxt('bs-stat-junk-sub', `${scan.Summary.JunkFiles} archivos > 24 h`);
+  setTxt('bs-stat-junk-sub', `${(Number(scan.Summary.JunkFiles) || 0).toLocaleString('es-MX')} archivos > 24 h`);
   setTxt('bs-stat-startup', String(scan.Summary.StartupEnabledCount));
   setTxt('bs-stat-startup-sub', `${scan.Summary.StartupHighCount} de alto impacto`);
   const diskPhysOk = Boolean(scan.DiskHealth && !scan.DiskHealth.PhysicalDisksError && (scan.DiskHealth.PhysicalDisks || []).length > 0);
@@ -2140,6 +2161,7 @@ function renderBoostScan(scan) {
   bsState.selectedClean = new Set(scan.RecommendedCleanIds || []);
   bsState.selectedPrivacy = new Set(scan.RecommendedPrivacyIds || []);
   updateBsFixBtn();
+  setTxt('bs-btn-scan', 'Re-analizar');
 
   renderBsClean(scan.DeepClean?.Categories || []);
   renderBsStartup(scan.Startup || []);
@@ -2166,10 +2188,19 @@ function renderBoostScan(scan) {
 
 function updateBsFixBtn() {
   const fixBtn = document.getElementById('bs-btn-fix');
+  const scanBtn = document.getElementById('bs-btn-scan');
   if (!fixBtn) return;
   const hasSel = bsState.selectedClean.size > 0 || bsState.selectedPrivacy.size > 0;
   fixBtn.disabled = !hasSel;
   fixBtn.hidden = !hasSel;
+  fixBtn.classList.toggle('filled', hasSel);
+  fixBtn.classList.toggle('tonal', !hasSel);
+  if (scanBtn) {
+    const done = Boolean(bsState.scan);
+    scanBtn.textContent = done ? 'Re-analizar' : 'Analizar ahora';
+    scanBtn.classList.toggle('tonal', done && hasSel);
+    scanBtn.classList.toggle('filled', !(done && hasSel));
+  }
 }
 
 function updateBsCleanKpis() {
@@ -2247,6 +2278,7 @@ function renderBsClean(cats) {
     if (card) card.classList.toggle('is-checked', cb.checked);
     updateBsCleanKpis();
     updateBsFixBtn();
+  setTxt('bs-btn-scan', 'Re-analizar');
   }));
 }
 
@@ -2265,6 +2297,7 @@ async function runBsFastCleanScan(fromBusy = false) {
       bsState.selectedClean = new Set(cats.filter(c => !c.ReadOnly && c.DefaultChecked && ((Number(c.Bytes) || 0) > 0 || (Number(c.FileCount) || 0) > 0)).map(c => c.Id));
       renderBsClean(cats);
       updateBsFixBtn();
+  setTxt('bs-btn-scan', 'Re-analizar');
       showToast(`Escaneo listo · ${fmtBytes(res.TotalBytes)} detectados`);
     }
   } catch (e) { showToast(String(e)); }
@@ -2463,6 +2496,7 @@ function renderBsPrivacy(targets, issues) {
     if (selEl) selEl.textContent = String(bsState.selectedPrivacy.size);
     updateBsPrivacyCleanBtn();
     updateBsFixBtn();
+  setTxt('bs-btn-scan', 'Re-analizar');
   };
   syncPrivSelectionUi();
 
@@ -3183,6 +3217,29 @@ async function runBsPrivacyScan(fromBusy = false) {
 document.getElementById('bs-disk-scan')?.addEventListener('click', () => runBsDiskScan(false));
 document.getElementById('bs-disk-hero-scan')?.addEventListener('click', () => runBsDiskScan(false));
 document.getElementById('bs-priv-rescan')?.addEventListener('click', () => runBsPrivacyScan(false));
+
+// Delegated pointer-tracking specular spotlight (rAF-throttled, zero layout thrash)
+(() => {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const SPOTLIGHT_SEL = '.ae-mission-card, .bs-stat-link, .bs-st-card, .bs-clean-card, .ae-forge-card, .ae-vault-card';
+  let rafPending = false;
+  let lastEv = null;
+  document.addEventListener('pointermove', (e) => {
+    lastEv = e;
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      const ev = lastEv;
+      if (!ev || !ev.target?.closest) return;
+      const card = ev.target.closest(SPOTLIGHT_SEL);
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${Math.round(ev.clientX - r.left)}px`);
+      card.style.setProperty('--my', `${Math.round(ev.clientY - r.top)}px`);
+    });
+  }, { passive: true });
+})();
 document.getElementById('bs-priv-hero-scan')?.addEventListener('click', () => runBsPrivacyScan(false));
 document.getElementById('bs-apps-hero-scan')?.addEventListener('click', () => runAppsHealthScan(false));
 
